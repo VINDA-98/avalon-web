@@ -1,0 +1,13 @@
+# 本机方案、部署凭据与测试临时文件
+/.local/
+/tmp/
+.DS_Store
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+/secrets/
+/backups/
