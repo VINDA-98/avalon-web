@@ -11,3 +11,10 @@
 *.pfx
 /secrets/
 /backups/
+
+/web/node_modules/
+/web/dist/
+/avalon
+/web/src/table.webp
+/web/test-results/
+/web/playwright-report/

@@ -1,0 +1,270 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+type MemberView struct {
+	Name          string
+	Avatar        int
+	Ready, Online bool
+	Role          string `json:",omitempty"`
+	Color         string `json:",omitempty"`
+}
+type View struct {
+	ID, Code, Invite, Phase, Winner, Reason, Notice                                                                                  string
+	Rev, Stage, Game, Me, Host, Deputy, Offer, Leader, Quest, Blue, Red, Rejected, Lady, Reader, Assailant, Target, Count, Threshold int
+	Control, Done, Locked, Paused, EarlyUsed, Flipped, CanInherit                                                                    bool
+	Config                                                                                                                           Config
+	Sizes, Team, Holders                                                                                                             []int
+	Roles                                                                                                                            []string
+	Plan                                                                                                                             []bool
+	Members                                                                                                                          []MemberView
+	History                                                                                                                          []Proposal
+}
+
+func (a *App) project(r *Room, me int, tab string) View {
+	_, done := r.Votes[me]
+	v := View{ID: r.ID, Code: r.Code, Phase: r.Phase, Rev: r.Rev, Stage: r.Stage, Me: me, Host: r.Host, Offer: r.Offer, Deputy: r.Deputy, Game: r.Game, Leader: r.Leader, Quest: r.Quest, Blue: r.Blue, Red: r.Red, Rejected: r.Rejected, Lady: r.Lady, Holders: r.Holders, Assailant: r.Assailant, Target: r.Target, Count: len(r.Votes), Threshold: r.threshold(), Control: r.Members[me-1].Tab == tab, Done: done, Locked: r.Locked, Paused: r.Paused, EarlyUsed: r.EarlyUsed, Flipped: r.Flipped, Config: r.Config, Sizes: sizes[r.Config.N-5], Team: r.Team, History: r.History, Winner: r.Winner, Reason: r.Reason, Notice: r.Notice}
+	if v.Control && me == r.Host {
+		v.Invite = r.Invite
+	}
+	if r.Phase != "deal" {
+		v.Plan = r.Plan
+	}
+	v.Roles, _ = r.Config.deck()
+	if r.Phase == "read" {
+		v.Reader = r.Checks[len(r.Checks)-1].From
+	}
+	for j, p := range r.Members {
+		m := MemberView{Name: p.Name, Avatar: p.Avatar, Ready: p.Ready, Online: a.online(p.Session, 45)}
+		if r.Phase == "result" {
+			m.Role = r.Roles[j]
+			m.Color = "蓝"
+			if r.red(j + 1) {
+				m.Color = "红"
+			}
+		}
+		v.Members = append(v.Members, m)
+	}
+	v.CanInherit = r.Deputy == me && !a.online(r.Members[r.Host-1].Session, 120) && time.Since(a.started) > 120*time.Second
+	return v
+}
+func (r *Room) named(name string) int {
+	for i, p := range r.Members {
+		if strings.EqualFold(p.Name, name) {
+			return i + 1
+		}
+	}
+	return 0
+}
+func (r *Room) join(name, sid, tab string) error {
+	if r.Locked || len(r.Members) >= r.Config.N || r.Phase != "lobby" {
+		return errors.New("房间已锁定或满员，可申请找回原座")
+	}
+	if name == "" || r.named(name) > 0 {
+		return errors.New("请输入 1–12 个字符且不重复的昵称")
+	}
+	av := 1
+	for slices.ContainsFunc(r.Members, func(m Member) bool { return m.Avatar == av }) {
+		av++
+	}
+	r.Members = append(r.Members, Member{name, sid, tab, av, false})
+	r.resetReady()
+	return nil
+}
+func (r *Room) remove(i int) {
+	r.Members = slices.Delete(r.Members, i-1, i)
+	if r.Host > i {
+		r.Host--
+	}
+	if r.Deputy == i {
+		r.Deputy = 0
+	} else if r.Deputy > i {
+		r.Deputy--
+	}
+	r.resetReady()
+}
+func (r *Room) transfer(i int) {
+	r.Host = i
+	r.Deputy = 0
+	r.Offer = 0
+	r.Recoveries = nil
+	r.Notice = fmt.Sprintf("%d 号已接任房主", i)
+}
+func (r *Room) rotate() {
+	r.Code = shortCode()
+	r.Invite = token(24)
+	r.Recoveries = nil
+}
+func (r *Room) closeRoom() {
+	*r = Room{ID: r.ID, Phase: "closed", Rev: r.Rev, Stage: r.Stage + 1}
+}
+func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
+	owner := me == r.Host
+	if c.Kind == "claim" {
+		if r.Rev != c.Rev {
+			return illegal
+		}
+		r.Members[me-1].Tab = tab
+		return nil
+	}
+	if r.Members[me-1].Tab != tab || r.Stage != c.Stage {
+		return illegal
+	}
+	switch c.Kind {
+	case "ready":
+		if r.Phase != "lobby" {
+			return illegal
+		}
+		r.Members[me-1].Ready = c.Value
+		return nil
+	case "rename":
+		name := cleanName(c.Name)
+		if r.Phase != "lobby" || name == "" || r.named(name) > 0 {
+			return errors.New("昵称无效或已被使用")
+		}
+		r.Members[me-1].Name = name
+		r.Members[me-1].Ready = false
+		r.Recoveries = nil
+		return nil
+	case "leave":
+		if owner {
+			return errors.New("请先移交房主或解散房间")
+		}
+		if r.Phase == "lobby" {
+			r.remove(me)
+		} else {
+			r.Members[me-1].Session = ""
+			r.Members[me-1].Tab = ""
+			r.Recoveries = nil
+		}
+		return nil
+	case "accept":
+		if r.Offer != me || r.Rev != c.Rev {
+			return illegal
+		}
+		r.transfer(me)
+		return nil
+	case "inherit":
+		if me != r.Deputy || a.online(r.Members[r.Host-1].Session, 120) || time.Since(a.started) < 120*time.Second {
+			return illegal
+		}
+		r.transfer(me)
+		return nil
+	case "deal", "early", "propose", "vote", "mission", "lady", "read", "kill":
+		return r.play(me, c)
+	}
+	if !owner || r.Rev != c.Rev {
+		return errors.New("桌面已更新，请由房主重新确认")
+	}
+	switch c.Kind {
+	case "config":
+		if r.Phase != "lobby" || c.Config.N < len(r.Members) {
+			return errors.New("请在等候时配置，人数不能小于已入座人数")
+		}
+		if _, e := c.Config.deck(); e != nil {
+			return e
+		}
+		r.Config = c.Config
+		r.resetReady()
+	case "swap":
+		if r.Phase != "lobby" || !r.has(c.Seat) || !r.has(c.Other) || c.Seat == c.Other {
+			return illegal
+		}
+		i, j := c.Seat-1, c.Other-1
+		r.Members[i], r.Members[j] = r.Members[j], r.Members[i]
+		swap := func(v int) int {
+			if v == c.Seat {
+				return c.Other
+			}
+			if v == c.Other {
+				return c.Seat
+			}
+			return v
+		}
+		r.Host = swap(r.Host)
+		r.Deputy = swap(r.Deputy)
+		r.resetReady()
+	case "kick":
+		if !r.has(c.Seat) || c.Seat == me || r.Phase != "lobby" {
+			return illegal
+		}
+		r.remove(c.Seat)
+	case "offer", "deputy":
+		if c.Seat != 0 && (!r.has(c.Seat) || me == c.Seat || !a.online(r.Members[c.Seat-1].Session, 45)) {
+			return illegal
+		}
+		if c.Kind == "offer" {
+			r.Offer = c.Seat
+		} else {
+			r.Deputy = c.Seat
+		}
+	case "lock":
+		if r.Phase != "lobby" {
+			return illegal
+		}
+		r.Locked = c.Value
+	case "pass":
+		if newHash == "" {
+			return illegal
+		}
+		r.Hash = newHash
+		r.Recoveries = nil
+	case "rotate":
+		r.rotate()
+	case "approve":
+		for _, req := range r.Recoveries {
+			if req.Seat == c.Seat && req.Code == c.Code && req.Until > time.Now().Unix() && c.Seat != me && r.has(c.Seat) {
+				m := &r.Members[c.Seat-1]
+				m.Session = req.SID
+				m.Tab = req.Tab
+				m.Ready = false
+				r.Recoveries = nil
+				r.Notice = fmt.Sprintf("%d 号已换机，旧设备已退出", c.Seat)
+				return nil
+			}
+		}
+		return errors.New("请核对座号和两分钟内的展示码")
+	case "start":
+		if r.Phase != "lobby" || len(r.Members) != r.Config.N {
+			return illegal
+		}
+		for _, p := range r.Members {
+			if !p.Ready || !a.online(p.Session, 45) {
+				return errors.New("需要全员在线且已准备")
+			}
+		}
+		return r.deal()
+	case "pause":
+		if r.Phase == "lobby" || r.Phase == "result" {
+			return illegal
+		}
+		r.Paused = c.Value
+		r.Stage++
+	case "abort":
+		if r.Phase == "lobby" || r.Phase == "result" {
+			return illegal
+		}
+		r.lobby()
+		r.Locked = true
+	case "again":
+		if r.Phase != "result" {
+			return illegal
+		}
+		r.lobby()
+		r.Locked = false
+	case "close":
+		if len(c.Code) != 2 || !strings.HasSuffix(r.Code, strings.ToUpper(c.Code)) {
+			return errors.New("请核对房号末两位")
+		}
+		r.closeRoom()
+	default:
+		return illegal
+	}
+	return nil
+}

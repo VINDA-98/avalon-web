@@ -1,0 +1,80 @@
+import json,urllib.request,urllib.error,uuid,http.cookiejar,concurrent.futures
+origin='http://127.0.0.1:5197'
+def uid():return uuid.uuid4().hex
+class Player:
+ def __init__(self,name):
+  self.name=name
+  self.tab=uid()
+  self.csrf=''
+  self.client=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+  self.sync()
+ def req(self,path,data=None,exp=200):
+  q=urllib.request.Request('http://127.0.0.1:18181/api/v1/'+path, None if data is None else json.dumps(data).encode(),{'Origin':origin,'Content-Type':'application/json','X-CSRF':self.csrf,'X-Tab':self.tab})
+  try:r=self.client.open(q,timeout=7)
+  except urllib.error.HTTPError as e:r=e
+  res=json.load(r)
+  assert r.status==exp,(r.status,path,res.get('Error') if isinstance(res,dict) else '?')
+  return res
+ def sync(self):
+  data=self.req('view');self.csrf=data['CSRF'];self.v=data['View'];return self.v
+ def act(self,kind,exp=200,**kw):
+  r=self.sync() or {}
+  return self.req('action',dict(Kind=kind,Op=uid(),Stage=r.get('Stage',0),Rev=r.get('Rev',0),Room=r.get('ID',''),**kw),exp)
+ def peek(self,exp=200):
+  r=self.sync()
+  return self.req('peek',dict(Room=r['ID'],Stage=r['Stage']),exp)
+def many(players,kind,**kw):
+ with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+  list(executor.map(lambda p:p.act(kind,**kw),players))
+for mode in ['early','normal']:
+ players=[Player(f'测试{i+1}') for i in range(8)]
+ host=players[0];pw=uid()
+ host.act('create',Key='local-fixture-only',Pass=pw,Name=host.name,Config=dict(N=8,First=1,Early=True,Lady=True,Twins=True,Morgana=True,Assassin=mode=='normal',Percy=True))
+ code=host.sync()['Code']
+ for p in players[1:]:p.act('join',Name=p.name,Code=code,Pass=pw)
+ host.act('swap',Seat=2,Other=4);players[1],players[3]=players[3],players[1]
+ many(players,'ready',Value=True);host.act('start')
+ roles=[p.peek() for p in players]
+ assert sum(r["Assassin"] for r in roles)==1
+ assert not host.sync()['Plan']
+ many(players,'deal')
+ q=0
+ while (r:=host.sync())['Phase']!='result':
+  phase=r['Phase']
+  if phase=='propose':
+   q+=1
+   assert q<=5
+   leader=players[r['Leader']-1];count=r['Sizes'][q-1]
+   allowed=[i+1 for i,p in enumerate(players) if not p.peek()['Red']]
+   team=allowed[:count];leader.act('propose',Team=team)
+   for p in players[:-1]:p.act('vote',Value=True)
+   before=host.sync()
+   assert len(before['History'] or [])==q-1 and before['Count']==7
+   players[-1].act('vote',Value=True)
+   if q==1:
+    old=players[2]
+    second=Player(old.name)
+    recovery=second.act('recover',Code=code,Pass=pw,Name=old.name)
+    host.act('approve',Code=recovery['Recovery'],Seat=3)
+    assert old.sync() is None
+    assert second.peek()['Role']==roles[2]['Role']
+    players[2]=second
+   many([players[n-1] for n in team],'mission',Value=True)
+  elif phase=='lady':
+   lady=players[r['Lady']-1]
+   target=next(i for i in range(1,9) if i not in r['Holders'])
+   lady.act('lady',Seat=target)
+   assert lady.peek()['Checks'][-1]['To']==target and not players[target-1].peek()['Checks']
+   lady.act('read')
+  elif phase=='early':
+   if mode=='normal':many(players,'early')
+   else:players[next(i for i,v in enumerate(roles) if v['Assassin'])].act('early',Value=True)
+  elif phase=='kill':
+   players[r['Assailant']-1].act('kill',Seat=next(i+1 for i,v in enumerate(roles) if v['Role']=='梅林'))
+  else:raise Exception(phase)
+ assert q==(2 if mode=='early' else 3) and r['Winner']=='红'
+ assert all(x['Role'] for x in r['Members'])
+ host.act('again'); assert not host.sync()['History']
+ host.act('close',Code=code[-2:])
+ assert all(p.sync() is None for p in players)
+ print(mode,q,'quests, seat recovery, private check, assassination, rematch, close OK')

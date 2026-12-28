@@ -1,0 +1,78 @@
+name: avalon
+x-logging: &rotation
+  driver: local
+  options: {max-size: "8m", max-file: "3"}
+services:
+  db:
+    image: ${PG_IMAGE:?PG_IMAGE required}
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: avalon
+      POSTGRES_PASSWORD_FILE: /run/secrets/root_pass
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 0.8
+    shm_size: 96m
+    command: [postgres, -c, shared_buffers=96MB, -c, work_mem=2MB, -c, max_connections=20, -c, maintenance_work_mem=32MB, -c, autovacuum_work_mem=16MB, -c, autovacuum_max_workers=2, -c, max_parallel_workers_per_gather=0]
+    networks: [private]
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./grants.sql:/docker-entrypoint-initdb.d/02-grants.sql:ro
+    secrets: [root_pass, app_pass]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -q -U postgres -h 127.0.0.1 -d avalon"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    logging: *rotation
+  app:
+    image: ${APP_IMAGE:?APP_IMAGE required}
+    pull_policy: never
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?origin required}
+      GOMEMLIMIT: 192MiB
+      GOMAXPROCS: "2"
+      AUTH_MAX_CONCURRENCY: "2"
+      DB_MAX_OPEN_CONNS: "6"
+      LISTEN: ":8080"
+      ADMIN_LISTEN: ":8082"
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 1.0
+    pids_limit: 96
+    ports:
+      - "127.0.0.1:18081:8080"
+      - "127.0.0.1:18082:8082"
+    networks: [entry, private]
+    secrets: [db_url, create_hash, admin_hash, admin_otp, session_key]
+    healthcheck:
+      test: ["CMD","/avalon","health"]
+      interval: 15s
+      timeout: 4s
+      retries: 4
+      start_period: 3s
+    logging: *rotation
+networks:
+  private: {internal: true}
+  entry: {}
+volumes:
+  data: {}
+secrets:
+  db_url: {file: /etc/avalon/secrets/db_url}
+  create_hash: {file: /etc/avalon/secrets/create_hash}
+  admin_hash: {file: /etc/avalon/secrets/admin_hash}
+  admin_otp: {file: /etc/avalon/secrets/admin_otp}
+  session_key: {file: /etc/avalon/secrets/session_key}
+  root_pass: {file: /etc/avalon/secrets/root_pass}
+  app_pass: {file: /etc/avalon/secrets/app_pass}

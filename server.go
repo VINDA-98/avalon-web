@@ -1,0 +1,497 @@
+package main
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/coder/websocket"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/crypto/argon2"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed deploy/schema.sql
+var schema string
+
+type limit struct {
+	at time.Time
+	n  int
+}
+type App struct {
+	db                  *pgxpool.Pool
+	origin, key, pepper string
+	slots               chan struct{}
+	started             time.Time
+	mu                  sync.Mutex
+	seen                map[string]time.Time
+	limits              map[string]limit
+	streams             map[chan bool]string
+	offline             map[string]time.Time
+	admin               adminState
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+func number(k string, def int) int {
+	n, e := strconv.Atoi(os.Getenv(k))
+	if e != nil || n < 1 || n > 32 {
+		return def
+	}
+	return n
+}
+func secret(name string) string {
+	b, e := os.ReadFile(env("SECRET_DIR", "/run/secrets") + "/" + name)
+	if e != nil || len(b) < 16 {
+		log.Fatal("缺少私密配置 ", name)
+	}
+	return strings.TrimSpace(string(b))
+}
+func token(n int) string {
+	b := make([]byte, n)
+	if _, e := rand.Read(b); e != nil {
+		panic(e)
+	}
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+func shortCode() string {
+	const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+	s := ""
+	for i := 0; i < 8; i++ {
+		s += string(chars[random(len(chars))])
+	}
+	return s
+}
+func sign(k, s string) string {
+	h := hmac.New(sha256.New, []byte(k))
+	h.Write([]byte(s))
+	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
+}
+func hash(pass, salt string) string {
+	return salt + "." + base64.RawURLEncoding.EncodeToString(argon2.IDKey([]byte(pass), []byte(salt), 2, 19*1024, 1, 32))
+}
+func validHash(pass, stored string) bool {
+	salt, _, ok := strings.Cut(stored, ".")
+	return ok && hmac.Equal([]byte(hash(pass, salt)), []byte(stored))
+}
+func (a *App) permit(k string, n int) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	l := a.limits[k]
+	if time.Since(l.at) > time.Minute {
+		l = limit{time.Now(), 0}
+	}
+	if l.n >= n || len(a.limits) > 50000 {
+		return false
+	}
+	l.n++
+	a.limits[k] = l
+	return true
+}
+func (a *App) online(sid string, n int) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return sid != "" && time.Since(a.seen[sid]) < time.Duration(n)*time.Second
+}
+func (a *App) touch(s string) { a.mu.Lock(); a.seen[s] = time.Now(); a.mu.Unlock() }
+func (a *App) broadcast(ids map[string]bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for ch, sid := range a.streams {
+		if ids[sid] {
+			select {
+			case ch <- true:
+			default:
+			}
+		}
+	}
+}
+func ids(r *Room) map[string]bool {
+	out := map[string]bool{}
+	for _, p := range r.Members {
+		if p.Session != "" {
+			out[p.Session] = true
+		}
+	}
+	return out
+}
+func (a *App) stream(w http.ResponseWriter, q *http.Request, sid string) {
+	a.mu.Lock()
+	count := 0
+	for _, s := range a.streams {
+		if s == sid {
+			count++
+		}
+	}
+	if count >= 5 || len(a.streams) >= 400 {
+		a.mu.Unlock()
+		http.Error(w, "busy", 429)
+		return
+	}
+	ch := make(chan bool, 1)
+	a.streams[ch] = sid
+	a.mu.Unlock()
+	defer func() { a.mu.Lock(); delete(a.streams, ch); a.mu.Unlock() }()
+	conn, e := websocket.Accept(w, q, nil)
+	if e != nil {
+		return
+	}
+	defer conn.CloseNow()
+	ctx := conn.CloseRead(q.Context())
+	beat := time.NewTicker(15 * time.Second)
+	defer beat.Stop()
+	for {
+		t := []byte("update")
+		select {
+		case <-ctx.Done():
+			return
+		case <-ch:
+		case <-beat.C:
+			t = []byte("heartbeat")
+		}
+		c, cancel := context.WithTimeout(ctx, 4*time.Second)
+		e = conn.Write(c, websocket.MessageText, t)
+		cancel()
+		if e != nil {
+			return
+		}
+	}
+}
+func reply(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+func fail(w http.ResponseWriter, n int, s string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(n)
+	json.NewEncoder(w).Encode(map[string]string{"Error": s})
+}
+func dbfail(w http.ResponseWriter, e error) {
+	log.Printf("storage: %T", e)
+	fail(w, 503, "服务暂时繁忙，请重新同步")
+}
+func (a *App) cookie(w http.ResponseWriter, q *http.Request, issue bool) string {
+	secure := strings.HasPrefix(a.origin, "https://")
+	name := "avalon"
+	if secure {
+		name = "__Host-avalon"
+	}
+	c, e := q.Cookie(name)
+	var raw string
+	if e == nil {
+		v, s, _ := strings.Cut(c.Value, ".")
+		if len(v) == 43 && hmac.Equal([]byte(sign(a.pepper, "cookie"+v)), []byte(s)) {
+			raw = v
+		}
+	}
+	if raw == "" {
+		if !issue {
+			return ""
+		}
+		raw = token(32)
+		http.SetCookie(w, &http.Cookie{Name: name, Value: raw + "." + sign(a.pepper, "cookie"+raw), HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, Path: "/", MaxAge: 86400 * 7})
+	}
+	return sign(a.pepper, "sid"+raw)
+}
+func (a *App) api(w http.ResponseWriter, q *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	ctx, cancel := context.WithTimeout(q.Context(), 10*time.Second)
+	defer cancel()
+	path := strings.TrimPrefix(q.URL.Path, "/api/v1/")
+	if path == "view" && q.Method == "GET" {
+		sid := a.cookie(w, q, true)
+		tab := q.Header.Get("X-Tab")
+		var room Room
+		e := a.db.QueryRow(ctx, "SELECT doc FROM rooms r JOIN members m ON m.room=r.id WHERE m.sid=$1", sid).Scan(&room)
+		var v *View
+		if e == nil && room.seat(sid) > 0 {
+			seat := room.seat(sid)
+			if room.Members[seat-1].Tab == tab {
+				a.touch(sid)
+			}
+			view := a.project(&room, seat, tab)
+			v = &view
+		} else if e != nil && !errors.Is(e, pgx.ErrNoRows) {
+			dbfail(w, e)
+			return
+		}
+		reply(w, map[string]any{"View": v, "CSRF": sign(a.pepper, "csrf"+sid)})
+		return
+	}
+	sid := a.cookie(w, q, false)
+	if q.Header.Get("Origin") != a.origin || sid == "" {
+		fail(w, 403, "请从本站重新进入")
+		return
+	}
+	if path == "events" && q.Method == "GET" {
+		var active bool
+		if a.db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM members WHERE sid=$1)", sid).Scan(&active) != nil || !active {
+			fail(w, 403, "会话已过期")
+			return
+		}
+		a.stream(w, q, sid)
+		return
+	}
+	tab := q.Header.Get("X-Tab")
+	if q.Method != "POST" || len(tab) < 12 || len(tab) > 80 || q.Header.Get("X-CSRF") != sign(a.pepper, "csrf"+sid) {
+		fail(w, 403, "会话已变化，请刷新")
+		return
+	}
+	var c Command
+	decoder := json.NewDecoder(http.MaxBytesReader(w, q.Body, 4096))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&c) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		fail(w, 400, "请求格式有误")
+		return
+	}
+	if path == "peek" {
+		var room Room
+		e := a.db.QueryRow(ctx, "SELECT doc FROM rooms r JOIN members m ON m.room=r.id WHERE m.sid=$1 AND r.id=$2", sid, c.Room).Scan(&room)
+		i := room.seat(sid)
+		if e != nil || i == 0 || room.Stage != c.Stage || room.Members[i-1].Tab != tab || len(room.Roles) == 0 || room.Paused {
+			fail(w, 403, "请重新核对当前席位")
+			return
+		}
+		reply(w, room.private(i))
+		return
+	}
+	if path != "action" || len(c.Op) < 12 || len(c.Op) > 64 {
+		fail(w, 400, "操作已失效")
+		return
+	}
+	ip := q.Header.Get("X-Real-IP")
+	if ip == "" {
+		ip = q.RemoteAddr
+	}
+	if !a.permit("ops"+sid, 120) {
+		fail(w, 429, "请稍后重试")
+		return
+	}
+	var newHash, roomID, prior string
+	entry := c.Kind == "create" || c.Kind == "join" || c.Kind == "recover"
+	if entry || c.Kind == "pass" {
+		if !a.permit("ip"+ip, 70) || !a.permit("login"+sid, 12) || !a.permit("total", 240) {
+			fail(w, 429, "尝试过多，一分钟后再试")
+			return
+		}
+		if len(c.Pass) > 128 || strings.TrimSpace(c.Pass) == "" || len(c.Key) > 128 {
+			fail(w, 400, "密码不能为空或过长")
+			return
+		}
+		select {
+		case a.slots <- struct{}{}:
+		case <-time.After(3 * time.Second):
+			fail(w, 429, "验证排队中，请稍后重试")
+			return
+		}
+		switch c.Kind {
+		case "create", "pass":
+			ok := c.Kind != "create" || validHash(c.Key, a.key)
+			if ok && !validHash(c.Pass, a.key) {
+				newHash = hash(c.Pass, token(16))
+			}
+			<-a.slots
+			if newHash == "" {
+				fail(w, 403, "请检查建房口令，并为本房设置不同的密码")
+				return
+			}
+		default:
+			c.Code = strings.TrimSpace(c.Code)
+			e := a.db.QueryRow(ctx, "SELECT id,doc->>'Hash' FROM rooms WHERE code=$1 OR invite=$2", strings.ToUpper(c.Code), c.Code).Scan(&roomID, &prior)
+			if e != nil {
+				prior = a.key
+			}
+			ok := validHash(c.Pass, prior)
+			<-a.slots
+			if !ok || e != nil || !a.permit("join"+roomID, 60) {
+				fail(w, 403, "房间入口或密码无效，请联系房主")
+				return
+			}
+		}
+	}
+	tx, e := a.db.Begin(ctx)
+	if e != nil {
+		dbfail(w, e)
+		return
+	}
+	defer tx.Rollback(context.Background())
+	op := sign(sid, c.Op)
+	var r Room
+	if entry {
+		if _, e = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", sid); e != nil {
+			dbfail(w, e)
+			return
+		}
+		var already bool
+		if e = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM members WHERE sid=$1)", sid).Scan(&already); e != nil {
+			dbfail(w, e)
+			return
+		}
+		if already {
+			reply(w, true)
+			return
+		}
+	}
+	name := cleanName(c.Name)
+	old := map[string]bool{}
+	oldCode := ""
+	var result any = true
+	if c.Kind == "create" {
+		if _, e = c.Config.deck(); e != nil {
+			fail(w, 400, e.Error())
+			return
+		}
+		if _, e = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(5173341221)"); e != nil {
+			dbfail(w, e)
+			return
+		}
+		var paused bool
+		if e = tx.QueryRow(ctx, "SELECT value OR (SELECT count(*) FROM rooms)>=20 FROM settings WHERE name='pause'").Scan(&paused); e != nil {
+			dbfail(w, e)
+			return
+		}
+		if paused {
+			fail(w, 409, "暂时无法新建房间，请稍后再试")
+			return
+		}
+		r = Room{ID: token(18), Host: 1, Config: c.Config, Phase: "lobby", Hash: newHash}
+		r.rotate()
+		e = r.join(name, sid, tab)
+	} else {
+		if !entry {
+			roomID = c.Room
+		}
+		if entry {
+			e = tx.QueryRow(ctx, "SELECT doc FROM rooms WHERE id=$1 FOR UPDATE", roomID).Scan(&r)
+		} else {
+			e = tx.QueryRow(ctx, "SELECT doc FROM rooms WHERE id=$1 AND EXISTS(SELECT 1 FROM members WHERE room=$1 AND sid=$2) FOR UPDATE", roomID, sid).Scan(&r)
+		}
+		if e != nil {
+			if errors.Is(e, pgx.ErrNoRows) {
+				fail(w, 403, "房间或席位已失效")
+				return
+			}
+			dbfail(w, e)
+			return
+		}
+		old = ids(&r)
+		oldCode = r.Code
+		if entry {
+			if r.Hash != prior || (strings.ToUpper(c.Code) != r.Code && c.Code != r.Invite) {
+				fail(w, 409, "入口已更换，请向房主索取新邀请")
+				return
+			}
+			if c.Kind == "join" {
+				e = r.join(name, sid, tab)
+			} else {
+				target := r.named(name)
+				if target == 0 || target == r.Host {
+					fail(w, 409, "无法找回该席位，房主请先移交管理权")
+					return
+				}
+				until := time.Now().Add(2 * time.Minute).Unix()
+				r.Recoveries = sliceRequests(r.Recoveries, sid, target)
+				code := fmt.Sprintf("%06d", random(1000000))
+				r.Recoveries = append(r.Recoveries, Recovery{sid, tab, code, target, until})
+				result = map[string]any{"Recovery": code, "Until": until}
+			}
+		} else {
+			me := r.seat(sid)
+			if me == 0 {
+				fail(w, 403, "席位已转移")
+				return
+			}
+			for _, s := range r.Ops {
+				if s == op {
+					reply(w, true)
+					return
+				}
+			}
+			if c.Kind == "approve" && !a.permit("approve"+sid, 6) {
+				fail(w, 429, "请稍后再试")
+				return
+			}
+			e = a.manage(&r, me, c, tab, newHash)
+		}
+	}
+	if e != nil {
+		fail(w, 409, e.Error())
+		return
+	}
+	r.Ops = append(r.Ops, op)
+	if len(r.Ops) > 64 {
+		r.Ops = r.Ops[1:]
+	}
+	if e = save(ctx, tx, &r, old, oldCode); e != nil {
+		dbfail(w, e)
+		return
+	}
+	if e = tx.Commit(ctx); e != nil {
+		dbfail(w, e)
+		return
+	}
+	if c.Kind != "recover" {
+		a.touch(sid)
+	}
+	a.broadcast(old)
+	reply(w, result)
+}
+func sliceRequests(req []Recovery, sid string, target int) []Recovery {
+	out := []Recovery{}
+	for _, r := range req {
+		if r.Seat != target && r.SID != sid && r.Until > time.Now().Unix() {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+func save(ctx context.Context, tx pgx.Tx, r *Room, old map[string]bool, code string) error {
+	if r.Phase == "closed" {
+		_, e := tx.Exec(ctx, "DELETE FROM rooms WHERE id=$1", r.ID)
+		return e
+	}
+	if code != r.Code {
+		if _, e := tx.Exec(ctx, "INSERT INTO issued VALUES ($1)", r.Code); e != nil {
+			return e
+		}
+	}
+	r.Rev++
+	_, e := tx.Exec(ctx, "INSERT INTO rooms (id,code,invite,doc) VALUES ($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET code=excluded.code,invite=excluded.invite,doc=excluded.doc,changed=now()", r.ID, r.Code, r.Invite, r)
+	if e != nil {
+		return e
+	}
+	now := ids(r)
+	for sid := range old {
+		if !now[sid] {
+			if _, e = tx.Exec(ctx, "DELETE FROM members WHERE sid=$1 AND room=$2", sid, r.ID); e != nil {
+				return e
+			}
+		}
+	}
+	for sid := range now {
+		if !old[sid] {
+			if _, e = tx.Exec(ctx, "INSERT INTO members VALUES ($1,$2)", sid, r.ID); e != nil {
+				return e
+			}
+			old[sid] = true
+		}
+	}
+	return nil
+}

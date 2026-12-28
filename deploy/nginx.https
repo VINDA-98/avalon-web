@@ -1,0 +1,44 @@
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name DOMAIN_NAME;
+    ssl_certificate /etc/letsencrypt/live/DOMAIN_NAME/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/DOMAIN_NAME/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    root /srv/avalon/current;
+    access_log off;
+    error_log /var/log/nginx/avalon-error.log warn;
+    client_max_body_size 8k;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://DOMAIN_NAME; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Permissions-Policy "camera=(),microphone=(),geolocation=()" always;
+    location ~ ^/preview(?:/|$) { return 410; }
+    location ~ ^/(admin|livez|readyz|metrics|\.)(?:/|$) { return 404; }
+    location ~ ^/api/v1/(view|action|peek|events)$ {
+        proxy_pass http://127.0.0.1:18081;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 90s;
+        proxy_send_timeout 90s;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_intercept_errors off;
+    }
+    location ~ ^/api(?:/|$) { return 404; }
+    location ^~ /assets/ {
+        try_files $uri =404;
+        expires 30d;
+        gzip on;
+        gzip_vary on;
+        gzip_min_length 1024;
+        gzip_comp_level 4;
+        gzip_types application/javascript text/javascript text/css;
+    }
+    location / { try_files $uri /index.html; expires -1; }
+}
