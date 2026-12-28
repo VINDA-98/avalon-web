@@ -1,3 +1,4 @@
+import { closeToast, showToast } from "vant";
 import { ref, shallowRef, computed } from "vue";
 export type Config = {
   N: number;
@@ -109,7 +110,6 @@ export const table = shallowRef<Table | null>(null),
 export const busy = ref(false),
   connected = ref(false),
   loaded = ref(false),
-  msg = ref(""),
   panel = ref(""),
   recovery = ref(""),
   until = ref(0);
@@ -125,7 +125,6 @@ const tab =
 sessionStorage.setItem("controller", tab);
 let csrf = "",
   socket: WebSocket | null = null,
-  toastTimer = 0,
   last = 0,
   wsTime = 0,
   wait = 1000,
@@ -134,15 +133,13 @@ let generation = 0,
   cardTimer = 0,
   acting = 0;
 export function toast(s: string) {
-  msg.value = s;
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => (msg.value = ""), 3700);
+  showToast({ message: s, position: "top", duration: 2500 });
 }
 export function cover() {
   generation++;
   privateCard.value = null;
   clearTimeout(cardTimer);
-  if (["identity", "mission", "early", "read"].includes(panel.value))
+  if (["identity", "mission", "early", "read", "confirm"].includes(panel.value))
     panel.value = "";
 }
 export function hide() {
@@ -234,10 +231,34 @@ export async function sync() {
         old.Done !== r?.Done ||
         r.Paused !== old.Paused)
     ) {
-      hide();
+      // Keep the host's QR code up as guests arrive. Only public views
+      // can follow stage changes without closing.
+      const sameTable =
+        r &&
+        r.ID === old.ID &&
+        r.Control === old.Control &&
+        r.Game === old.Game &&
+        r.Paused === old.Paused;
+      const receivingGuests =
+        panel.value === "invite" && r?.Invite && r.Phase === "lobby";
+      if (!sameTable || (!receivingGuests && panel.value !== "history")) hide();
       if (!r) toast("已退出房间或席位已失效");
       if (r && old.Stage !== r.Stage)
         document.getElementById("screen")?.scrollTo(0, 0);
+    }
+    if (old && r && old.ID === r.ID && old.Game === r.Game) {
+      const latest = r.History?.at(-1);
+      if (latest && old.History?.length !== r.History?.length)
+        toast(
+          (latest.Pass ? "组队通过" : "组队被否决") +
+            " · " +
+            (latest.Yes?.length || 0) +
+            " 赞成，" +
+            (latest.No?.length || 0) +
+            " 反对",
+        );
+      else if (latest?.Result && !old.History?.at(-1)?.Result)
+        toast("任务" + latest.Result + " · " + latest.Fails + " 张失败牌");
     }
     table.value = r;
     if (r) {
@@ -317,6 +338,7 @@ export async function peek(p = "identity") {
       !table.value?.Control
     )
       return;
+    closeToast();
     privateCard.value = card;
     panel.value = p;
     cardTimer = window.setTimeout(cover, p === "identity" ? 5000 : 14000);
