@@ -85,6 +85,7 @@ export type Table = {
   Count: number;
   Threshold: number;
   Control: boolean;
+  Recording?: string;
   Done: boolean;
   Locked: boolean;
   Paused: boolean;
@@ -221,9 +222,23 @@ function openWS() {
     }
   };
 }
-async function request(path: string, body?: unknown) {
+export const audioRoom = computed(() => {
+  const t = table.value;
+  return t && t.Control && t.Me > 0 && !t.Spectating && !t.Paused ? t.ID : "";
+});
+export async function readRecording(
+  kind: string,
+  signal: AbortSignal,
+): Promise<ArrayBuffer> {
+  const room = audioRoom.value;
+  if (!room || signal.aborted || document.hidden) throw Error("请先进入房间");
+  return request("peek", { Kind: kind, Room: room }, signal);
+}
+async function request(path: string, body?: unknown, audio?: AbortSignal) {
   const ac = new AbortController(),
-    timeout = window.setTimeout(() => ac.abort(), 10500);
+    timeout = window.setTimeout(() => ac.abort(), audio ? 20000 : 10500);
+  const abort = () => ac.abort();
+  audio?.addEventListener("abort", abort, { once: true });
   try {
     const r = await fetch("/api/v1/" + path, {
       method: body ? "POST" : "GET",
@@ -236,10 +251,16 @@ async function request(path: string, body?: unknown) {
       cache: "no-store",
       signal: ac.signal,
     });
+    if (audio) {
+      if (!r.ok || r.headers.get("Content-Type") !== "audio/mpeg")
+        throw Error("音频暂不可用");
+      return await r.arrayBuffer();
+    }
     const data = await r.json();
     if (!r.ok) throw new Error(data.Error || "操作失败");
     return data;
   } finally {
+    audio?.removeEventListener("abort", abort);
     clearTimeout(timeout);
   }
 }

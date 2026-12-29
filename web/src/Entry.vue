@@ -6,9 +6,6 @@ import {
   UserRound,
   Hash,
   ShieldCheck,
-  Volume2,
-  VolumeX,
-  Headphones,
   SlidersHorizontal,
   Link2,
   Copy,
@@ -26,7 +23,6 @@ import {
   type Config,
 } from "./client";
 import Action from "./Action.vue";
-import { announce, stop, sound, prepare, defaultVoice } from "./audio";
 import { scene } from "./ui";
 import SecretField from "./SecretField.vue";
 const props = defineProps<{ cfg: Config }>();
@@ -34,7 +30,6 @@ const mode = ref(invite.value ? "join" : "create");
 const join = computed(() => mode.value !== "create");
 const watching = computed(() => mode.value === "watch");
 const watchCode = ref("");
-watch(join, (v) => defaultVoice(!v), { immediate: true });
 const nick = ref(""),
   pass = ref(""),
   key = ref(""),
@@ -77,7 +72,6 @@ async function enter(recover = false) {
     }
   }
   if (busy.value || !connected.value) return;
-  if (sound.enabled) prepare();
   const kind = recover ? "recover" : mode.value;
   const data = join.value
     ? {
@@ -115,13 +109,6 @@ async function copyCode() {
       class="absolute inset-0 dark:brightness-75 pointer-events-none"
     />
     <div class="relative shrink-0 h-[32cqh]">
-      <button
-        aria-label="语音主持"
-        class="icon-button absolute top-[max(14px,env(safe-area-inset-top))] right-4 bg-white/80 dark:bg-ink/80 shadow-sm"
-        @click="show('audio')"
-      >
-        <component :is="sound.enabled ? Volume2 : VolumeX" :size="21" />
-      </button>
       <div class="absolute left-6 top-[24%] text-ink">
         <div class="row text-[#b78539] dark:text-amber-200">
           <i class="w-7 h-px bg-current" /><Crown :size="20" /><i
@@ -310,9 +297,11 @@ async function copyCode() {
         >
       </div>
     </van-form>
-    <div v-if="!recovery" class="row !gap-3 justify-center relative mt-1">
+    <div
+      v-if="!recovery && join && !watching"
+      class="row !gap-3 justify-center relative mt-1"
+    >
       <button
-        v-if="join && !watching"
         class="lake-link !text-[13px]"
         :disabled="busy"
         @click="enter(true)"
@@ -320,28 +309,12 @@ async function copyCode() {
         找回原座
       </button>
       <button
-        v-if="join && !watching"
         type="button"
         class="lake-link !text-[13px]"
         :disabled="busy"
         @click="mode = 'watch'"
       >
         上帝观战
-      </button>
-      <button
-        v-else-if="!join"
-        class="lake-link !text-[13px]"
-        @click="show('audio')"
-      >
-        <Volume2 :size="15" />主持设置</button
-      ><span v-if="!watching" class="text-[#ffe4b9]">·</span>
-      <button
-        class="lake-link !text-[13px]"
-        @click="
-          sound.playing ? stop() : announce(['night', 'brothers', 'hunt'], true)
-        "
-      >
-        <Headphones :size="17" />{{ sound.playing ? "停止试听" : "试听主持" }}
       </button>
     </div>
     <p

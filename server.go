@@ -5,7 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	_ "embed"
+	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -27,6 +27,26 @@ import (
 
 //go:embed deploy/schema.sql
 var schema string
+
+// A checkout without the private MP3 contains only the checksum and runs silently.
+//
+//go:embed media/zhufeng.*
+var recordings embed.FS
+
+var narrator, narratorID = loadNarrator()
+
+func loadNarrator() ([]byte, string) {
+	data, err := recordings.ReadFile("media/zhufeng.mp3")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ""
+	}
+	manifest, _ := recordings.ReadFile("media/zhufeng.sha256")
+	sum := fmt.Sprintf("%x", sha256.Sum256(data))
+	if err != nil || len(data) == 0 || !strings.HasPrefix(string(manifest), sum+" ") {
+		log.Fatal("逐风音频包校验失败")
+	}
+	return data, "zhufeng-" + sum[:12]
+}
 
 type limit struct {
 	at time.Time
@@ -233,6 +253,9 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 				a.touch(sid)
 			}
 			view := a.project(&room, seat, tab)
+			if view.Control && !view.Paused {
+				view.Recording = narratorID
+			}
 			v = &view
 		} else if i := room.spectator(sid); e == nil && i >= 0 {
 			control := room.Spectators[i].Tab == tab
@@ -278,7 +301,22 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		var room Room
 		e := a.db.QueryRow(ctx, "SELECT doc FROM rooms r JOIN members m ON m.room=r.id WHERE m.sid=$1 AND r.id=$2", sid, c.Room).Scan(&room)
 		i := room.seat(sid)
-		if e != nil || i == 0 || room.Stage != c.Stage || room.Members[i-1].Tab != tab || len(room.Roles) == 0 || room.Paused {
+		if e != nil || i == 0 || room.Members[i-1].Tab != tab || room.Paused {
+			fail(w, 403, "请重新核对当前席位")
+			return
+		}
+		// This track has no private game data. It is also available in the lobby.
+		if narratorID != "" && c.Kind == narratorID {
+			if !a.permit("audio:"+sid, 8) {
+				fail(w, 429, "试听请求过于频繁，请稍后再试")
+				return
+			}
+			w.Header().Set("Content-Type", "audio/mpeg")
+			w.Header().Set("Content-Length", strconv.Itoa(len(narrator)))
+			w.Write(narrator)
+			return
+		}
+		if c.Kind != "" || room.Stage != c.Stage || len(room.Roles) == 0 {
 			fail(w, 403, "请重新核对当前席位")
 			return
 		}

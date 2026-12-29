@@ -17,7 +17,7 @@ import { draw } from "./ux";
 import { publicBoard, recap, advance } from "./round";
 import Piece from "./Piece.vue";
 import Relic from "./Relic.vue";
-import { opening, mute } from "./audio";
+import { opening, mute, openingLabels, canListen } from "./audio";
 import {
   LogOut,
   ChevronLeft,
@@ -526,7 +526,7 @@ onUnmounted(() => {
           <i>✦</i> 阿瓦隆 <i>✦</i>
         </button>
         <div class="inline tools">
-          <button v-if="!guest" aria-label="语音主持" @click="show('audio')">
+          <button v-if="canListen" aria-label="语音主持" @click="show('audio')">
             <component
               :is="sound.enabled ? Volume2 : VolumeX"
               :size="19"
@@ -557,8 +557,7 @@ onUnmounted(() => {
             >
           </h2>
           <div class="inline score" v-if="q">
-            <b>{{ s.blue }}</b
-            ><strong>:</strong><b>{{ s.red }}</b
+            <b>{{ s.blue }}</b><strong>:</strong><b>{{ s.red }}</b
             ><span v-if="!finished">第{{ labels[attempt - 1] }}次组队</span>
           </div>
           <p v-else-if="guest">只读观战</p>
@@ -872,7 +871,7 @@ onUnmounted(() => {
             <UsersRound />{{ me }} 号{{ host ? " · 房主" : "" }}
           </button>
           <button @click="show('rules')"><BookOpen />手册</button>
-          <button @click="replayHost">
+          <button v-if="canListen" @click="replayHost">
             <component :is="sound.playing ? AudioLines : Mic" />{{
               sound.playing ? "停止" : "主持"
             }}
@@ -891,7 +890,7 @@ onUnmounted(() => {
           <button @click="show('menu')"><ChevronLeft :size="17" />房间</button
           ><button @click="show('spectators')">
             <Eye :size="16" />观战 {{ t.Spectators?.length || 0 }} 人</button
-          ><button @click="mute">
+          ><button v-if="canListen" @click="mute">
             <component :is="sound.enabled ? Volume2 : VolumeX" :size="18" />{{
               sound.enabled ? "有声" : "静音"
             }}
@@ -913,11 +912,7 @@ onUnmounted(() => {
         <div class="ritualText">
           <p>✦　{{ now === "night" ? "夜 幕 降 临" : "身 份 识 别" }}　✦</p>
           <h2 :key="opening + now">
-            {{
-              now === "night"
-                ? ["天黑，请闭眼", "各位兄弟姐妹们", "猎杀开始了…"][opening]
-                : "你的身份牌已送达"
-            }}
+            {{ now === "night" ? openingLabels[opening] : "你的身份牌已送达" }}
           </h2>
           <div class="bars" v-if="now === 'night'">
             <i

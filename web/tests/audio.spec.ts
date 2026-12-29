@@ -1,0 +1,175 @@
+import { test, expect, type Page } from "@playwright/test";
+import { recording, cues } from "../src/cues";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+test.use({
+  channel: "chrome",
+  viewport: { width: 390, height: 844 },
+  isMobile: true,
+  hasTouch: true,
+});
+const home = "http://127.0.0.1:5197/";
+async function mediaStatus(page: Page, room: string, otherTab = false) {
+  return page.evaluate(
+    async ({ room, otherTab, recording }) => {
+      const tab = otherTab
+        ? crypto.randomUUID()
+        : sessionStorage.getItem("controller")!;
+      const headers = { "X-Tab": tab, "Content-Type": "application/json" };
+      const { CSRF } = await (await fetch("/api/v1/view", { headers })).json();
+      const r = await fetch("/api/v1/peek", {
+        method: "POST",
+        headers: { ...headers, "X-CSRF": CSRF },
+        body: JSON.stringify({ Room: room, Kind: recording }),
+      });
+      return r.status;
+    },
+    { room, otherTab, recording },
+  );
+}
+test("only seated players load the recording, and each track can play alone", async ({
+  page,
+}) => {
+  let downloads = 0;
+  page.on("response", (r) => {
+    if (r.headers()["content-type"]?.startsWith("audio/")) downloads++;
+  });
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start;
+    const tracks: number[] = [];
+    Object.assign(window, { tracks });
+    AudioBufferSourceNode.prototype.start = function (when, offset, duration) {
+      tracks.push(offset!);
+      return start.call(this, when, offset, duration);
+    };
+  });
+  const tracks = () => page.evaluate(() => (window as any).tracks);
+  await page.goto(home);
+  await expect(page.locator(".arrival")).toBeVisible();
+  for (const s of ["语音主持", "试听主持", "主持设置"])
+    await expect(page.getByRole("button", { name: s })).toHaveCount(0);
+  await page.getByRole("button", { name: "加入房间" }).tap();
+  await expect(page.getByText("上帝观战")).toBeVisible();
+  await expect(page.getByText("试听主持")).toHaveCount(0);
+  await page.goto(home);
+  await page.getByPlaceholder("怎么称呼你").fill("试听");
+  const key = page.getByPlaceholder("输入建房口令");
+  await key.fill("invalid-local-key");
+  await page.getByPlaceholder("单独设置密码").fill(randomUUID().slice(0, 12));
+  const submit = page.locator(".arrival button[type=submit]");
+  const invalid = page.waitForResponse(
+    (r) => r.url().endsWith("/action") && r.status() === 403,
+  );
+  await submit.tap();
+  await invalid;
+  expect(downloads).toBe(0);
+  expect(await mediaStatus(page, "none")).toBe(403);
+  await key.fill("local-fixture-only");
+  await submit.tap();
+  await expect(page.locator(".room-code")).toBeVisible();
+  const room = await page.evaluate(
+    async () => (await (await fetch("/api/v1/view")).json()).View.ID,
+  );
+  try {
+    expect(await mediaStatus(page, room, true)).toBe(403);
+    if (!existsSync("../media/zhufeng.mp3")) {
+      await expect(page.getByRole("button", { name: "语音主持" })).toHaveCount(0);
+      expect(await mediaStatus(page, room)).toBe(403);
+      expect(downloads).toBe(0);
+      return;
+    }
+    await page.getByRole("button", { name: "语音主持" }).tap();
+    const panel = page.getByRole("dialog", { name: "声音与动效" });
+    const toggle = (name: string) =>
+      panel.getByRole("switch", { name, exact: true }).tap();
+    const sample = panel.getByRole("button", { name: "双兰换阵", exact: true });
+    await sample.tap();
+    await expect.poll(tracks).toEqual([cues.swap[1], cues.swap[3]]);
+    await sample.tap();
+    await toggle("中文主持");
+    await sample.tap();
+    await expect.poll(tracks).toHaveLength(3);
+    expect((await tracks()).at(-1)).toBe(cues.swap[1]);
+    await sample.tap();
+    await toggle("场景音效");
+    await expect(sample).toBeDisabled();
+    await toggle("中文主持");
+    await sample.tap();
+    await expect.poll(tracks).toHaveLength(4);
+    expect((await tracks()).at(-1)).toBe(cues.swap[3]);
+    expect(downloads).toBe(1);
+  } finally {
+    await page.evaluate(async (room) => {
+      const headers = {
+        "X-Tab": sessionStorage.getItem("controller")!,
+        "Content-Type": "application/json",
+      };
+      const { View: v, CSRF } = await (
+        await fetch("/api/v1/view", { headers })
+      ).json();
+      if (v?.ID === room && v.Me === v.Host && v.Control)
+        await fetch("/api/v1/action", {
+          method: "POST",
+          headers: { ...headers, "X-CSRF": CSRF },
+          body: JSON.stringify({
+            Kind: "close",
+            Room: room,
+            Code: v.Code.slice(-2),
+            Stage: v.Stage,
+            Rev: v.Rev,
+            Op: crypto.randomUUID(),
+          }),
+        });
+    }, room);
+  }
+  await expect(page.locator(".arrival")).toBeVisible();
+  await expect(page.getByRole("button", { name: "语音主持" })).toHaveCount(0);
+  expect(await mediaStatus(page, room)).toBe(403);
+});
+test("public cues only use the first tied re-proposal and a public assassination", async ({
+  page,
+}) => {
+  await page.goto(home);
+  await expect(page.locator(".arrival")).toBeVisible();
+  const actual = await page.evaluate(async () => {
+    const { phaseCues } = await import("/src/round.ts");
+    const tie = { Pass: false, Yes: [1, 2, 3, 4] };
+    const room = {
+      Phase: "propose",
+      Config: { N: 8 },
+      Rejected: 1,
+      Quest: 3,
+      Plan: [false, false, true],
+      History: [tie],
+    };
+    return [
+      phaseCues(room, { History: [] }),
+      phaseCues({ ...room, History: [tie, tie] }, room),
+      phaseCues({ ...room, Phase: "early" }),
+      phaseCues({ ...room, Phase: "kill", EarlyUsed: true }),
+      phaseCues({ ...room, Phase: "kill", EarlyUsed: false }),
+      phaseCues(
+        { ...room, Phase: "result", Winner: "红", Target: 0 },
+        { History: [] },
+      ),
+      phaseCues(
+        {
+          ...room,
+          Config: { N: 7 },
+          Phase: "mission",
+          History: [{ Pass: true, Yes: [1, 2, 3, 4] }],
+        },
+        { History: [] },
+      ),
+    ];
+  });
+  expect(actual).toEqual([
+    ["cnt4", "ask"],
+    ["cnt4"],
+    ["early"],
+    ["assassinate", "bluff"],
+    ["final", "bluff"],
+    ["cnt4", "rejectWin"],
+    ["text:4票赞成，3票反对。", "yes"],
+  ]);
+});

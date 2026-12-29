@@ -30,7 +30,7 @@ import { theme, light, dark, media } from "./ui";
 import Voice from "./Voice.vue";
 import { less, dark as night } from "./ux";
 import { hostRound } from "./round";
-import { sound, replay, stop } from "./audio";
+import { sound, replay, stop, canListen } from "./audio";
 import { AudioLines, Pause, Play } from "lucide-vue-next";
 hostRound();
 const cfg = ref<Config>({ ...preset });
@@ -256,7 +256,7 @@ watch(
           <div class="flex-1 overflow-y-auto rounded-4 nw ledgerSide">
             <History />
           </div>
-          <div v-if="!t.Spectating" class="mt-4 border-t hair pt-2">
+          <div v-if="canListen" class="mt-4 border-t hair pt-2">
             <div class="apart">
               <b class="row"><AudioLines class="ocean" :size="19" />圆桌主持</b
               ><button
@@ -325,7 +325,7 @@ watch(
               </button>
             </div>
             <div class="content">
-              <Voice v-if="panel === 'audio'" />
+              <Voice v-if="panel === 'audio' && canListen" />
               <template v-else-if="t">
                 <History
                   v-if="['history', 'latest', 'rules'].includes(panel)"

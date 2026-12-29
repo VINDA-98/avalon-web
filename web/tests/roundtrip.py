@@ -1,4 +1,7 @@
 import json,urllib.request,urllib.error,uuid,http.cookiejar,concurrent.futures
+from pathlib import Path
+import re
+recording=re.search(r'export const recording = "([\w-]+)"', (Path(__file__).parents[1]/'src/cues.ts').read_text()).group(1)
 origin='http://127.0.0.1:5197'
 def uid():return uuid.uuid4().hex
 class Player:
@@ -46,6 +49,7 @@ for mode in ['early','normal']:
   assert v['Spectating'] and not v['Me'] and not v['Invite'] and not v['Code']
   assert not v.get('Checks') and not v.get('Votes') and len(v['Members'])==8
   w.peek(exp=403)
+  w.req('peek',dict(Room=v['ID'],Kind=recording),403)
   w.act('deal',exp=409)
   w.act('close',exp=409,Code=code[-2:])
  host.act('watchCode',exp=409,Value=True)
@@ -75,6 +79,7 @@ for mode in ['early','normal']:
     recovery=second.act('recover',Code=code,Pass=pw,Name=old.name)
     host.act('approve',Code=recovery['Recovery'],Seat=3)
     assert old.sync() is None
+    old.req('peek',dict(Room=r['ID'],Kind=recording),403)
     assert second.peek()['Role']==roles[2]['Role']
     players[2]=second
    many([players[n-1] for n in team],'mission',Value=True)

@@ -1,13 +1,6 @@
 import { ref, watch } from "vue";
 import { table, type Table, type RecordItem } from "./client";
-import {
-  announce,
-  forget,
-  stop,
-  sound,
-  defaultVoice,
-  rememberPhase,
-} from "./audio";
+import { announce, forget, stop, defaultVoice, rememberPhase } from "./audio";
 
 // Only the public, server-confirmed snapshot may drive the narrator or the vote recap.
 export function publicTimeline(t: Table) {
@@ -96,12 +89,19 @@ export function phaseCues(t: Table, previous?: Table) {
   if (previous && h) {
     if ((previous.History?.length || 0) !== t.History!.length) {
       const yes = h.Yes?.length || 0;
-      ids.push(
-        t.Config.N === 8
-          ? "vote" + yes
-          : "text:" + yes + "票赞成，" + (t.Config.N - yes) + "票反对。",
-        h.Pass ? "yes" : "no",
-      );
+      if (t.Config.N === 8) ids.push("cnt" + yes);
+      else
+        ids.push(
+          "text:" + yes + "票赞成，" + (t.Config.N - yes) + "票反对。",
+          h.Pass ? "yes" : "no",
+        );
+      // A tied public ballot gets one aside, never after a fifth rejection.
+      if (
+        t.Phase === "propose" &&
+        yes * 2 === t.Config.N &&
+        !previous.History?.some((p) => (p.Yes?.length || 0) * 2 === t.Config.N)
+      )
+        ids.push("ask");
     }
     if (
       h.Result &&
@@ -112,7 +112,7 @@ export function phaseCues(t: Table, previous?: Table) {
   }
   switch (t.Phase) {
     case "deal":
-      ids.push("night", "brothers", "hunt", "recognize");
+      ids.push("wind", "night", "recognize");
       break;
     case "propose":
       if (!t.Rejected && t.Plan?.[t.Quest - 1]) ids.push("swap");
@@ -121,16 +121,16 @@ export function phaseCues(t: Table, previous?: Table) {
       ids.push("vote");
       break;
     case "lady":
-      ids.push("lady");
+      ids.push("lake");
       break;
     case "read":
-      ids.push("sent");
+      ids.push("send");
       break;
     case "early":
       ids.push("early");
       break;
     case "kill":
-      ids.push(t.EarlyUsed ? "assassinate" : "final");
+      ids.push(t.EarlyUsed ? "assassinate" : "final", "bluff");
       break;
     case "result":
       ids.push(

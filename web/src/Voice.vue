@@ -1,91 +1,121 @@
 <script setup lang="ts">
-import { Volume2, Play, Pause } from "lucide-vue-next";
-import {
-  sound as audio,
-  groups,
-  announce,
-  stop,
-  mute,
-  volume,
-  recent,
-} from "./audio";
+import { onBeforeUnmount } from "vue";
+import { AudioLines, Mic, Feather, Play, Square } from "lucide-vue-next";
+import { sound, groups, announce, stop, mute, recent, audible } from "./audio";
 import { less } from "./ux";
-const samples = [
-  ["开场与认牌", "night brothers hunt"],
-  ["组队表决", "vote"],
-  ["表决结果", "vote6 yes"],
-  ["任务结果", "failure"],
-  ["湖中女神", "lady"],
-  ["兰斯洛特", "swap"],
-  ["刺杀与终局", "assassinate"],
+const tracks = [
+  { label: "中文主持", icon: Mic, toggle: "voice", level: "volume" },
+  { label: "场景音效", icon: AudioLines, toggle: "effects", level: "fxVolume" },
+] as const;
+const samples: [string, string, number][] = [
+  ["开场", "wind night", 0],
+  ["组队投票", "vote", 1],
+  ["表决通过", "cnt6", 2],
+  ["平票重组", "cnt4 ask", 2],
+  ["任务成功", "success", 3],
+  ["任务失败", "failure", 3],
+  ["湖中女神", "lake send", 4],
+  ["双兰换阵", "swap", 5],
+  ["提前刺杀", "assassinate bluff", 6],
+  ["最终刺杀", "final bluff", 6],
+  ["蓝方获胜", "bluewin", 7],
+  ["红方获胜", "redwin", 7],
 ];
+function sample(ids: string) {
+  if (sound.sample === ids) stop();
+  else announce(ids.split(" "), true);
+}
+onBeforeUnmount(() => {
+  if (sound.sample) stop();
+});
 </script>
 <template>
   <div class="box">
     <div class="between">
-      <h3>全部声音</h3>
+      <h3>逐风 · 圆桌主持</h3>
       <van-switch
         aria-label="全部声音"
-        :model-value="audio.enabled"
+        :model-value="sound.enabled"
         @update:model-value="mute"
         size="24px"
       />
     </div>
-    <p class="small">仅本设备生效。关闭后保留字幕和动画。</p>
+    <p class="small">仅本设备生效。静音时保留字幕和动画。</p>
+    <div class="rowline !gap-3" v-for="t in tracks" :key="t.toggle">
+      <span class="row shrink-0 text-[14px]"
+        ><component :is="t.icon" :size="16" />{{ t.label }}</span
+      >
+      <van-slider
+        class="!flex-1 mx-1"
+        :aria-label="t.label + '音量'"
+        :button-size="18"
+        :disabled="!sound.enabled || !sound[t.toggle]"
+        v-model="sound[t.level]"
+      />
+      <span class="small w-9 text-right tabular-nums"
+        >{{ sound[t.level] }}%</span
+      >
+      <van-switch
+        :aria-label="t.label"
+        v-model="sound[t.toggle]"
+        :disabled="!sound.enabled"
+        size="21px"
+      />
+    </div>
     <div class="rowline">
-      <b>低沉声线与电子回声</b
+      <span class="row text-[14px]"><Feather :size="16" />角色台词</span
       ><van-switch
-        v-model="audio.deep"
-        :disabled="!audio.enabled"
-        size="23px"
+        aria-label="角色台词"
+        size="21px"
+        v-model="sound.asides"
+        :disabled="!sound.enabled"
       />
     </div>
-    <div class="inline" style="display: flex; gap: 16px; padding: 10px 5px">
-      <Volume2 :size="19" /><van-slider
-        :model-value="audio.volume"
-        @update:model-value="volume"
-        :disabled="!audio.enabled"
-        :button-size="20"
-      />{{ audio.volume }}%
-    </div>
+    <p class="small">开场、首次平票重组和刺杀讨论时各说一句。</p>
     <div class="rowline">
-      <span>减少动态效果</span><van-switch size="23px" v-model="less" />
+      <span>减少动态效果</span
+      ><van-switch aria-label="减少动态效果" size="21px" v-model="less" />
     </div>
   </div>
   <div class="box">
-    <h3>按阶段播放</h3>
-    <div class="rowline" v-for="(a, i) in groups">
-      {{ a
-      }}<van-switch
-        :aria-label="a"
-        size="22px"
-        :disabled="!audio.enabled"
-        v-model="audio.groups[i]"
-      />
-    </div>
-  </div>
-  <div class="box">
-    <h3>试听中文主持</h3>
+    <h3>分段试听</h3>
     <div class="samples">
       <button
-        v-for="[t, id] in samples"
-        :disabled="!audio.enabled"
-        @click="audio.playing ? stop() : announce(id.split(' '), true)"
+        v-for="[label, ids, i] in samples"
+        :key="ids"
+        :disabled="!audible || !sound.groups[i]"
+        :aria-pressed="sound.sample === ids"
+        @click="sample(ids)"
       >
-        <component :is="audio.playing ? Pause : Play" :size="13" />{{ t }}
+        <component :is="sound.sample === ids ? Square : Play" :size="13" />{{
+          label
+        }}
       </button>
     </div>
-    <p class="small">
+    <p class="small" role="status">
       {{
-        audio.failure
-          ? "请使用支持 AAC 的浏览器打开"
-          : audio.line || "选人不报号，投完只报票数和结果。"
+        sound.failure
+          ? "声音暂不可用，请检查网络后再点试听。"
+          : !audible
+            ? "打开声音并调高音量后可试听。"
+            : "选人不报号，收齐选票后播报票数和结果。"
       }}
     </p>
   </div>
-
+  <div class="box">
+    <h3>按阶段播放</h3>
+    <div class="rowline" v-for="(label, i) in groups" :key="label">
+      {{ label
+      }}<van-switch
+        :aria-label="label"
+        size="22px"
+        :disabled="!sound.enabled"
+        v-model="sound.groups[i]"
+      />
+    </div>
+  </div>
   <div class="box" v-if="recent.length">
     <h3>最近播报</h3>
-    <p v-for="line in recent" class="small">{{ line }}</p>
+    <p v-for="(line, i) in recent" :key="i" class="small">{{ line }}</p>
   </div>
 </template>

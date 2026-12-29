@@ -33,7 +33,7 @@ import {
 } from "./client";
 import Piece from "./Piece.vue";
 import { dark, less } from "./ux";
-import { sound } from "./audio";
+import { sound, canListen } from "./audio";
 import { primary } from "./ui";
 import SecretField from "./SecretField.vue";
 const emit = defineEmits<{
@@ -126,6 +126,7 @@ async function copy(s: string) {
     <template v-if="panel === 'menu'">
       <van-cell-group inset>
         <van-cell
+          v-if="canListen"
           title="语音主持"
           is-link
           :value="sound.enabled ? '已开启' : '静音'"

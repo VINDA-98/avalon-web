@@ -19,3 +19,7 @@
 /web/src/vant-icon.woff2
 /web/test-results/
 /web/playwright-report/
+
+/output/
+/media/*
+!/media/zhufeng.sha256

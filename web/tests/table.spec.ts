@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+const withSound = existsSync("../media/zhufeng.mp3");
 const base = "http://127.0.0.1:5197";
 const select = (p: Page, label: string) =>
   p.locator("#screen").getByRole("button", { name: label, exact: true });
@@ -204,10 +206,19 @@ for (const early of [true, false])
         ).toBe(true);
         await expect(host.locator(".p-night")).toBeVisible();
         await expect(host.locator(".cardBack")).toHaveCount(0);
-        await expect(host.locator(".dawn")).toBeVisible({ timeout: 14000 });
-        await expect
-          .poll(() => host.evaluate(() => (window as any).metrics.sounds))
-          .toBeGreaterThanOrEqual(3);
+        await expect(host.locator(".dawn")).toBeVisible({ timeout: 20500 });
+        // Only a request from the controlling tab receives the recording version.
+        expect(views.every((v) => !v.Recording)).toBe(true);
+        const available = await host.evaluate(async () => {
+          const headers = { "X-Tab": sessionStorage.getItem("controller")! };
+          return !!(await (await fetch("/api/v1/view", { headers })).json())
+            .View.Recording;
+        });
+        expect(available).toBe(withSound);
+        if (withSound)
+          await expect
+            .poll(() => host.evaluate(() => (window as any).metrics.sounds))
+            .toBeGreaterThanOrEqual(3);
         await expect(host.locator(".card b")).toHaveCount(0);
         await Promise.all(
           pages.map(async (p) => {
@@ -325,16 +336,18 @@ for (const early of [true, false])
         );
         await advance("下一次任务");
         // Speech is now scheduled sentence by sentence, after the prior audio ends.
-        await expect
-          .poll(() => host.evaluate(() => (window as any).metrics.sounds), {
-            timeout: 10000,
-          })
-          .toBeGreaterThan(3);
+        if (withSound)
+          await expect
+            .poll(() => host.evaluate(() => (window as any).metrics.sounds), {
+              timeout: 10000,
+            })
+            .toBeGreaterThan(3);
         const metrics = await Promise.all(
           pages.map((p) => p.evaluate(() => (window as any).metrics)),
         );
         console.log("motion, audio", metrics);
-        expect(metrics[0].sounds).toBeGreaterThan(3);
+        if (withSound) expect(metrics[0].sounds).toBeGreaterThan(3);
+        else expect(metrics[0].sounds).toBe(0);
         expect(metrics.every((m) => m.animations > 0)).toBeTruthy();
         expect(metrics.slice(1).every((m) => !m.sounds)).toBeTruthy();
         await host.reload();

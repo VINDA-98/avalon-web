@@ -16,6 +16,7 @@ type MemberView struct {
 	Color         string `json:",omitempty"`
 }
 type View struct {
+	Recording                                                                                                                        string `json:",omitempty"`
 	Spectating                                                                                                                       bool
 	Spectators                                                                                                                       []SpectatorView
 	WatchEnabled                                                                                                                     bool
