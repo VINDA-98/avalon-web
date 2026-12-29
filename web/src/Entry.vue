@@ -16,6 +16,7 @@ import {
 import {
   act,
   invite,
+  invitationChange,
   recovery,
   until,
   show,
@@ -30,7 +31,9 @@ import { scene } from "./ui";
 import SecretField from "./SecretField.vue";
 const props = defineProps<{ cfg: Config }>();
 const mode = ref(invite.value ? "join" : "create");
-const join = computed(() => mode.value === "join");
+const join = computed(() => mode.value !== "create");
+const watching = computed(() => mode.value === "watch");
+const watchCode = ref("");
 watch(join, (v) => defaultVoice(!v), { immediate: true });
 const nick = ref(""),
   pass = ref(""),
@@ -54,7 +57,13 @@ const roomRules = computed(() => [
     message: "请使用与建房口令不同的密码",
   },
 ]);
+watch(invitationChange, () => {
+  mode.value = "join";
+  code.value = pass.value = key.value = watchCode.value = "";
+  form.value?.resetValidation();
+});
 watch(mode, () => {
+  watchCode.value = "";
   pass.value = "";
   key.value = "";
   form.value?.resetValidation();
@@ -71,7 +80,10 @@ async function enter(recover = false) {
   if (sound.enabled) prepare();
   const kind = recover ? "recover" : mode.value;
   const data = join.value
-    ? { Code: invite.value || code.value }
+    ? {
+        Code: invite.value || code.value,
+        Key: watching.value ? watchCode.value : "",
+      }
     : { Key: key.value };
   const ok = await act(kind, {
     Name: nick.value.trim(),
@@ -222,6 +234,22 @@ async function copyCode() {
             :placeholder="join ? '由房主提供' : '单独设置密码'"
             :rules="roomRules"
           />
+          <van-field
+            v-if="watching"
+            v-model="watchCode"
+            label="观战码"
+            name="观战码"
+            maxlength="6"
+            type="digit"
+            placeholder="6 位观战码"
+            autocomplete="off"
+            class="!text-base"
+            :rules="[{ pattern: /^[0-9]{6}$/, message: '请填写 6 位观战码' }]"
+          >
+            <template #left-icon
+              ><ShieldCheck :size="18" class="ocean mr-1"
+            /></template>
+          </van-field>
         </van-cell-group>
       </section>
       <div v-if="!join" class="surface w-full opacity-95">
@@ -261,29 +289,52 @@ async function copyCode() {
           class="lake-link"
           type="button"
           :disabled="busy"
-          @click="mode = join ? 'create' : 'join'"
+          @click="mode = watching ? 'join' : join ? 'create' : 'join'"
         >
-          <Link2 :size="16" />{{ join ? "创建房间" : "加入房间" }}
+          <Link2 :size="16" />{{
+            watching ? "玩家入座" : join ? "创建房间" : "加入房间"
+          }}
         </button>
         <i class="h-4 w-px bg-white/60" /><Action
           native-type="submit"
           :disabled="!connected || busy"
-          >{{ busy ? "正在验证" : join ? "加入房间" : "创建房间" }}</Action
+          >{{
+            busy
+              ? "正在验证"
+              : watching
+                ? "进入观战"
+                : join
+                  ? "加入房间"
+                  : "创建房间"
+          }}</Action
         >
       </div>
     </van-form>
     <div v-if="!recovery" class="row !gap-3 justify-center relative mt-1">
       <button
-        v-if="join"
+        v-if="join && !watching"
         class="lake-link !text-[13px]"
         :disabled="busy"
         @click="enter(true)"
       >
         找回原座
       </button>
-      <button v-else class="lake-link !text-[13px]" @click="show('audio')">
+      <button
+        v-if="join && !watching"
+        type="button"
+        class="lake-link !text-[13px]"
+        :disabled="busy"
+        @click="mode = 'watch'"
+      >
+        上帝观战
+      </button>
+      <button
+        v-else-if="!join"
+        class="lake-link !text-[13px]"
+        @click="show('audio')"
+      >
         <Volume2 :size="15" />主持设置</button
-      ><span class="text-[#ffe4b9]">·</span>
+      ><span v-if="!watching" class="text-[#ffe4b9]">·</span>
       <button
         class="lake-link !text-[13px]"
         @click="sound.playing ? stop() : announce(['home'], true)"
@@ -295,9 +346,11 @@ async function copyCode() {
       class="relative lake-label !text-[12px] mt-auto text-center pt-2 px-5 pb-[max(5cqh,env(safe-area-inset-bottom))]"
     >
       {{
-        join
-          ? "房间密码由房主提供 · 换机请找回原座"
-          : "房间密码请单独告知朋友，邀请链接不含密码"
+        watching
+          ? "上帝可查看全桌身份与公开进度，不占玩家席位"
+          : join
+            ? "房间密码由房主提供 · 换机请找回原座"
+            : "房间密码请单独告知朋友，邀请链接不含密码"
       }}
     </p>
   </div>

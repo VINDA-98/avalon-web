@@ -229,6 +229,12 @@ for (const early of [true, false])
           }),
         );
         await advance("下一次任务");
+        // Speech is now scheduled sentence by sentence, after the prior audio ends.
+        await expect
+          .poll(() => host.evaluate(() => (window as any).metrics.sounds), {
+            timeout: 10000,
+          })
+          .toBeGreaterThan(3);
         const metrics = await Promise.all(
           pages.map((p) => p.evaluate(() => (window as any).metrics)),
         );

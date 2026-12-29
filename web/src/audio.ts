@@ -76,7 +76,14 @@ export function volume(v: number) {
   sound.volume = v;
   if (gain) gain.gain.value = v / 100;
 }
+// Finish one complete sentence at a time. A newer phase replaces only
+// prompts that haven't started. Results stay in chronological order.
+type Sentence = { ids: string[]; important: boolean };
+let pending: Sentence[] = [];
+let preview = false;
 export function stop() {
+  pending = [];
+  preview = false;
   epoch++;
   for (const src of running) {
     src.onended = null;
@@ -102,37 +109,73 @@ export function describe(ids: string[]) {
     .replace(/号。(?=[一二三四五六七八0-9]+号。)/g, "号、")
     .replace("是，", "是 ");
 }
-export async function announce(ids: string[], demo = false) {
-  stop();
+export function announce(ids: string[], demo = false) {
   if (!ids.length) return;
-  const text = describe(ids);
+  if (demo || preview) stop();
   if (!demo) {
     last = ids;
-    recent.value = [text, ...recent.value].slice(0, 12);
+    sound.line = describe(ids);
+    recent.value = [sound.line, ...recent.value].slice(0, 12);
   }
-  if (!demo) sound.line = text;
   if ((!demo && !sound.enabled) || document.hidden) return;
-  const ticket = epoch;
+  preview = demo;
+  pending = pending.filter((item) => item.important);
+  // Keep the roster and the tally together with their numbers. A seat
+  // recorded as text is handled by the same Chinese speech fallback.
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i];
+    if (id === "roster") {
+      const end = ids.indexOf("ballot", i);
+      if (end > i) {
+        pending.push({ ids: ids.slice(i, end), important: true });
+        i = end - 1;
+        continue;
+      }
+    }
+    const important =
+      /^(vote[0-9]+|t[0-9]+_|text:.*(票赞成|张成功牌)|success|failure|swap|assassinate|final|redwin|bluewin|failWin|rejectWin)/.test(
+        id,
+      );
+    pending.push({ ids: [id], important });
+  }
+  if (!sound.playing) nextSentence();
+}
+function nextSentence() {
+  running = [];
+  usingSpeech = false;
+  const sentence = pending.shift();
+  if (!sentence || document.hidden) {
+    pending = [];
+    sound.playing = false;
+    preview = false;
+    return;
+  }
   sound.playing = true;
+  void play(sentence.ids, ++epoch);
+}
+async function play(ids: string[], ticket: number) {
+  const text = describe(ids);
+  const finish = () => {
+    if (ticket === epoch) nextSentence();
+  };
   // The recorded voice covers every eight-seat cue. Other table sizes may
   // require a sentence containing a different seat number or vote total.
   function read() {
     if (!speak || !window.SpeechSynthesisUtterance) {
-      sound.playing = false;
+      finish();
       return;
     }
     const u = new SpeechSynthesisUtterance(text);
     u.lang = "zh-CN";
     u.volume = sound.volume / 100;
     u.rate = sound.speed;
-    u.onend = u.onerror = () => {
-      if (ticket === epoch) {
-        usingSpeech = false;
-        sound.playing = false;
-      }
-    };
+    u.onend = u.onerror = finish;
     usingSpeech = true;
-    speak.speak(u);
+    try {
+      speak.speak(u);
+    } catch {
+      finish();
+    }
   }
   if (ids.some((i) => i.startsWith("text:"))) {
     if (speak && window.SpeechSynthesisUtterance) {
@@ -142,7 +185,7 @@ export async function announce(ids: string[], demo = false) {
     ids = ids.filter((i) => !i.startsWith("text:"));
     if (ids.includes("roster")) ids = ["vote"];
     if (!ids.length) {
-      sound.playing = false;
+      finish();
       return;
     }
   }
@@ -172,9 +215,7 @@ export async function announce(ids: string[], demo = false) {
       at += duration / sound.speed;
       running.push(src);
     }
-    running.at(-1)!.onended = () => {
-      if (ticket === epoch) sound.playing = false;
-    };
+    running.at(-1)!.onended = finish;
   } catch {
     if (ticket !== epoch) return;
     sound.failure = true;

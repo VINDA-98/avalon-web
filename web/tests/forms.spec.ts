@@ -70,3 +70,22 @@ test("conflicting roles cannot be saved, closing a draft restores the old rules"
     "false",
   );
 });
+
+test("same-tab invitations reset credentials and keep the nickname", async ({
+  page,
+}) => {
+  const link = "http://127.0.0.1:5197/#join=sample";
+  await page.getByPlaceholder("怎么称呼你").fill("在场");
+  await page.getByPlaceholder("单独设置密码").fill("draft");
+  await page.goto(link);
+  await expect(page.getByText("已载入邀请")).toBeVisible();
+  await expect(page.getByPlaceholder("由房主提供")).toHaveValue("");
+  await page.getByRole("button", { name: "上帝观战" }).tap();
+  await page.getByPlaceholder("6 位观战码").fill("123456");
+  await page.getByPlaceholder("由房主提供").fill("draft");
+  await page.goto(link + "2");
+  await expect(page.getByPlaceholder("6 位观战码")).toHaveCount(0);
+  await expect(page.getByPlaceholder("由房主提供")).toHaveValue("");
+  await expect(page.getByPlaceholder("怎么称呼你")).toHaveValue("在场");
+  await expect(page).toHaveURL("http://127.0.0.1:5197/");
+});

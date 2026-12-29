@@ -59,6 +59,7 @@ const sprite = computed(() => {
       } as Record<string, number>
     )[card.value?.Role || ""] ?? 2;
   return {
+    backgroundColor: "#0b2444",
     backgroundImage: "url(" + art + ")",
     backgroundSize: "201% 403%",
     backgroundPosition:
@@ -102,6 +103,7 @@ function submit() {
     data-private
     :inert="busy"
     class="flex flex-col h-[min(69dvh,548px)]"
+    :style="id ? { height: 'min(76dvh,560px)' } : undefined"
   >
     <div class="apart small-text shrink-0 pb-2">
       <span class="row"><LockKeyhole :size="14" />仅本人可见</span
@@ -140,38 +142,30 @@ function submit() {
           </div>
         </div>
         <div
-          v-if="phase === 'early' && !t.Done"
-          class="surface px-4 py-3 mt-2 flex flex-col gap-1.5 justify-center min-h-29"
+          v-if="phase === 'early' && !t.Done && card.Assassin"
+          class="surface px-4 py-2 mt-2 flex flex-col gap-1 justify-center"
         >
-          <template v-if="card.Assassin">
-            <template v-if="action === false">
-              <div class="apart">
-                <b>本轮特殊能力</b
-                ><button class="tap" @click="action = true">
-                  发动提前刺杀
-                </button>
-              </div>
-              <p class="small-text">仅本轮一次。选择继续，仍保留终局刺杀。</p>
-            </template>
-            <template v-else
-              ><b>确认发动提前刺杀？</b>
-              <p class="small-text">
-                发动后不可撤回。选定目标立即结算，刺错则蓝方胜。
-              </p>
-              <div class="row justify-end">
-                <button class="tap" @click="action = false">返回</button
-                ><van-button
-                  round
-                  class="subaction"
-                  @click="act('early', { Value: true })"
-                  >确认发动</van-button
-                >
-              </div></template
-            >
+          <template v-if="action === false">
+            <div class="apart">
+              <b>本轮特殊能力</b
+              ><button class="tap" @click="action = true">发动提前刺杀</button>
+            </div>
+            <p class="small-text">仅本轮一次。选择继续，仍保留终局刺杀。</p>
           </template>
           <template v-else
-            ><b>本轮确认</b>
-            <p class="sidenote">查看完身份信息，请在下方确认继续。</p></template
+            ><b>确认发动提前刺杀？</b>
+            <p class="small-text">
+              发动后不可撤回。选定目标立即结算，刺错则蓝方胜。
+            </p>
+            <div class="row justify-end">
+              <button class="tap" @click="action = false">返回</button
+              ><van-button
+                round
+                class="subaction"
+                @click="act('early', { Value: true })"
+                >确认发动</van-button
+              >
+            </div></template
           >
         </div>
         <van-cell-group inset class="mt-2" :border="false">
@@ -182,6 +176,7 @@ function submit() {
           />
           <van-cell
             v-for="hint in card.Hints"
+            class="!py-1"
             :key="hint.Seat"
             :title="hint.What"
             center
@@ -194,6 +189,7 @@ function submit() {
             </div></van-cell
           >
           <van-cell
+            class="!py-1"
             title="湖中女神"
             :value="
               t.Lady === me

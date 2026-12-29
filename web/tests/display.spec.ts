@@ -49,7 +49,12 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
   await page.route("**/api/v1/peek", async (route) => {
     if (slow) await new Promise((r) => setTimeout(r, 800));
     await route.fulfill({
-      json: { Role: "梅林", Red: false, Assassin: false },
+      json: {
+        Role: "梅林",
+        Red: false,
+        Assassin: false,
+        Hints: [3, 4, 5].map((Seat) => ({ Seat, What: "初始红方" })),
+      },
     });
   });
   for (const n of [5, 6, 7, 8, 9, 10]) {
@@ -68,10 +73,13 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
         const box = await page.locator("#screen footer").boundingBox();
         expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
         expect(box!.y + box!.height).toBeLessThanOrEqual(height + 1);
-        const overflow = await page
-          .locator("#screen footer")
-          .evaluate((e) => e.scrollWidth - e.clientWidth);
-        expect(overflow).toBeLessThanOrEqual(1);
+        await expect
+          .poll(() =>
+            page
+              .locator("#screen footer")
+              .evaluate((e) => e.scrollWidth - e.clientWidth),
+          )
+          .toBeLessThanOrEqual(1);
         if (phase === "vote") {
           const submit = page.getByRole("button", { name: "确认表决" });
           expect((await submit.boundingBox())!.height).toBeGreaterThanOrEqual(
@@ -106,12 +114,21 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
     }
   }
   state.Config.N = 8;
-  state.Phase = "vote";
+  state.Phase = "early";
+  await page.setViewportSize({ width: 320, height: 620 });
+  await page.route("**/roles.webp", (r) => r.abort());
+  const art = page.waitForRequest("**/roles.webp", { timeout: 5000 });
   await page.goto(origin);
+  await art;
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await button("身份").tap();
   await expect(page.locator(".card b")).toHaveText("梅林");
+  await expect(page.locator(".card")).toHaveCSS(
+    "background-color",
+    "rgb(11, 36, 68)",
+  );
+  await expect(page.getByText("初始红方").last()).toBeInViewport({ ratio: 1 });
   await expect(page.getByText("内容已盖上")).toBeVisible({ timeout: 6500 });
   await expect(page.getByText("梅林", { exact: true })).toHaveCount(0);
   await button("按住或点击查看").tap();

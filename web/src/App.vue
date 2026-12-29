@@ -3,6 +3,8 @@ import { ref, shallowRef, watch, nextTick, onUnmounted } from "vue";
 import { X, History as Clock, ChevronLeft, WifiOff } from "lucide-vue-next";
 import Entry from "./Entry.vue";
 import Board from "./Board.vue";
+import WatchBoard from "./WatchBoard.vue";
+import roleArt from "./roles.webp";
 import Rules from "./Rules.vue";
 import Manage from "./Manage.vue";
 import History from "./History.vue";
@@ -33,11 +35,13 @@ const cfg = ref<Config>({ ...preset });
 const wide = media("(min-width: 900px)"),
   desktop = media("(min-width: 730px)");
 const title: Record<string, string> = {
+  spectators: "上帝观战",
   audio: "语音主持",
   player: "玩家详情",
   menu: "房间管理",
   identity: "我的身份",
   history: "投票记录",
+  latest: "上次表决",
   rules: "本桌规则",
   config: "房间设置",
   invite: "邀请玩家",
@@ -163,8 +167,14 @@ watch(panel, async (key, old) => {
 watch(
   () => t.value?.ID,
   () => {
+    if (t.value && !t.value.Spectating) {
+      const image = new Image();
+      image.src = roleArt;
+      void image.decode().catch(() => {});
+    }
     cfg.value = { ...preset };
   },
+  { immediate: true },
 );
 </script>
 <template>
@@ -201,6 +211,7 @@ watch(
               <van-loading vertical>正在同步桌面</van-loading>
             </div>
             <Entry v-else-if="!t" :cfg="cfg" />
+            <WatchBoard v-else-if="t.Spectating" :key="t.ID" @ask="ask" />
             <Board v-else :key="t.ID" @ask="ask" @player="showPlayer" />
           </div>
         </section>
@@ -212,7 +223,7 @@ watch(
             <Clock :size="21" />公开记录
           </h2>
           <div class="flex-1 overflow-y-auto rounded-4"><History /></div>
-          <div class="mt-4 border-t hair pt-2">
+          <div v-if="!t.Spectating" class="mt-4 border-t hair pt-2">
             <div class="apart">
               <b class="row"><AudioLines class="ocean" :size="19" />圆桌主持</b
               ><button
@@ -293,7 +304,8 @@ watch(
               @save="saveConfig"
             />
             <Voice v-else-if="panel === 'audio'" /><History
-              v-else-if="panel === 'history'"
+              v-else-if="panel === 'history' || panel === 'latest'"
+              :latest="panel === 'latest'"
             />
             <Player v-else-if="panel === 'player'" :seat="seat" />
             <PrivatePanel

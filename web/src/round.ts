@@ -80,17 +80,14 @@ export function publicBoard(t: Table) {
   };
 }
 export const recap = ref<"" | "ballot" | "quest">("");
-let end = 0;
 export function advance() {
-  clearTimeout(end);
   recap.value = "";
 }
 
-// One short, skippable result screen per resolved proposal or mission.
+// Hold until local dismissal or the next server stage, even during a long announcement.
 // It is local presentation only. Never hold up other seats or send a synthetic action.
 function showRecap(kind: "ballot" | "quest") {
   recap.value = kind;
-  end = window.setTimeout(advance, 6500);
 }
 export function phaseCues(t: Table, previous?: Table) {
   const ids: string[] = [];
@@ -136,7 +133,8 @@ export function phaseCues(t: Table, previous?: Table) {
         if (t.Rejected === 4) ids.push("last");
       } else {
         if (t.Quest === 1) ids.push("begins");
-        if (t.Plan) ids.push(t.Plan[t.Quest - 1] ? "swap" : "same");
+        if (t.Plan?.[t.Quest - 1]) ids.push("swap");
+        else if (t.Plan && help) ids.push("same");
         if (details)
           ids.push(
             size === [3, 4, 4, 5, 5][t.Quest - 1]
@@ -214,10 +212,10 @@ export function hostRound() {
   watch(
     table,
     (t, old) => {
-      if (!t || !t.Control || t.Paused) {
+      if (!t || t.Spectating || !t.Control || t.Paused) {
         advance();
         stop();
-        if (!t) forget();
+        if (!t || t.Spectating) forget();
         return;
       }
       defaultVoice(t.Me === t.Host);

@@ -34,7 +34,23 @@ for mode in ['early','normal']:
  for p in players[1:]:p.act('join',Name=p.name,Code=code,Pass=pw)
  host.act('swap',Seat=2,Other=4);players[1],players[3]=players[3],players[1]
  many(players,'ready',Value=True);host.act('start')
+ watchers=[Player("旁观甲"),Player("旁观乙")]
+ for w in watchers:
+  host.act('watchCode',Value=True)
+  key=host.sync()['WatchCode']
+  assert key and not players[1].sync()['WatchCode']
+  w.act('watch',Name=w.name,Pass=pw,Code=code,Key=key)
+  assert not host.sync()['WatchCode']
+  v=w.sync()
+  assert v['Spectating'] and not v['Me'] and not v['Invite'] and not v['Code']
+  assert not v.get('Checks') and not v.get('Votes') and len(v['Members'])==8
+  w.peek(exp=403)
+  w.act('deal',exp=409)
+  w.act('close',exp=409,Code=code[-2:])
+ host.act('watchCode',exp=409,Value=True)
  roles=[p.peek() for p in players]
+ assert all([m['Role'] for m in w.sync()['Members']]==[s['Role'] for s in roles] for w in watchers)
+ assert all(not m.get("Role") for m in host.sync()["Members"])
  assert sum(r["Assassin"] for r in roles)==1
  assert not host.sync()['Plan']
  many(players,'deal')
@@ -48,7 +64,8 @@ for mode in ['early','normal']:
    allowed=[i+1 for i,p in enumerate(players) if not p.peek()['Red']]
    team=allowed[:count];leader.act('propose',Team=team)
    for p in players[:-1]:p.act('vote',Value=True)
-   before=host.sync()
+   watchers[0].act('vote',exp=409,Value=True)
+   before=watchers[0].sync()
    assert len(before['History'] or [])==q-1 and before['Count']==7
    players[-1].act('vote',Value=True)
    if q==1:
@@ -74,7 +91,11 @@ for mode in ['early','normal']:
   else:raise Exception(phase)
  assert q==(2 if mode=='early' else 3) and r['Winner']=='红'
  assert all(x['Role'] for x in r['Members'])
+ assert all(w.sync()['Winner']==r['Winner'] for w in watchers)
+ host.act('removeSpectator',Name=watchers[0].name)
+ assert watchers[0].sync() is None
+ watchers[0].act('recover',exp=409,Code=code,Pass=pw,Name=players[2].name)
  host.act('again'); assert not host.sync()['History']
  host.act('close',Code=code[-2:])
- assert all(p.sync() is None for p in players)
+ assert all(p.sync() is None for p in players+watchers)
  print(mode,q,'quests, seat recovery, private check, assassination, rematch, close OK')

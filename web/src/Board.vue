@@ -472,14 +472,16 @@ watch(k, async (key, prev) => {
       ),
     );
   if (key === "ballot")
-    grid.value?.querySelectorAll(".token-vote").forEach((el) =>
+    grid.value?.querySelectorAll(".token-vote").forEach((el, i) =>
       draw(
         el,
         [
           { opacity: 0, transform: "scale(.65)" },
+          { opacity: 1, transform: "scale(1.08)" },
           { opacity: 1, transform: "none" },
         ],
         175,
+        i * 18,
       ),
     );
   if (key === "propose" || key === "quest") {
@@ -526,6 +528,7 @@ watch(k, async (key, prev) => {
               (from.top - to.top) +
               "px) scale(1.4)",
           },
+          { transform: "translateY(-6px) scale(1.12)" },
           { transform: "none" },
         ],
         320,
@@ -665,7 +668,11 @@ function description(n: number) {
       >
         {{
           lobby
-            ? "房号 " + s.code
+            ? "房号 " +
+              s.code +
+              (t.Spectators?.length
+                ? " · 上帝 " + t.Spectators.length + " 位"
+                : "")
             : seats +
               " 人局 · " +
               (extensions === "双兰 · 女神 · 提前刺杀" ? "三扩展" : extensions)
@@ -693,6 +700,13 @@ function description(n: number) {
             ></span
           >
         </template>
+        <button
+          v-if="last && !recap && !finished"
+          class="relative text-xs ml-1 font-semibold rounded-full py-1.5 px-2 bg-white/80 after:absolute after:inset-x-0 after:-inset-y-2"
+          @click="show('latest')"
+        >
+          上次表决 {{ last.yes.length }}∶{{ last.no.length }}
+        </button>
       </div>
     </section>
     <div
@@ -886,7 +900,9 @@ function description(n: number) {
                 seats >= 9 ? '!px-0.5' : '',
               ]"
               >{{ role(n).replace("兰斯洛特", "兰")
-              }}<template v-if="!dense">
+              }}<template v-if="role(n).endsWith('兰斯洛特') && t.Flipped"
+                >→{{ red(n) ? "红" : "蓝" }}方</template
+              ><template v-else-if="!dense">
                 · {{ red(n) ? "红" : "蓝" }}</template
               ></span
             >

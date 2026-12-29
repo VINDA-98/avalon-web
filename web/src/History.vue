@@ -7,7 +7,8 @@ import { computed, ref, watch } from "vue";
 import { ScrollText, Crown, Check, X } from "lucide-vue-next";
 import Piece from "./Piece.vue";
 import { less } from "./ux";
-const tab = ref("矩阵"),
+const props = defineProps<{ latest?: boolean }>();
+const tab = ref(props.latest ? "逐轮" : "矩阵"),
   opened = ref<number[]>([]);
 watch(
   () => s.value.history.length,
@@ -47,11 +48,11 @@ const lastFirst = computed(() => s.value.history.slice().reverse());
             <thead>
               <tr class="border-b hair">
                 <th
-                  class="sticky left-0 bg-white dark:bg-[#202d46] z-1 min-w-21 text-left pl-2"
+                  class="sticky left-0 bg-white dark:bg-[#202d46] z-1 min-w-24 text-left pl-2"
                 >
                   座位
                 </th>
-                <th v-for="(h, i) in lastFirst" :key="i" class="min-w-[45px]">
+                <th v-for="(h, i) in lastFirst" :key="i" class="min-w-[43px]">
                   <button
                     class="py-2 ocean press w-full"
                     @click="
@@ -75,8 +76,11 @@ const lastFirst = computed(() => s.value.history.slice().reverse());
                 <td
                   class="sticky left-0 bg-white dark:bg-[#202d46] py-1.5 pl-2"
                 >
-                  <div class="w-[76px] text-left truncate">
-                    {{ i + 1 }}　{{ member.name }}
+                  <div
+                    class="flex items-center w-[86px] text-left text-[13px] leading-tight gap-1.5"
+                  >
+                    <b class="w-4 shrink-0 text-center">{{ i + 1 }}</b>
+                    <span class="break-all">{{ member.name }}</span>
                   </div>
                 </td>
                 <td v-for="(h, j) in lastFirst" :key="j">
@@ -162,7 +166,7 @@ const lastFirst = computed(() => s.value.history.slice().reverse());
       <van-collapse-item v-for="(m, i) in s.people" :name="20 + i" :key="i"
         ><template #title
           ><div class="row">
-            <Piece :n="i + 1" size="29px" /><span class="truncate">{{
+            <Piece :n="i + 1" size="29px" /><span class="break-all">{{
               m.name
             }}</span>
           </div></template

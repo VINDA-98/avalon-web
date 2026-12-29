@@ -54,6 +54,10 @@ export type RecordItem = {
   Fails: number;
 };
 export type Table = {
+  Spectating?: boolean;
+  Spectators?: { Name: string; Online: boolean }[] | null;
+  WatchCode?: string;
+  WatchUntil?: number;
   ID: string;
   Code: string;
   Invite: string;
@@ -113,10 +117,19 @@ export const busy = ref(false),
   panel = ref(""),
   recovery = ref(""),
   until = ref(0);
-export const invite = ref(
-  location.hash.startsWith("#join=") ? location.hash.slice(6) : "",
-);
-if (invite.value) history.replaceState(null, "", location.pathname);
+export const invite = ref("");
+export const invitationChange = ref(0);
+function readInvitation() {
+  if (!location.hash.startsWith("#join=")) return;
+  const token = location.hash.slice(6);
+  history.replaceState(null, "", location.pathname + location.search);
+  if (!token || table.value || busy.value) return;
+  hide();
+  recovery.value = "";
+  invite.value = token;
+  invitationChange.value++;
+}
+window.addEventListener("hashchange", readInvitation);
 const reload =
   (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming)
     ?.type === "reload";
@@ -142,7 +155,11 @@ export function shield() {
 }
 export function cover() {
   shield();
-  if (["identity", "mission", "read", "confirm"].includes(panel.value))
+  if (
+    ["identity", "mission", "read", "confirm", "spectators"].includes(
+      panel.value,
+    )
+  )
     panel.value = "";
 }
 export function hide() {
@@ -260,7 +277,11 @@ async function readView() {
         r.Paused === old.Paused;
       const receivingGuests =
         panel.value === "invite" && r?.Invite && r.Phase === "lobby";
-      if (!sameTable || (!receivingGuests && panel.value !== "history")) hide();
+      if (
+        !sameTable ||
+        (!receivingGuests && !["history", "latest"].includes(panel.value))
+      )
+        hide();
       if (!r) toast("已退出房间或席位已失效");
       if (r && old.Stage !== r.Stage)
         document.getElementById("screen")?.scrollTo(0, 0);
@@ -307,7 +328,7 @@ export async function act(kind: string, args: object = {}) {
     if (kind === "leave") {
       invite.value = "";
     }
-    hide();
+    if (kind !== "watchCode") hide();
     await sync();
     return true;
   } catch (e) {
@@ -394,4 +415,5 @@ window.setInterval(() => {
   }
   if (busy.value && Date.now() - acting > 10000) cover();
 }, 1500);
+readInvitation();
 void sync();

@@ -18,6 +18,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -130,6 +131,11 @@ func ids(r *Room) map[string]bool {
 			out[p.Session] = true
 		}
 	}
+	for _, p := range r.Spectators {
+		if p.Session != "" {
+			out[p.Session] = true
+		}
+	}
 	return out
 }
 func (a *App) stream(w http.ResponseWriter, q *http.Request, sid string) {
@@ -228,6 +234,13 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			}
 			view := a.project(&room, seat, tab)
 			v = &view
+		} else if i := room.spectator(sid); e == nil && i >= 0 {
+			control := room.Spectators[i].Tab == tab
+			if control {
+				a.touch(sid)
+			}
+			view := a.view(&room, 0, control)
+			v = &view
 		} else if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 			dbfail(w, e)
 			return
@@ -285,7 +298,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	var newHash, roomID, prior string
-	entry := c.Kind == "create" || c.Kind == "join" || c.Kind == "recover"
+	entry := c.Kind == "create" || c.Kind == "join" || c.Kind == "recover" || c.Kind == "watch"
 	if entry || c.Kind == "pass" {
 		if !a.permit("ip"+ip, 70) || !a.permit("login"+sid, 12) || !a.permit("total", 240) {
 			fail(w, 429, "尝试过多，一分钟后再试")
@@ -398,7 +411,11 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 				fail(w, 409, "入口已更换，请向房主索取新邀请")
 				return
 			}
-			if c.Kind == "join" {
+			if c.Kind == "watch" {
+				e = r.watch(name, sid, tab, c.Key)
+			} else if slices.Contains(r.Observed, sid) {
+				e = errors.New("本局已查看全桌身份，只能以观战身份重入")
+			} else if c.Kind == "join" {
 				e = r.join(name, sid, tab)
 			} else {
 				target := r.named(name)
@@ -414,7 +431,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			}
 		} else {
 			me := r.seat(sid)
-			if me == 0 {
+			if me == 0 && r.spectator(sid) < 0 {
 				fail(w, 403, "席位已转移")
 				return
 			}
@@ -428,7 +445,11 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 				fail(w, 429, "请稍后再试")
 				return
 			}
-			e = a.manage(&r, me, c, tab, newHash)
+			if me == 0 {
+				e = r.spectatorAction(sid, tab, c)
+			} else {
+				e = a.manage(&r, me, c, tab, newHash)
+			}
 		}
 	}
 	if e != nil {
