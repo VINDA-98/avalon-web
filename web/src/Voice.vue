@@ -87,18 +87,29 @@ onBeforeUnmount(() => {
         :aria-pressed="sound.sample === ids"
         @click="sample(ids)"
       >
-        <component :is="sound.sample === ids ? Square : Play" :size="13" />{{
-          label
-        }}
+        <van-loading
+          v-if="sound.sample === ids && sound.buffering"
+          size="13px"
+          color="currentColor"
+          aria-hidden="true"
+        />
+        <component
+          v-else
+          :is="sound.sample === ids ? Square : Play"
+          :size="13"
+        />
+        {{ label }}
       </button>
     </div>
     <p class="small" role="status">
       {{
-        sound.failure
-          ? "声音暂不可用，请检查网络后再点试听。"
-          : !audible
-            ? "打开声音并调高音量后可试听。"
-            : "选人不报号，收齐选票后播报票数和结果。"
+        sound.buffering && sound.sample
+          ? "正在加载，完成后自动播放。再次点选可取消。"
+          : sound.failure
+            ? "声音暂不可用，请检查网络后再点试听。"
+            : !audible
+              ? "打开声音并调高音量后可试听。"
+              : "选人不报号，收齐选票后播报票数和结果。"
       }}
     </p>
   </div>

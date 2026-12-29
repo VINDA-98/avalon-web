@@ -35,6 +35,7 @@ export const sound = reactive({
   line: "",
   sample: "",
   failure: false,
+  buffering: false,
 });
 const settingsKey = "avalon.voice";
 let explicit = false;
@@ -139,15 +140,21 @@ function prepare() {
     if (!loading) {
       const controller = new AbortController();
       request = controller;
+      sound.buffering = true;
+      sound.failure = false;
       loading = readRecording(recording, controller.signal).then((b) =>
         audio.decodeAudioData(b),
       );
       loading.then(
         () => {
-          if (request === controller) sound.failure = false;
+          if (request === controller) {
+            sound.buffering = false;
+            sound.failure = false;
+          }
         },
         () => {
           if (request === controller) {
+            sound.buffering = false;
             sound.failure = true;
             loading = undefined;
           }
@@ -166,6 +173,7 @@ function release() {
   if (ctx) void ctx.close().catch(() => {});
   ctx = undefined;
   voice = fx = undefined;
+  sound.buffering = false;
   sound.failure = false;
 }
 watch(
@@ -322,12 +330,16 @@ async function play(id: string, ticket: number, ritual: boolean) {
     prepare();
     if (loading) {
       try {
-        data = await Promise.race([
-          loading,
-          new Promise<undefined>((resolve) =>
-            window.setTimeout(resolve, ritual ? 1700 : 4000),
-          ),
-        ]);
+        // An explicit preview can wait for the download. Live prompts must not
+        // stall the opening captions or announce an expired decision.
+        data = sound.sample
+          ? await loading
+          : await Promise.race([
+              loading,
+              new Promise<undefined>((resolve) =>
+                window.setTimeout(resolve, ritual ? 1700 : 4000),
+              ),
+            ]);
       } catch {}
     }
   }

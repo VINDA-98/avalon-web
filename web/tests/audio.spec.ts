@@ -73,17 +73,35 @@ test("only seated players load the recording, and each track can play alone", as
   try {
     expect(await mediaStatus(page, room, true)).toBe(403);
     if (!existsSync("../media/zhufeng.mp3")) {
-      await expect(page.getByRole("button", { name: "语音主持" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "语音主持" })).toHaveCount(
+        0,
+      );
       expect(await mediaStatus(page, room)).toBe(403);
       expect(downloads).toBe(0);
       return;
     }
+    // Hold the first authenticated download past the live prompt deadline.
+    let allowDownload!: () => void;
+    const delayed = new Promise<void>((resolve) => (allowDownload = resolve));
+    await page.route("**/api/v1/peek", async (route) => {
+      if (route.request().postDataJSON()?.Kind === recording) await delayed;
+      await route.continue();
+    });
     await page.getByRole("button", { name: "语音主持" }).tap();
     const panel = page.getByRole("dialog", { name: "声音与动效" });
     const toggle = (name: string) =>
       panel.getByRole("switch", { name, exact: true }).tap();
     const sample = panel.getByRole("button", { name: "双兰换阵", exact: true });
     await sample.tap();
+    const status = panel.getByRole("status");
+    await expect(status).toContainText("正在加载");
+    await sample.tap();
+    await expect(status).not.toContainText("正在加载");
+    await sample.tap();
+    await page.waitForTimeout(4300);
+    await expect(status).toContainText("正在加载");
+    expect(await tracks()).toEqual([]);
+    allowDownload();
     await expect.poll(tracks).toEqual([cues.swap[1], cues.swap[3]]);
     await sample.tap();
     await toggle("中文主持");
