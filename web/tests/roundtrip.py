@@ -34,6 +34,7 @@ for mode in ['early','normal']:
  for p in players[1:]:p.act('join',Name=p.name,Code=code,Pass=pw)
  host.act('swap',Seat=2,Other=4);players[1],players[3]=players[3],players[1]
  many(players,'ready',Value=True);host.act('start')
+ host.act('watchMode',Value=True)
  watchers=[Player("旁观甲"),Player("旁观乙")]
  for w in watchers:
   host.act('watchCode',Value=True)

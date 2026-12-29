@@ -18,6 +18,7 @@ type MemberView struct {
 type View struct {
 	Spectating                                                                                                                       bool
 	Spectators                                                                                                                       []SpectatorView
+	WatchEnabled                                                                                                                     bool
 	WatchCode                                                                                                                        string
 	WatchUntil                                                                                                                       int64
 	ID, Code, Invite, Phase, Winner, Reason, Notice                                                                                  string
@@ -40,6 +41,7 @@ func (a *App) project(r *Room, me int, tab string) View {
 func (a *App) view(r *Room, me int, control bool) View {
 	_, done := r.Votes[me]
 	v := View{ID: r.ID, Code: r.Code, Phase: r.Phase, Rev: r.Rev, Stage: r.Stage, Me: me, Host: r.Host, Offer: r.Offer, Deputy: r.Deputy, Game: r.Game, Leader: r.Leader, Quest: r.Quest, Blue: r.Blue, Red: r.Red, Rejected: r.Rejected, Lady: r.Lady, Holders: r.Holders, Assailant: r.Assailant, Target: r.Target, Count: len(r.Votes), Threshold: r.threshold(), Control: control, Spectating: me == 0, Done: done, Locked: r.Locked, Paused: r.Paused, EarlyUsed: r.EarlyUsed, Flipped: r.Flipped, Config: r.Config, Sizes: sizes[r.Config.N-5], Team: r.Team, History: r.History, Winner: r.Winner, Reason: r.Reason, Notice: r.Notice}
+	v.WatchEnabled = r.watchEnabled()
 	if v.Control && me == r.Host {
 		v.Invite = r.Invite
 		if r.WatchUntil > time.Now().Unix() {
@@ -192,7 +194,7 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		return errors.New("桌面已更新，请由房主重新确认")
 	}
 	switch c.Kind {
-	case "watchCode", "removeSpectator":
+	case "watchMode", "watchCode", "removeSpectator":
 		return r.manageSpectators(c)
 	case "config":
 		if r.Phase != "lobby" || c.Config.N < len(r.Members) {

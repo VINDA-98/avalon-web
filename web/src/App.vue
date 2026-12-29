@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch, nextTick, onUnmounted } from "vue";
 import { X, History as Clock, ChevronLeft, WifiOff } from "lucide-vue-next";
+import "./night.css";
+import Spectators from "./Spectators.vue";
 import Entry from "./Entry.vue";
 import Board from "./Board.vue";
 import WatchBoard from "./WatchBoard.vue";
@@ -35,14 +37,20 @@ const cfg = ref<Config>({ ...preset });
 const wide = media("(min-width: 900px)"),
   desktop = media("(min-width: 730px)");
 const title: Record<string, string> = {
+  roster: "身份与阵营",
+  vote: "组队表决",
+  line: "核对组队名单",
+  earlyConfirm: "发动提前刺杀",
+  confirmKill: "确认刺杀",
+  confirmLady: "传递湖中女神",
   spectators: "上帝观战",
-  audio: "语音主持",
+  audio: "声音与动效",
   player: "玩家详情",
   menu: "房间管理",
   identity: "我的身份",
-  history: "投票记录",
+  history: "投票与任务",
   latest: "上次表决",
-  rules: "本桌规则",
+  rules: "圆桌手册",
   config: "房间设置",
   invite: "邀请玩家",
   mission: "秘密出牌",
@@ -57,6 +65,22 @@ const title: Record<string, string> = {
   swap: "调整座次",
   approve: "当面找回原座",
 };
+const styled = [
+  "roster",
+  "spectators",
+  "identity",
+  "mission",
+  "read",
+  "vote",
+  "line",
+  "confirmKill",
+  "confirmLady",
+  "earlyConfirm",
+  "audio",
+  "rules",
+  "history",
+  "latest",
+];
 const offline = ref(false);
 const visible = ref(!document.hidden);
 function visibility() {
@@ -120,6 +144,13 @@ async function submit() {
     return;
   }
   const ok = await act(action.kind, action.data);
+  if (
+    ok &&
+    t.value?.ID === action.id &&
+    ["watchMode", "removeSpectator"].includes(action.kind) &&
+    t.value.Host === t.value.Me
+  )
+    show("spectators");
   // The rematch is initially full. Lock it before anyone needs to leave for a replacement.
   const room = t.value;
   if (
@@ -191,7 +222,7 @@ watch(
         :inert="!!panel"
       >
         <section
-          class="page-panel min-h-[570px] md:max-w-[450px] max-[767px]:max-w-[500px] md:h-[min(880px,calc(100dvh-40px))] h-[100dvh]"
+          class="page-panel min-h-[min(570px,100dvh)] md:max-w-[450px] max-[767px]:max-w-[500px] md:h-[min(880px,calc(100dvh-40px))] h-[100dvh]"
         >
           <van-button
             v-if="offline"
@@ -211,7 +242,7 @@ watch(
               <van-loading vertical>正在同步桌面</van-loading>
             </div>
             <Entry v-else-if="!t" :cfg="cfg" />
-            <WatchBoard v-else-if="t.Spectating" :key="t.ID" @ask="ask" />
+
             <Board v-else :key="t.ID" @ask="ask" @player="showPlayer" />
           </div>
         </section>
@@ -222,7 +253,9 @@ watch(
           <h2 class="row text-[21px] book-title mb-3">
             <Clock :size="21" />公开记录
           </h2>
-          <div class="flex-1 overflow-y-auto rounded-4"><History /></div>
+          <div class="flex-1 overflow-y-auto rounded-4 nw ledgerSide">
+            <History />
+          </div>
           <div v-if="!t.Spectating" class="mt-4 border-t hair pt-2">
             <div class="apart">
               <b class="row"><AudioLines class="ocean" :size="19" />圆桌主持</b
@@ -254,6 +287,7 @@ watch(
         </aside>
       </div>
       <van-popup
+        :overlay-class="styled.includes(panel) ? 'night-overlay' : ''"
         :show="!!panel && panel !== 'confirm'"
         :position="desktop ? 'center' : 'bottom'"
         :style="{
@@ -271,7 +305,42 @@ watch(
         "
       >
         <section
-          v-if="panel && panel !== 'confirm'"
+          v-if="styled.includes(panel)"
+          class="nw sheet nightSheet"
+          :class="{ still: less }"
+          :key="panel"
+          tabindex="-1"
+        >
+          <div
+            class="panel"
+            :class="{
+              'secret-panel': ['identity', 'mission', 'read'].includes(panel),
+            }"
+          >
+            <div class="handle"></div>
+            <div class="bar">
+              <h2>{{ title[panel] }}</h2>
+              <button aria-label="关闭" @click="dismiss">
+                <X :size="19" />
+              </button>
+            </div>
+            <div class="content">
+              <Voice v-if="panel === 'audio'" />
+              <template v-else-if="t">
+                <History
+                  v-if="['history', 'latest', 'rules'].includes(panel)"
+                  :manual="panel === 'rules'"
+                  :latest="panel === 'latest'"
+                />
+                <WatchBoard v-else-if="panel === 'roster' && t.Spectating" />
+                <Spectators v-else-if="panel === 'spectators'" @ask="ask" />
+                <PrivatePanel v-else />
+              </template>
+            </div>
+          </div>
+        </section>
+        <section
+          v-else-if="panel && panel !== 'confirm'"
           :key="panel"
           tabindex="-1"
           class="sheet outline-none overflow-y-auto overscroll-contain max-h-[94dvh] text-ink dark:text-[#edf4ff]"
@@ -303,65 +372,7 @@ watch(
               :seated="t?.Members.length || 0"
               @save="saveConfig"
             />
-            <Voice v-else-if="panel === 'audio'" /><History
-              v-else-if="panel === 'history' || panel === 'latest'"
-              :latest="panel === 'latest'"
-            />
             <Player v-else-if="panel === 'player'" :seat="seat" />
-            <PrivatePanel
-              v-else-if="t && ['identity', 'mission', 'read'].includes(panel)"
-            />
-            <div class="stack pb-2" v-else-if="t && panel === 'rules'">
-              <van-cell-group inset
-                ><van-cell title="房间号" :value="t.Code" /><van-cell
-                  title="房主"
-                  :value="t.Members[t.Host - 1].Name" /><van-cell
-                  title="首任队长"
-                  :value="
-                    t.Config.First ? t.Config.First + ' 号' : '随机'
-                  " /><van-cell title="任务人数" :value="t.Sizes.join(' · ')"
-              /></van-cell-group>
-              <div class="surface p-4">
-                <h3 class="label-text mb-3">本局身份</h3>
-                <div class="flex flex-wrap gap-2">
-                  <van-tag
-                    v-for="(role, i) in t.Roles"
-                    :key="i"
-                    round
-                    size="large"
-                    plain
-                    type="primary"
-                    >{{ role }}</van-tag
-                  >
-                </div>
-              </div>
-              <div class="surface px-4 py-4 text-[15px] leading-6 stack">
-                <p>
-                  组队需全员表决，赞成严格过半才通过。连续五次否决，红方胜。
-                </p>
-                <p>
-                  {{
-                    t.Config.N >= 7
-                      ? "第四次任务需要两张失败牌才算失败，其他任务一张即失败。"
-                      : "每次任务只需一张失败牌就会失败。"
-                  }}红方先得三分获胜。蓝方三分后由{{
-                    t.Config.Assassin ? "刺客" : "莫甘娜"
-                  }}刺杀，刺中梅林则红方胜。
-                </p>
-                <p v-if="t.Config.Twins">
-                  每次任务开始前按预告决定双兰是否转换。当前红兰只能出失败，蓝方只能出成功。
-                </p>
-                <p v-if="t.Config.Lady">
-                  第 2 至 4
-                  次任务后若未决胜，女神可查验一人当时的阵营，不可回验历任女神。<br />传递顺序　{{
-                    t.Holders?.join(" → ") || "待发牌"
-                  }}
-                </p>
-                <p v-if="t.Config.Early">
-                  第二次任务后有一次提前刺杀机会，发动后选定目标立即结算。
-                </p>
-              </div>
-            </div>
             <Manage v-else @ask="ask" />
           </div>
         </section>

@@ -1,349 +1,411 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, onUnmounted } from "vue";
 import {
-  privateCard as card,
+  Check,
+  Crown,
+  UsersRound,
+  LockKeyhole,
+  Clock3,
+  EyeOff,
+} from "lucide-vue-next";
+import {
   table,
   panel,
+  privateCard as card,
+  draft,
   act,
-  shield,
   peek,
-  hide as close,
+  hide,
+  shield,
+  holdCard,
+  show,
   busy,
+  connected,
+  name as label,
 } from "./client";
+import { roles, art, zh } from "./guide";
+import Relic from "./Relic.vue";
 import Piece from "./Piece.vue";
-import { primary, scene } from "./ui";
-import dial from "./dial.webp";
-import art from "./roles.webp";
-import {
-  EyeOff,
-  Hand,
-  Check,
-  LockKeyhole,
-  Flower2,
-  ArrowRight,
-} from "lucide-vue-next";
 const t = computed(() => table.value!);
+const now = computed(() => t.value.Phase);
 const me = computed(() => t.value.Me);
-const phase = computed(() => t.value.Phase);
-const id = computed(() => panel.value === "identity"),
-  mission = computed(() => panel.value === "mission");
-const task = ref<boolean | null>(null),
-  action = ref(false);
+const pick = computed(() =>
+  panel.value === "line" ||
+  panel.value === "confirmLady" ||
+  panel.value === "confirmKill"
+    ? draft.value
+    : t.value.Team || [],
+);
+const lead = computed(() => t.value.Leader);
+const names = computed(() => ["", ...t.value.Members.map((m) => m.Name)]);
+const need = computed(() => t.value.Sizes[t.value.Quest - 1]);
+const choice = ref(""),
+  seen = ref(false),
+  counter = ref(15),
+  readHold = ref(false);
+const mission = computed(() => panel.value === "mission");
+const namesOfChoice: Record<string, string> = {
+  yes: "赞成",
+  no: "反对",
+  ok: "成功",
+  bad: "失败",
+};
+const submitText: Record<string, string> = {
+  yes: "确认赞成",
+  no: "确认反对",
+  ok: "提交成功牌",
+  bad: "提交失败牌",
+};
+const options = computed(() =>
+  mission.value
+    ? [
+        ...(card.value?.Success ? ["ok"] : []),
+        ...(card.value?.Fail ? ["bad"] : []),
+      ]
+    : ["yes", "no"],
+);
+const idx = computed(() => roles.findIndex((r) => r[0] === card.value?.Role));
+const mine = computed(() => roles[idx.value]);
+const sprite = computed(() => {
+  const i = art[idx.value];
+  return i >= 0
+    ? {
+        backgroundPosition:
+          (i % 2 ? "100%" : "0") + " " + (Math.floor(i / 2) * 100) / 3 + "%",
+      }
+    : {};
+});
+const twin = computed(() => card.value?.Role.endsWith("兰斯洛特"));
 const check = computed(() => card.value?.Checks?.at(-1));
-const covered = computed(() => !card.value);
-const duration = computed(() => (id.value ? 5000 : 14000));
-const can = (success: boolean) =>
-  success ? card.value?.Success : card.value?.Fail;
+const available = computed(
+  () =>
+    t.value.Control &&
+    !t.value.Paused &&
+    !t.value.Done &&
+    !busy.value &&
+    connected.value,
+);
+let clock = 0,
+  deadline = 0;
+function restart(seconds: number) {
+  clearInterval(clock);
+  counter.value = seconds;
+  deadline = Date.now() + 1000 * seconds;
+  clock = window.setInterval(() => {
+    if (readHold.value) return;
+    counter.value = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    if (counter.value === 0) {
+      clearInterval(clock);
+      if (mission.value || panel.value === "vote") hide();
+      else shield();
+    }
+  }, 150);
+}
 watch(
   card,
-  () => {
-    action.value = false;
-    task.value = null;
+  (c) => {
+    if (c) {
+      seen.value = true;
+      restart(mission.value ? 15 : 5);
+    } else {
+      choice.value = "";
+      readHold.value = false;
+      clearInterval(clock);
+      if (mission.value) hide();
+    }
   },
-  { flush: "sync" },
+  { immediate: true },
 );
-const sprite = computed(() => {
-  const i =
-    (
-      {
-        梅林: 0,
-        派西维尔: 1,
-        忠臣: me.value % 2 ? 2 : 3,
-        蓝兰斯洛特: 4,
-        刺客: 5,
-        爪牙: 5,
-        红兰斯洛特: 6,
-        莫甘娜: 7,
-        莫德雷德: 5,
-        奥伯伦: 6,
-      } as Record<string, number>
-    )[card.value?.Role || ""] ?? 2;
-  return {
-    backgroundColor: "#0b2444",
-    backgroundImage: "url(" + art + ")",
-    backgroundSize: "201% 403%",
-    backgroundPosition:
-      (i % 2 ? "100%" : "0%") + " " + (Math.floor(i / 2) * 100) / 3 + "%",
-  };
-});
-function toggle() {
-  if (covered.value) void peek(panel.value);
-  else shield();
+if (panel.value === "vote") restart(15);
+onUnmounted(() => clearInterval(clock));
+function hold(e: PointerEvent) {
+  if (!card.value || !e.isPrimary) return;
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  readHold.value = true;
+  holdCard(30000);
 }
-function press(e: PointerEvent) {
-  if (e.button !== 0 || !e.isPrimary || busy.value) return;
-  if (!covered.value) {
-    shield();
-    return;
-  }
-  const start = performance.now();
-  const btn = e.currentTarget as HTMLButtonElement;
-  btn.setPointerCapture(e.pointerId);
-  void peek(panel.value);
-  const finish = (up: PointerEvent) => {
-    if (up.pointerId !== e.pointerId) return;
-    btn.removeEventListener("pointerup", finish);
-    btn.removeEventListener("pointercancel", finish);
-    if (up.type === "pointercancel" || performance.now() - start > 280)
-      shield();
-  };
-  btn.addEventListener("pointerup", finish);
-  btn.addEventListener("pointercancel", finish);
+function release() {
+  if (!readHold.value || !card.value) return;
+  readHold.value = false;
+  holdCard(counter.value * 1000);
+  restart(counter.value);
+}
+function select(v: string) {
+  if (!available.value || !options.value.includes(v)) return;
+  choice.value = v;
+  restart(15);
+  if (mission.value) holdCard(15500);
 }
 function submit() {
-  if (mission.value) {
-    if (task.value !== null && can(task.value))
-      void act("mission", { Value: task.value });
-  } else if (!t.value.Done && ["early", "deal"].includes(phase.value))
-    void act(phase.value);
+  if (
+    !available.value ||
+    !options.value.includes(choice.value) ||
+    panel.value !== now.value
+  )
+    return;
+  void act(panel.value, { Value: ["yes", "ok"].includes(choice.value) });
+}
+function endPeek() {
+  if (
+    seen.value &&
+    available.value &&
+    ["deal", "early", "read"].includes(now.value) &&
+    (panel.value === "read" || now.value !== "read")
+  )
+    void act(now.value);
+  else hide();
 }
 </script>
 <template>
-  <section
-    data-private
-    :inert="busy"
-    class="flex flex-col h-[min(69dvh,548px)]"
-    :style="id ? { height: 'min(76dvh,560px)' } : undefined"
-  >
-    <div class="apart small-text shrink-0 pb-2">
-      <span class="row"><LockKeyhole :size="14" />仅本人可见</span
-      ><span v-if="card" class="row"
-        ><van-count-down :time="duration" format="ss 秒" />后盖上</span
-      ><span v-else>已遮盖</span>
+  <template v-if="panel === 'line' || panel === 'vote' || mission">
+    <div class="phaseTag">
+      <component
+        :is="
+          panel === 'line' ? Crown : panel === 'vote' ? UsersRound : LockKeyhole
+        "
+        :size="15"
+      />{{
+        panel === "line"
+          ? "仅队长 · 第一步"
+          : panel === "vote"
+            ? "全员参与 · 第二步"
+            : "仅队员 · 第三步"
+      }}
     </div>
-    <div class="min-h-0 flex-1 overflow-y-auto relative rounded-5">
-      <div
-        v-if="!card"
-        class="h-full grid place-content-center justify-items-center gap-3 text-white bg-[#011f36] isolate relative overflow-hidden"
-      >
-        <img
-          :src="dial"
-          class="absolute w-[115%] max-w-none -z-1 opacity-70 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
-          alt=""
-        />
-        <LockKeyhole class="text-[#edcc8c]" :size="32" />
-        <h3 class="book-title text-2xl">内容已盖上</h3>
-        <p class="text-sm opacity-85">请在私密环境下查看</p>
-      </div>
-      <template v-else-if="id">
-        <div
-          v-appear
-          class="card relative aspect-[2/1] rounded-5 overflow-hidden flex justify-end items-center text-white"
-          :style="sprite"
-        >
-          <div class="w-[51%] text-center drop-shadow">
-            <p class="text-xs opacity-85 tracking-widest">
-              {{ me }} 号 · 身份牌
-            </p>
-            <b class="book-title block text-[clamp(21px,6vw,27px)] my-2">{{
-              card.Role
-            }}</b>
-            <p class="text-sm">当前{{ card.Red ? "红" : "蓝" }}方</p>
-          </div>
-        </div>
-        <div
-          v-if="phase === 'early' && !t.Done && card.Assassin"
-          class="surface px-4 py-2 mt-2 flex flex-col gap-1 justify-center"
-        >
-          <template v-if="action === false">
-            <div class="apart">
-              <b>本轮特殊能力</b
-              ><button class="tap" @click="action = true">发动提前刺杀</button>
-            </div>
-            <p class="small-text">仅本轮一次。选择继续，仍保留终局刺杀。</p>
-          </template>
-          <template v-else
-            ><b>确认发动提前刺杀？</b>
-            <p class="small-text">
-              发动后不可撤回。选定目标立即结算，刺错则蓝方胜。
-            </p>
-            <div class="row justify-end">
-              <button class="tap" @click="action = false">返回</button
-              ><van-button
-                round
-                class="subaction"
-                @click="act('early', { Value: true })"
-                >确认发动</van-button
-              >
-            </div></template
-          >
-        </div>
-        <van-cell-group inset class="mt-2" :border="false">
-          <van-cell
-            v-if="!card.Hints?.length"
-            title="开局视野"
-            value="无额外信息"
-          />
-          <van-cell
-            v-for="hint in card.Hints"
-            class="!py-1"
-            :key="hint.Seat"
-            :title="hint.What"
-            center
-            title-class="!flex-none"
-            value-class="!flex-auto"
-            ><div class="row justify-end text-sm readable">
-              <Piece :n="hint.Seat" size="27px" />{{
-                t.Members[hint.Seat - 1].Name
-              }}
-            </div></van-cell
-          >
-          <van-cell
-            class="!py-1"
-            title="湖中女神"
-            :value="
-              t.Lady === me
-                ? t.Holders?.length === 4
-                  ? '已用完'
-                  : '当前持有'
-                : card.Held
-                  ? '曾经持有'
-                  : '未担任过'
-            "
-          />
-          <van-cell
-            v-for="r in card.Checks"
-            :title="'任务 ' + r.Quest + ' 后 · ' + r.To + ' 号'"
-            :value="r.Red ? '当时红方' : '当时蓝方'"
-          />
-          <van-cell v-if="card.Assassin" title="刺杀职责" value="由你执行" />
-        </van-cell-group>
-      </template>
-      <div
-        v-else-if="mission || (panel === 'read' && t.Reader === me)"
-        class="surface h-full flex flex-col text-center"
-      >
-        <div
-          class="relative isolate h-[46%] shrink-0 flex flex-col justify-end items-center pb-4"
-        >
-          <div
-            :style="{
-              ...scene,
-              backgroundSize: '100% auto',
-              backgroundPosition: 'center 31%',
-            }"
-            class="absolute inset-0 -z-1"
-          />
-          <div
-            class="absolute inset-0 -z-1 bg-gradient-to-t from-[#062744] via-transparent to-transparent"
-          />
-          <template v-if="mission">
-            <div class="row justify-center pb-3">
-              <Piece
-                v-for="n in t.Team"
-                :n="n"
-                size="clamp(32px,4.9svh,41px)"
-              />
-            </div>
-            <h3 class="headline text-white !text-[22px]">
-              任务 {{ t.Quest }} · 匿名出牌
-            </h3>
-          </template>
-          <template v-else-if="check">
-            <div class="relative mb-2">
-              <Piece :n="check.To" size="clamp(52px,8svh,70px)" /><Flower2
-                :size="21"
-                class="absolute top-0 -right-1 bg-white p-0.5 rounded-full text-[#17637e]"
-              />
-            </div>
-            <h3 class="headline text-white !text-[22px] w-full truncate px-3">
-              {{ t.Members[check.To - 1].Name }}
-            </h3>
-          </template>
-        </div>
-        <div class="flex flex-1 flex-col justify-evenly items-center py-2 px-2">
-          <template v-if="mission">
-            <b class="text-[15px]">{{
-              !can(true)
-                ? "你是当前红兰，只能出失败牌。"
-                : !can(false)
-                  ? "你是蓝方，只能出成功牌。"
-                  : "你可以选择成功或失败。"
-            }}</b>
-            <div class="row justify-center">
-              <van-button
-                v-for="good in [true, false]"
-                round
-                class="choice subaction !w-24 !px-1"
-                :disabled="!can(good)"
-                :class="
-                  task === good
-                    ? '!ring-2 !ring-[#8494b0] !bg-white !text-ink'
-                    : ''
-                "
-                :aria-pressed="task === good"
-                @click="task = good"
-                ><span class="row"
-                  ><Check v-if="task === good" :size="15" />{{
-                    good ? "任务成功" : "任务失败"
-                  }}</span
-                ></van-button
-              >
-            </div>
-            <p class="small-text">
-              {{
-                t.Threshold === 2
-                  ? "本轮需 2 张失败牌才失败"
-                  : "本轮 1 张失败牌即失败"
-              }}<br />确认后只公开总数
-            </p>
-          </template>
-          <template v-else-if="check">
-            <p class="row small-text">
-              {{ me }} 号查验 <ArrowRight :size="15" />
-              {{ check.To }} 号持有女神
-            </p>
-            <b class="book-title text-[24px]"
-              >查验时为{{ check.Red ? "红" : "蓝" }}方</b
-            >
-            <p class="small-text">
-              只代表任务
-              {{ check.Quest }} 结束时的阵营<br />之后可在自己的身份页回看
-            </p>
-          </template>
-        </div>
+    <div class="strip">
+      <span class="stripline"></span>
+      <div v-for="n in pick">
+        <Piece :n="n" selected size="min(12cqw,48px)"
+          ><Relic v-if="lead === n" kind="crown" :size="23" class="topper"
+        /></Piece>
+        <p>{{ names[n] }}</p>
       </div>
     </div>
-    <div class="row justify-center !gap-2 shrink-0 pt-2">
-      <button
-        class="tap !px-0 w-[138px] select-none touch-none"
-        @pointerdown.prevent="press"
-        @contextmenu.prevent
-        @click.prevent="$event.detail === 0 && toggle()"
-      >
-        <template v-if="!card"><Hand :size="16" />按住或点击查看</template
-        ><template v-else><EyeOff :size="17" />盖上</template>
+    <template v-if="panel === 'line'">
+      <h3 class="centered">确定由这 {{ need }} 人上车？</h3>
+      <p class="centered small">提交后全员表决，队长也要投票。</p>
+      <div class="actions">
+        <button class="plain" @click="hide">返回换人</button
+        ><button class="primary" @click="act('propose', { Team: pick })">
+          提交名单
+        </button>
+      </div>
+    </template>
+    <template v-else>
+      <h3 class="centered">
+        {{ panel === "vote" ? "你赞成这支队伍吗？" : "你要交出哪张任务牌？" }}
+      </h3>
+      <p class="centered small">
+        {{
+          panel === "vote"
+            ? "至少 " +
+              (Math.floor(t.Config.N / 2) + 1) +
+              " 票通过 · 收齐后公开每个人的选择"
+            : (t.Threshold === 2 ? "2 张失败才判失败" : "1 张失败即判失败") +
+              " · 永不公开个人出牌"
+        }}
+      </p>
+      <div class="options" :class="{ cards: mission }">
+        <button
+          v-for="v in options"
+          :aria-label="namesOfChoice[v]"
+          :class="[v, { chosen: choice === v }]"
+          @click="select(v)"
+          :aria-pressed="choice === v"
+        >
+          <Relic :kind="v" :size="mission ? 60 : 51" /><span>{{
+            namesOfChoice[v]
+          }}</span
+          ><Check
+            class="tick"
+            v-if="choice === v"
+            :size="18"
+            :stroke-width="3"
+          />
+        </button>
+      </div>
+      <p class="centered held" v-if="mission">
+        {{
+          !card?.Red
+            ? "当前蓝方只能出成功牌"
+            : twin
+              ? "当前红兰只能出失败牌"
+              : "当前可选两种任务牌"
+        }}
+        · 仅你可见
+      </p>
+      <div class="actions">
+        <button class="plain" @click="hide">
+          稍后再{{ panel === "vote" ? "投" : "出" }}</button
+        ><button
+          class="primary"
+          :disabled="!choice || !available"
+          @click="submit"
+        >
+          {{
+            choice
+              ? submitText[choice]
+              : panel === "vote"
+                ? "确认投票"
+                : "确认出牌"
+          }}
+        </button>
+      </div>
+      <p class="centered timer">
+        <Clock3 :size="14" />{{ counter }} 秒后收起 · 可随时重开，不会自动提交
+      </p>
+    </template>
+  </template>
+
+  <template v-if="panel === 'identity' || panel === 'read'">
+    <div class="phaseTag">
+      <EyeOff :size="16" />仅自己可见 ·
+      {{
+        card
+          ? readHold
+            ? "松开后继续计时"
+            : counter + " 秒后盖上 · 按住说明暂停"
+          : "请避开旁人视线"
+      }}
+    </div>
+    <template v-if="!card"
+      ><button class="cardBack centerCard" @click="peek(panel)">
+        <b aria-hidden="true">✦</b
+        ><Relic
+          :kind="panel === 'identity' ? 'mask' : 'lady'"
+          :size="62"
+        /><span>{{ panel === "identity" ? "轻点翻牌" : "查看查验" }}</span
+        ><b aria-hidden="true">✦</b>
       </button>
-      <van-button
-        v-if="id && !t.Done && ['deal', 'early'].includes(phase)"
-        :disabled="action"
-        class="subaction"
-        :color="primary"
-        @click="submit"
-        >{{ phase === "deal" ? "盖牌并确认" : "确认继续" }}</van-button
+      <p class="small centered">翻开 5 秒后自动盖上，可重复查看。</p></template
+    >
+    <template v-else-if="panel === 'identity'">
+      <article class="persona card" data-private>
+        <div v-if="art[idx] >= 0" class="paint" :style="sprite"></div>
+        <Relic v-else kind="mask" :size="70" />
+        <div>
+          <span class="state" :class="{ loss: card.Red }"
+            >当前{{ card.Red ? "红" : "蓝" }}方</span
+          >
+          <h2>
+            <b>{{ card.Role }}</b>
+          </h2>
+          <p>{{ me }} 号 · {{ card.Held ? "持有过女神" : "未持有过女神" }}</p>
+        </div>
+      </article>
+      <button
+        v-if="now === 'early' && card.Assassin && !t.Done"
+        class="assassin"
+        @click="show('earlyConfirm')"
       >
-      <van-button
-        v-else-if="id"
-        class="subaction"
-        :color="primary"
-        @click="close"
-        >返回桌面</van-button
+        <Relic kind="blade" :size="28" />发动提前刺杀
+      </button>
+      <div
+        class="darkBox"
+        data-private
+        @pointerdown="hold"
+        @pointerup="release"
+        @pointercancel="release"
+        @lostpointercapture="release"
+        @contextmenu.prevent
       >
-      <van-button
-        v-else-if="mission"
-        class="subaction"
-        :color="primary"
-        :disabled="task === null || covered"
-        @click="submit"
-        >确认出牌</van-button
+        <b>开局所见</b>
+        <p v-if="!card.Hints?.length">只知道自己的身份</p>
+        <p v-for="h in card.Hints" :key="h.Seat">
+          {{ label(h.Seat) }}　<span>{{ h.What }}</span>
+        </p>
+        <b>我的能力</b>
+        <p>{{ mine?.[1] }}</p>
+        <p v-if="twin">
+          {{ card.Red ? "只能出失败牌" : "只能出成功牌" }} · 已转换
+          {{ t.Plan?.slice(0, t.Quest).filter(Boolean).length || 0 }} 次
+        </p>
+        <p v-if="card.Assassin && card.Role !== '刺客'">本局由你执行刺杀。</p>
+        <b>本轮建议</b>
+        <p>{{ mine?.[2] }}</p>
+        <p v-for="r in card.Checks" :key="r.Quest">
+          任务{{ zh[r.Quest] }}后 · {{ r.To }} 号当时为{{
+            r.Red ? "红" : "蓝"
+          }}方
+        </p>
+      </div>
+    </template>
+    <article v-else-if="check" data-private class="darkBox centered">
+      <Relic kind="lady" :size="54" />
+      <h3>任务{{ zh[check.Quest] }}后 · {{ label(check.To) }}</h3>
+      <h2>当时为{{ check.Red ? "红" : "蓝" }}方</h2>
+      <p>后续阵营变化不会改写这次查验。</p>
+    </article>
+    <div class="actions">
+      <button v-if="card" class="plain" @click="shield">盖上</button
+      ><button
+        class="goldBtn"
+        :disabled="
+          !seen &&
+          !t.Done &&
+          (panel === 'read' || ['deal', 'early'].includes(now))
+        "
+        @click="endPeek"
       >
-      <van-button
-        v-else-if="panel === 'read'"
-        class="subaction"
-        :color="primary"
-        @click="act('read')"
-        >已读并盖上</van-button
-      >
+        {{
+          panel === "read"
+            ? "查验已读"
+            : now === "deal" && !t.Done
+              ? "确认身份"
+              : now === "early" && !t.Done
+                ? "确认继续"
+                : "回到圆桌"
+        }}
+      </button>
     </div>
-  </section>
+  </template>
+  <template
+    v-if="['confirmLady', 'confirmKill', 'earlyConfirm'].includes(panel)"
+  >
+    <div class="focusMark">
+      <Relic :kind="panel === 'confirmLady' ? 'lady' : 'blade'" :size="64" />
+    </div>
+    <h3 class="centered">
+      {{
+        panel === "earlyConfirm"
+          ? "结束后续任务，进入刺杀？"
+          : (panel === "confirmLady" ? "查验 " : "刺杀 ") +
+            label(pick[0]) +
+            "？"
+      }}
+    </h3>
+    <p class="centered small pad">
+      {{
+        panel === "earlyConfirm"
+          ? "全局仅一次。确认后无法返回，选定目标后立即结算。"
+          : panel === "confirmLady"
+            ? "查验当时阵营，并将女神传给对方。"
+            : "确认后立即结算。刺中梅林红方胜，否则蓝方胜。"
+      }}
+    </p>
+    <div class="actions">
+      <button
+        class="plain"
+        @click="panel === 'earlyConfirm' ? show('identity') : hide()"
+      >
+        取消</button
+      ><button
+        v-if="panel === 'confirmLady'"
+        class="primary"
+        @click="act('lady', { Seat: pick[0] })"
+      >
+        确认传递</button
+      ><button
+        v-else
+        class="primary danger"
+        @click="
+          panel === 'earlyConfirm'
+            ? act('early', { Value: true })
+            : act('kill', { Seat: pick[0] })
+        "
+      >
+        {{ panel === "earlyConfirm" ? "确认发动" : "确认刺杀" }}
+      </button>
+    </div>
+  </template>
 </template>

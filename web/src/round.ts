@@ -91,108 +91,46 @@ function showRecap(kind: "ballot" | "quest") {
 }
 export function phaseCues(t: Table, previous?: Table) {
   const ids: string[] = [];
-  const details = sound.mode !== "精简",
-    help = sound.mode === "新手";
 
   const h = t.History?.at(-1);
-  const size = t.Sizes[t.Quest - 1];
   if (previous && h) {
-    if ((previous.History?.length || 0) !== t.History!.length && details) {
+    if ((previous.History?.length || 0) !== t.History!.length) {
       const yes = h.Yes?.length || 0;
       ids.push(
         t.Config.N === 8
           ? "vote" + yes
           : "text:" + yes + "票赞成，" + (t.Config.N - yes) + "票反对。",
+        h.Pass ? "yes" : "no",
       );
     }
     if (
       h.Result &&
-      !previous.History?.at(-1)?.Result &&
-      previous.Phase === "mission"
-    ) {
-      if (details)
-        ids.push(
-          h.Team.length >= 3
-            ? "t" + h.Team.length + "_" + h.Fails
-            : "text:" +
-                (h.Team.length - h.Fails) +
-                "张成功牌，" +
-                h.Fails +
-                "张失败牌。",
-        );
+      previous.Phase === "mission" &&
+      !previous.History?.at(-1)?.Result
+    )
       ids.push(h.Result === "成功" ? "success" : "failure");
-    }
   }
   switch (t.Phase) {
     case "deal":
-      ids.push("welcome");
+      ids.push("night", "brothers", "hunt", "recognize");
       break;
     case "propose":
-      if (t.Rejected) {
-        ids.push("reject");
-        if (t.Rejected === 4) ids.push("last");
-      } else {
-        if (t.Quest === 1) ids.push("begins");
-        if (t.Plan?.[t.Quest - 1]) ids.push("swap");
-        else if (t.Plan && help) ids.push("same");
-        if (details)
-          ids.push(
-            size === [3, 4, 4, 5, 5][t.Quest - 1]
-              ? "q" + t.Quest
-              : "text:第" + t.Quest + "次任务开始，选出" + size + "名队员。",
-          );
-        if (t.Threshold === 2) ids.push("two");
-      }
-      ids.push(
-        t.Leader <= 8
-          ? "lead" + t.Leader
-          : "text:请" + t.Leader + "号队长组队。",
-      );
-      if (help) ids.push("tipTeam");
+      if (!t.Rejected && t.Plan?.[t.Quest - 1]) ids.push("swap");
       break;
     case "vote":
-      if (details && t.Team)
-        ids.push(
-          "roster",
-          ...t.Team.map((i) => (i <= 8 ? "seat" + i : "text:" + i + "号。")),
-          "ballot",
-        );
-      else ids.push("vote");
-      if (help)
-        ids.push(
-          [8, 9].includes(t.Config.N)
-            ? "tipVote"
-            : "text:至少" +
-                (Math.floor(t.Config.N / 2) + 1) +
-                "票赞成，队伍才能通过。",
-        );
-      break;
-    case "mission":
-      ids.push("pass");
-      if (help) ids.push("tipTask");
+      ids.push("vote");
       break;
     case "lady":
       ids.push("lady");
-      ids.push(
-        t.Lady <= 8
-          ? "lady" + t.Lady
-          : "text:请" + t.Lady + "号玩家选择查验对象。",
-      );
-      if (help) ids.push("tipLady");
       break;
     case "read":
-      ids.push(
-        t.Lady <= 8
-          ? "give" + t.Lady
-          : "text:查验完成，湖中女神已传给" + t.Lady + "号玩家。",
-      );
+      ids.push("sent");
       break;
     case "early":
       ids.push("early");
       break;
     case "kill":
       ids.push(t.EarlyUsed ? "assassinate" : "final");
-      if (help) ids.push("tipKill");
       break;
     case "result":
       ids.push(

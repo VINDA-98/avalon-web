@@ -19,7 +19,7 @@ for (const early of [true, false])
     "8 isolated browsers, " +
       (early ? "early assassination" : "five missions and final assassination"),
     async ({ browser }) => {
-      test.setTimeout(120000);
+      test.setTimeout(165000);
       const err: string[] = [],
         pages: Page[] = [];
       const roomKey = randomUUID().slice(0, 12),
@@ -68,6 +68,10 @@ for (const early of [true, false])
                 }
                 return start.call(this, at, offset, duration);
               };
+              document.addEventListener(
+                "animationstart",
+                () => metrics.animations++,
+              );
               const animate = Element.prototype.animate;
               Element.prototype.animate = function (frames, opts) {
                 metrics.animations++;
@@ -139,6 +143,47 @@ for (const early of [true, false])
             ),
           ),
         );
+
+        const watchers: Page[] = [];
+        const roster = async (count: number) => {
+          await click(host, "观战 " + count + " 人");
+          await expect(
+            host.getByRole("dialog", { name: "上帝观战" }),
+          ).toBeVisible();
+        };
+        const closeSheet = async (p: Page) =>
+          p.getByRole("dialog").getByLabel("关闭", { exact: true }).click();
+        const joinWatcher = async (i: number) => {
+          await confirm(host, "生成观战码");
+          await expect(host.locator("button.code")).toHaveText(/^\d{6}$/);
+          const key = (await host.locator("button.code").textContent())!.trim();
+          const ctx = await browser.newContext({
+            viewport: { width: 375, height: 812 },
+            hasTouch: true,
+          });
+          contexts.push(ctx);
+          const w = await ctx.newPage();
+          watchers.push(w);
+          w.on("pageerror", (e) => err.push(e.message));
+          await w.goto(base);
+          await w.getByRole("button", { name: "加入房间" }).click();
+          await w.getByRole("button", { name: "上帝观战" }).click();
+          await w.getByPlaceholder("怎么称呼你").fill("月光" + i + suffix);
+          await w.getByPlaceholder("8 位房间号").fill(code);
+          await w.getByPlaceholder("由房主提供").fill(roomKey);
+          await w.getByPlaceholder("6 位观战码").fill(key);
+          await w.locator(".arrival button[type=submit]").click();
+          await expect(select(w, "观战 " + i + " 人")).toBeVisible();
+          await expect(host.locator("button.code")).toHaveCount(0);
+          await expect(w.locator(".chair:enabled")).toHaveCount(0);
+        };
+        if (!early) {
+          await roster(0);
+          await host.getByRole("switch", { name: "允许观战" }).click();
+          await joinWatcher(1);
+          await closeSheet(host);
+          await expect(select(pages[1], "观战 1 人")).toBeVisible();
+        }
         await Promise.all(pages.map((p) => click(p, "准备")));
         await click(host, "开始发牌");
         await confirm(host, "开始发牌");
@@ -157,7 +202,26 @@ for (const early of [true, false])
             (v) => v.Members.every((m: any) => !m.Role && !m.Color) && !v.Plan,
           ),
         ).toBe(true);
-        await expect(host.locator("#screen h2")).toHaveText("领取身份");
+        await expect(host.locator(".p-night")).toBeVisible();
+        await expect(host.locator(".cardBack")).toHaveCount(0);
+        await expect(host.locator(".dawn")).toBeVisible({ timeout: 14000 });
+        await expect
+          .poll(() => host.evaluate(() => (window as any).metrics.sounds))
+          .toBeGreaterThanOrEqual(3);
+        await expect(host.locator(".card b")).toHaveCount(0);
+        await Promise.all(
+          pages.map(async (p) => {
+            await click(p, "查看身份牌");
+            await confirm(p, "轻点翻牌");
+            await expect(p.locator(".card b")).not.toBeEmpty();
+            if (p === host) {
+              await p.getByRole("dialog").getByLabel("关闭").hover();
+              await p.screenshot({ path: "../.local/atlas/identity.png" });
+            }
+            await confirm(p, "确认身份");
+          }),
+        );
+        await expect(host.locator(".p-propose")).toBeVisible({ timeout: 9000 });
         const trigger = select(host, "身份");
         await expect(trigger).toBeEnabled();
         await trigger.hover();
@@ -172,60 +236,91 @@ for (const early of [true, false])
         await expect(host.locator(".card b")).not.toBeEmpty();
         await host.evaluate(() => window.dispatchEvent(new Event("blur")));
         await expect(host.locator(".card b")).toHaveCount(0);
-        await Promise.all(
-          pages.map(async (p) => {
-            await click(p, "查看身份");
-            await expect(p.locator(".card b")).not.toBeEmpty();
-            if (p === host) {
-              await p.getByRole("dialog").getByLabel("关闭").hover();
-              await p.screenshot({ path: "../.local/atlas/identity.png" });
-            }
-            await confirm(p, "盖牌并确认");
-          }),
-        );
-        await expect(host.locator("#screen h2")).toHaveText(/组队/);
+        if (!early) {
+          await roster(1);
+          await joinWatcher(2);
+          await closeSheet(host);
+          for (const w of watchers) {
+            await click(w, "只读 · 身份与进度");
+            await expect(w.locator(".pair small")).toHaveCount(8);
+            await expect(w.locator(".pair")).toContainText("梅林");
+            await w.evaluate(() => window.dispatchEvent(new Event("blur")));
+            await expect(w.locator("[data-private]")).toHaveCount(0);
+          }
+          await roster(2);
+          await host
+            .getByRole("button", { name: "移除", exact: true })
+            .first()
+            .click();
+          await confirm(host);
+          await expect(watchers[0].locator(".arrival")).toBeVisible();
+          await closeSheet(host);
+          await expect(select(pages[1], "观战 1 人")).toBeVisible();
+        }
         const players = await states();
         const leader = pages[players.findIndex((v) => v.Me === v.Leader)];
         const selectTeam = async (p: Page, size = 3) => {
           for (let i = 0; i < size; i++)
             await p.locator(".seats button").nth(i).click();
-          await click(p, "确认队伍");
-          await confirm(p, "提交队伍");
+          await click(p, "核对名单");
+          await confirm(p, "提交名单");
         };
         await pages[7].screenshot({ path: "../.local/atlas/wide.png" });
         await host.screenshot({ path: "../.local/atlas/play.png" });
         await selectTeam(leader);
-        await expect(host.locator("#screen h2")).toHaveText("表决队伍");
+        await expect(host.locator(".spell h2")).toHaveText("全员表决");
         await host.waitForTimeout(300);
         await host.screenshot({ path: "../.local/atlas/vote.png" });
+        if (early) {
+          await confirm(host, "赞成");
+          await Promise.all(
+            pages.map((p) =>
+              expect(p.getByRole("dialog", { name: "组队表决" })).toBeHidden({
+                timeout: 19500,
+              }),
+            ),
+          );
+          expect((await states())[0].Count).toBe(0);
+          await Promise.all(
+            pages.map(async (p) => {
+              await click(p, "继续表决");
+              await expect(
+                p.getByRole("button", { name: "确认投票" }),
+              ).toBeDisabled();
+            }),
+          );
+        }
         await Promise.all(
           pages.map(async (p, i) => {
-            await click(p, i < 4 ? "赞成" : "反对");
-            await click(p, "确认表决");
+            await confirm(p, i < 4 ? "赞成" : "反对");
+            await confirm(p, i < 4 ? "确认赞成" : "确认反对");
           }),
         );
-        await expect(host.locator("#screen h2")).toHaveText("组队未通过");
+        await expect(host.locator(".spell h2")).toHaveText("组队否决");
         await expect(host.locator(".token-vote")).toHaveCount(8);
         await host.waitForTimeout(350);
         await host.screenshot({ path: "../.local/atlas/tie.png" });
-        await advance("下一位队长");
+        await advance("重新组队");
         const vote = await states();
         expect(vote[0].History[0].No.length).toBe(4);
         expect(vote[0].Leader).not.toBe(players[0].Leader);
         await selectTeam(pages[vote.findIndex((v) => v.Me === v.Leader)]);
         await Promise.all(
           pages.map(async (p) => {
-            await click(p, "赞成");
-            await click(p, "确认表决");
+            await confirm(p, "赞成");
+            await confirm(p, "确认赞成");
           }),
         );
-        await advance("执行任务");
+        await advance("进入任务");
         await Promise.all(
           pages.map(async (p, i) => {
             if (vote[i].Me > 3) return;
             await click(p, "秘密出牌");
-            await p.locator(".choice:not(:disabled)").first().click();
-            await confirm(p, "确认出牌");
+            await p.locator(".cards button").first().click();
+            await p
+              .getByRole("dialog")
+              .getByRole("button", { name: /提交(成功|失败)牌/ })
+              .click();
           }),
         );
         await advance("下一次任务");
@@ -243,32 +338,16 @@ for (const early of [true, false])
         expect(metrics.every((m) => m.animations > 0)).toBeTruthy();
         expect(metrics.slice(1).every((m) => !m.sounds)).toBeTruthy();
         await host.reload();
-        await expect(host.locator(".hero h1")).toHaveText("任务二");
+        await expect(host.locator(".mast h2")).toContainText("任务二");
         await click(host, "投票记录");
-        await expect(
-          host.getByRole("dialog").locator("table tbody tr"),
-        ).toHaveCount(10);
-        await host
-          .getByRole("dialog")
-          .getByRole("tab", { name: "逐轮" })
-          .click();
-        await expect(
-          host.getByRole("dialog").locator(".van-collapse-item"),
-        ).toHaveCount(2);
-        await expect(
-          host.getByRole("dialog").getByText(/成功 .* 张 · 失败 .* 张/),
-        ).toBeVisible();
-        await host
-          .getByRole("dialog")
-          .getByRole("tab", { name: "按玩家" })
-          .click();
-        await expect(
-          host.getByRole("dialog").locator(".van-collapse-item"),
-        ).toHaveCount(8);
-        await host
-          .getByRole("dialog")
-          .getByRole("tab", { name: "矩阵" })
-          .click();
+        const history = host.getByRole("dialog");
+        await expect(history.locator(".attempt")).toHaveCount(2);
+        await history.locator(".attempt button").first().click();
+        await expect(history.locator(".detail")).toContainText("失败牌");
+        await confirm(host, "按玩家");
+        await expect(history.locator(".seatlist button")).toHaveCount(8);
+        await confirm(host, "公开事件");
+        await confirm(host, "按任务");
         await host.screenshot({ path: "../.local/atlas/history.png" });
         await host.getByRole("dialog").getByLabel("关闭").click();
         const [second] = await states();
@@ -283,11 +362,11 @@ for (const early of [true, false])
         await selectTeam(bySeat(second.Leader), 4);
         await Promise.all(
           pages.map(async (p) => {
-            await click(p, "赞成");
-            await click(p, "确认表决");
+            await confirm(p, "赞成");
+            await confirm(p, "确认赞成");
           }),
         );
-        await advance("执行任务");
+        await advance("进入任务");
         await Promise.all(
           [1, 2, 3, 4].map(async (n) => {
             const p = bySeat(n);
@@ -295,8 +374,11 @@ for (const early of [true, false])
             await expect(
               p.getByRole("dialog").getByRole("button", { name: "确认出牌" }),
             ).toBeDisabled();
-            await p.locator(".choice:not(:disabled)").first().click();
-            await confirm(p, "确认出牌");
+            await p.locator(".cards button").first().click();
+            await p
+              .getByRole("dialog")
+              .getByRole("button", { name: /提交(成功|失败)牌/ })
+              .click();
           }),
         );
         const lady = async () => {
@@ -307,20 +389,23 @@ for (const early of [true, false])
             reader.locator(".seats button").nth(check.Lady - 1),
           ).toBeDisabled();
           await reader.locator(".seats button:enabled").first().click();
-          await click(reader, "确认查验");
-          await confirm(reader, "确认查验");
-          await click(reader, "私下查看结果");
+          await click(reader, "查验并传递");
+          await confirm(reader, "确认传递");
+          await click(reader, "私下看结果");
+          await confirm(reader, "查看查验");
           await expect(
             reader.getByRole("dialog", { name: "查验结果" }),
-          ).toContainText("只代表任务");
-          await confirm(reader, "已读并盖上");
+          ).toContainText("当时为");
+          await confirm(reader, "查验已读");
         };
         await lady();
-        await expect(host.locator("#screen h2")).toHaveText("回合确认");
+        await expect(host.locator(".spell h2")).toHaveText("回合确认");
         await expect(host.getByText("发动提前刺杀")).toHaveCount(0);
         const privateActors = await Promise.all(
           pages.map(async (p) => {
-            await click(p, "查看身份");
+            await click(p, "查看身份并确认");
+            await confirm(p, "轻点翻牌");
+            await expect(p.locator(".card b")).not.toBeEmpty();
             await expect(
               p
                 .getByRole("dialog")
@@ -341,7 +426,9 @@ for (const early of [true, false])
           // Read only the identities dealt to the eight isolated test contexts.
           // Select legal teams to reach 2:2 even with a randomized conversion plan.
           for (let q = 3; q <= 5; q++) {
-            await expect(host.locator("#screen h2")).toHaveText(/组队/);
+            await expect(host.locator(".p-propose")).toBeVisible({
+              timeout: 9000,
+            });
             const [r] = await states();
             expect(r.Quest).toBe(q);
             const seats = await Promise.all(
@@ -351,7 +438,7 @@ for (const early of [true, false])
                 const red = (await p.locator(".card").innerText()).includes(
                   "当前红方",
                 );
-                await confirm(p, "返回桌面");
+                await confirm(p, "回到圆桌");
                 return { p, red, n: i + 1 };
               }),
             );
@@ -375,36 +462,45 @@ for (const early of [true, false])
                 .locator(".seats button")
                 .nth(member.n - 1)
                 .click();
-            await click(leader, "确认队伍");
-            await confirm(leader, "提交队伍");
-            await advance("赞成");
-            await advance("确认表决");
-            await advance("执行任务");
+            await click(leader, "核对名单");
+            await confirm(leader, "提交名单");
+            await Promise.all(
+              pages.map(async (p) => {
+                await confirm(p, "赞成");
+                await confirm(p, "确认赞成");
+              }),
+            );
+            await advance("进入任务");
             await Promise.all(
               team.map(async ({ p, red }) => {
                 await click(p, "秘密出牌");
                 if (await p.getByText(/当前红兰/).count())
                   await expect(
-                    p.getByRole("button", { name: "任务成功", exact: true }),
-                  ).toBeDisabled();
-                await confirm(p, red ? "任务失败" : "任务成功");
-                await confirm(p, "确认出牌");
+                    p.getByRole("button", { name: "成功", exact: true }),
+                  ).toHaveCount(0);
+                await confirm(p, red ? "失败" : "成功");
+                await p
+                  .getByRole("dialog")
+                  .getByRole("button", { name: /提交(成功|失败)牌/ })
+                  .click();
               }),
             );
-            await expect(host.locator("#screen h2")).toHaveText(
+            await expect(host.locator(".spell h2")).toHaveText(
               fails >= r.Threshold ? "任务失败" : "任务成功",
             );
             if (q < 5) await lady();
             else await advance("进入刺杀");
           }
         }
-        await expect(assassin.locator("#screen h2")).toHaveText("选择刺杀目标");
+        await expect(assassin.locator(".spell h2")).toHaveText(
+          early ? "刺杀已发动" : "终局刺杀",
+        );
         await expect(assassin.locator(".seats button:enabled")).toHaveCount(7);
         await assassin.locator(".seats button:enabled").first().click();
-        await click(assassin, "确认刺杀");
+        await click(assassin, "核对目标");
         await confirm(assassin, "确认刺杀");
         await Promise.all(
-          pages.map((p) => expect(p.locator(".hero h1")).toHaveText(/方胜利/)),
+          pages.map((p) => expect(p.locator(".spell h2")).toHaveText(/方获胜/)),
         );
         const settled = await states();
         expect(
@@ -421,9 +517,17 @@ for (const early of [true, false])
         await observer.locator(".seats button").first().click();
         await expect(profile.getByText("最终身份")).toBeVisible();
         await profile.getByLabel("关闭").click();
+        if (!early) {
+          await roster(1);
+          await host.getByRole("switch", { name: "允许观战" }).click();
+          await confirm(host);
+          await expect(watchers[1].locator(".arrival")).toBeVisible();
+          await closeSheet(host);
+          await expect(select(pages[1], "观战 0 人")).toBeVisible();
+        }
         await click(host, "再来一局");
         await confirm(host, "再来一局");
-        await expect(host.locator(".hero h1")).toHaveText("等候室");
+        await expect(host.locator(".mast h2")).toHaveText("静候开局");
         await expect(host.locator("#screen")).toContainText("已锁房");
         await click(host, "房间管理");
         await confirm(host, "永久解散房间");

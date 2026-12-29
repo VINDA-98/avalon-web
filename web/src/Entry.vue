@@ -337,7 +337,9 @@ async function copyCode() {
       ><span v-if="!watching" class="text-[#ffe4b9]">·</span>
       <button
         class="lake-link !text-[13px]"
-        @click="sound.playing ? stop() : announce(['home'], true)"
+        @click="
+          sound.playing ? stop() : announce(['night', 'brothers', 'hunt'], true)
+        "
       >
         <Headphones :size="17" />{{ sound.playing ? "停止试听" : "试听主持" }}
       </button>

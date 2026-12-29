@@ -56,6 +56,7 @@ export type RecordItem = {
 export type Table = {
   Spectating?: boolean;
   Spectators?: { Name: string; Online: boolean }[] | null;
+  WatchEnabled?: boolean;
   WatchCode?: string;
   WatchUntil?: number;
   ID: string;
@@ -109,6 +110,7 @@ export type Secret = {
   Hints: { Seat: number; What: string }[] | null;
   Checks: { Quest: number; To: number; Red: boolean }[] | null;
 };
+export const draft = ref<number[]>([]);
 export const table = shallowRef<Table | null>(null),
   privateCard = shallowRef<Secret | null>(null);
 export const busy = ref(false),
@@ -153,12 +155,24 @@ export function shield() {
   privateCard.value = null;
   clearTimeout(cardTimer);
 }
+// Only a deliberate hold extends the private view. Blur and a stage change still clear it.
+export function holdCard(ms: number) {
+  clearTimeout(cardTimer);
+  cardTimer = window.setTimeout(shield, ms);
+}
 export function cover() {
   shield();
   if (
-    ["identity", "mission", "read", "confirm", "spectators"].includes(
-      panel.value,
-    )
+    [
+      "identity",
+      "mission",
+      "read",
+      "confirm",
+      "roster",
+      "spectators",
+      "vote",
+      "earlyConfirm",
+    ].includes(panel.value)
   )
     panel.value = "";
 }
@@ -328,7 +342,11 @@ export async function act(kind: string, args: object = {}) {
     if (kind === "leave") {
       invite.value = "";
     }
-    if (kind !== "watchCode") hide();
+    if (
+      kind !== "watchCode" &&
+      !(kind === "watchMode" && panel.value === "spectators")
+    )
+      hide();
     await sync();
     return true;
   } catch (e) {
@@ -365,7 +383,7 @@ export async function peek(p = "identity") {
     closeToast();
     privateCard.value = card;
     panel.value = p;
-    cardTimer = window.setTimeout(shield, p === "identity" ? 5000 : 14000);
+    cardTimer = window.setTimeout(shield, p === "mission" ? 15500 : 5000);
   } catch {
     if (id !== generation) return;
     toast("暂时无法查看，请刷新桌面");

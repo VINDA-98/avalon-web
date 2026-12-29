@@ -59,13 +59,6 @@ watch(
   },
   { immediate: true },
 );
-const watchExpired = ref(false);
-watch(
-  () => t.value?.WatchCode,
-  () => {
-    watchExpired.value = false;
-  },
-);
 const lobby = computed(() => t.value?.Phase === "lobby");
 const keys = {
   pass: "修改房间密码",
@@ -135,7 +128,7 @@ async function copy(s: string) {
         <van-cell
           title="语音主持"
           is-link
-          :value="sound.enabled ? sound.mode : '静音'"
+          :value="sound.enabled ? '已开启' : '静音'"
           @click="show('audio')"
         />
         <van-cell title="深色模式" center
@@ -286,77 +279,6 @@ async function copy(s: string) {
         "
         >退出房间</van-button
       >
-    </template>
-    <template v-else-if="panel === 'spectators' && host && t.Control">
-      <div class="surface p-4 stack">
-        <div class="apart">
-          <b class="row"><Eye class="ocean" :size="18" />只读观战</b
-          ><span class="small-text">{{ t.Spectators?.length || 0 }} / 2</span>
-        </div>
-        <p class="sidenote">
-          上帝可查看全部身份、当前阵营和公开进度，不占玩家席位，不能参与游戏。请只邀请身边的朋友。
-        </p>
-        <div
-          v-for="p in t.Spectators"
-          :key="p.Name"
-          class="apart border-t hair pt-2"
-        >
-          <div class="min-w-0 readable">
-            {{ p.Name }}
-            <span class="small-text">{{ p.Online ? "在线" : "离线" }}</span>
-          </div>
-          <button
-            class="tap rose shrink-0"
-            @click="
-              emit(
-                'ask',
-                '移除观战者？',
-                p.Name + ' 将立即退出观战。',
-                'removeSpectator',
-                { Name: p.Name },
-              )
-            "
-          >
-            移除
-          </button>
-        </div>
-      </div>
-      <div
-        v-if="(t.Spectators?.length || 0) < 2"
-        class="surface p-4 stack text-center"
-      >
-        <b>房号 {{ t.Code }}</b>
-        <p class="sidenote">
-          朋友在「加入房间」页点「上帝观战」，输入昵称、房号、房间密码和观战码。每个码限一人，两分钟有效。
-        </p>
-        <template v-if="t.WatchCode && !watchExpired">
-          <button
-            class="row mx-auto ocean font-bold text-2xl tracking-[.14em]"
-            @click="copy(t.WatchCode)"
-          >
-            {{ t.WatchCode }}<Copy :size="17" />
-          </button>
-          <van-count-down
-            :time="Math.max(0, (t.WatchUntil || 0) * 1000 - Date.now())"
-            format="mm:ss 后失效"
-            @finish="watchExpired = true"
-          />
-          <button
-            class="tap mx-auto"
-            @click="act('watchCode', { Value: false })"
-          >
-            撤销观战码
-          </button>
-        </template>
-        <van-button
-          v-else
-          class="subaction self-center"
-          :color="primary"
-          :loading="busy"
-          @click="act('watchCode', { Value: true })"
-          >生成观战码</van-button
-        >
-      </div>
     </template>
     <template v-else-if="panel === 'invite' && host && t.Control">
       <div class="surface py-5 text-center">

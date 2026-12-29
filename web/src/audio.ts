@@ -4,11 +4,11 @@ import file from "./host.m4a?url";
 export const sound = reactive({
   enabled: false,
   volume: 78,
-  mode: "标准",
+  deep: true,
+  groups: Array<boolean>(8).fill(true),
   playing: false,
   line: "",
   failure: false,
-  speed: 1.08,
 });
 const speak = window.speechSynthesis;
 let usingSpeech = false;
@@ -24,19 +24,22 @@ try {
     sound.enabled = saved.enabled;
     explicit = true;
   }
-  if (["标准", "新手", "精简"].includes(saved.mode)) sound.mode = saved.mode;
+  if (typeof saved.deep === "boolean") sound.deep = saved.deep;
+  if (Array.isArray(saved.groups))
+    sound.groups = sound.groups.map((_, i) => saved.groups[i] !== false);
   if (Number.isFinite(saved.volume))
     sound.volume = Math.max(0, Math.min(100, saved.volume));
 } catch {}
 watch(
-  () => [sound.enabled, sound.mode, sound.volume],
+  () => [sound.enabled, sound.deep, ...sound.groups, sound.volume],
   () => {
-    const { mode, volume, enabled } = sound;
+    const { deep, groups, volume, enabled } = sound;
     try {
       localStorage.setItem(
         "avalon.voice",
         JSON.stringify({
-          mode,
+          deep,
+          groups,
           volume,
           enabled: explicit ? enabled : undefined,
         }),
@@ -76,15 +79,38 @@ export function volume(v: number) {
   sound.volume = v;
   if (gain) gain.gain.value = v / 100;
 }
-// Finish one complete sentence at a time. A newer phase replaces only
-// prompts that haven't started. Results stay in chronological order.
-type Sentence = { ids: string[]; important: boolean };
-let pending: Sentence[] = [];
+
+export const groups = [
+  "开场与身份",
+  "组队提醒",
+  "表决票数",
+  "任务结果",
+  "湖中女神",
+  "双兰换阵",
+  "刺杀",
+  "终局",
+];
+export const intro = ["night", "brothers", "hunt"];
+export const opening = ref(-1);
+function category(id: string) {
+  if ([...intro, "recognize", "early"].includes(id)) return 0;
+  if (id === "vote") return 1;
+  if (/^(vote\d|text:|yes|no)/.test(id)) return 2;
+  if (["success", "failure"].includes(id)) return 3;
+  if (["lady", "sent"].includes(id)) return 4;
+  if (["swap", "same"].includes(id)) return 5;
+  if (["assassinate", "final"].includes(id)) return 6;
+  return 7;
+}
+let timeout = 0;
+let pending: string[][] = [];
 let preview = false;
 export function stop() {
   pending = [];
   preview = false;
   epoch++;
+  opening.value = -1;
+  clearTimeout(timeout);
   for (const src of running) {
     src.onended = null;
     try {
@@ -105,40 +131,50 @@ export function forget() {
 export function describe(ids: string[]) {
   return ids
     .map((id) => (id.startsWith("text:") ? id.slice(5) : cues[id][0]))
-    .join("")
-    .replace(/号。(?=[一二三四五六七八0-9]+号。)/g, "号、")
-    .replace("是，", "是 ");
+    .join("");
 }
 export function announce(ids: string[], demo = false) {
-  if (!ids.length) return;
   if (demo || preview) stop();
   if (!demo) {
     last = ids;
     sound.line = describe(ids);
-    recent.value = [sound.line, ...recent.value].slice(0, 12);
+    if (sound.line) recent.value = [sound.line, ...recent.value].slice(0, 12);
   }
-  if ((!demo && !sound.enabled) || document.hidden) return;
+  if (document.hidden) return;
+  const night = ids[0] === "night";
+  if (night && !demo) {
+    stop();
+    opening.value = 0;
+    // Silent screens follow the same three captions. Never trap a player if media stalls.
+    timeout = window.setTimeout(() => {
+      if (opening.value >= 0) stop();
+    }, 14000);
+  }
   preview = demo;
-  pending = pending.filter((item) => item.important);
-  // Keep the roster and the tally together with their numbers. A seat
-  // recorded as text is handled by the same Chinese speech fallback.
-  for (let i = 0; i < ids.length; i++) {
-    const id = ids[i];
-    if (id === "roster") {
-      const end = ids.indexOf("ballot", i);
-      if (end > i) {
-        pending.push({ ids: ids.slice(i, end), important: true });
-        i = end - 1;
-        continue;
-      }
-    }
-    const important =
-      /^(vote[0-9]+|t[0-9]+_|text:.*(票赞成|张成功牌)|success|failure|swap|assassinate|final|redwin|bluewin|failWin|rejectWin)/.test(
-        id,
-      );
-    pending.push({ ids: [id], important });
+  if (!sound.enabled || !sound.volume || (!sound.groups[0] && night)) {
+    if (night && !demo) silentIntro(epoch);
+    return;
   }
+  pending = pending.filter(([k]) => [2, 3, 7].includes(category(k)));
+  const enabled = ids.filter((k) => sound.groups[category(k)]);
+  if (night) pending.push(intro);
+  for (const id of enabled) if (!intro.includes(id)) pending.push([id]);
   if (!sound.playing) nextSentence();
+}
+function silentIntro(ticket: number) {
+  let total = 0;
+  for (const [i, id] of intro.entries()) {
+    window.setTimeout(() => {
+      if (ticket === epoch) opening.value = i;
+    }, total);
+    total += (1000 * cues[id][2]) / (sound.deep ? 0.81 : 1);
+  }
+  window.setTimeout(() => {
+    if (ticket === epoch) {
+      opening.value = -1;
+      nextSentence();
+    }
+  }, total);
 }
 function nextSentence() {
   running = [];
@@ -151,16 +187,49 @@ function nextSentence() {
     return;
   }
   sound.playing = true;
-  void play(sentence.ids, ++epoch);
+  void play(sentence, ++epoch);
+}
+function channel(ctx: AudioContext, out: GainNode) {
+  if (!sound.deep) return out;
+  const input = ctx.createBiquadFilter();
+  input.type = "lowshelf";
+  input.frequency.value = 320;
+  input.gain.value = 4;
+  input.connect(out);
+  const delay = ctx.createDelay();
+  delay.delayTime.value = 0.111;
+  const echo = ctx.createGain();
+  echo.gain.value = 0.17;
+  input.connect(delay);
+  delay.connect(echo);
+  echo.connect(out);
+  const delay2 = ctx.createDelay();
+  delay2.delayTime.value = 0.19;
+  const tail = ctx.createGain();
+  tail.gain.value = 0.08;
+  echo.connect(delay2);
+  delay2.connect(tail);
+  tail.connect(out);
+  return input;
 }
 async function play(ids: string[], ticket: number) {
+  const night = ids[0] === "night",
+    rate = sound.deep ? (night ? 0.81 : 0.875) : 1;
   const text = describe(ids);
   const finish = () => {
-    if (ticket === epoch) nextSentence();
+    if (ticket === epoch) {
+      if (night) {
+        opening.value = -1;
+        clearTimeout(timeout);
+      }
+      nextSentence();
+    }
   };
-  // The recorded voice covers every eight-seat cue. Other table sizes may
-  // require a sentence containing a different seat number or vote total.
-  function read() {
+  function fallback() {
+    if (night && !preview) {
+      silentIntro(ticket);
+      return;
+    }
     if (!speak || !window.SpeechSynthesisUtterance) {
       finish();
       return;
@@ -168,7 +237,8 @@ async function play(ids: string[], ticket: number) {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = "zh-CN";
     u.volume = sound.volume / 100;
-    u.rate = sound.speed;
+    u.rate = rate;
+    u.pitch = sound.deep ? 0.8 : 1;
     u.onend = u.onerror = finish;
     usingSpeech = true;
     try {
@@ -177,18 +247,7 @@ async function play(ids: string[], ticket: number) {
       finish();
     }
   }
-  if (ids.some((i) => i.startsWith("text:"))) {
-    if (speak && window.SpeechSynthesisUtterance) {
-      read();
-      return;
-    }
-    ids = ids.filter((i) => !i.startsWith("text:"));
-    if (ids.includes("roster")) ids = ["vote"];
-    if (!ids.length) {
-      finish();
-      return;
-    }
-  }
+  if (ids[0].startsWith("text:")) return fallback();
   prepare();
   try {
     if (!ctx || !buffer || !gain) throw Error();
@@ -198,39 +257,43 @@ async function play(ids: string[], ticket: number) {
       void ctx.resume().catch(() => {});
       await new Promise((resolve) => setTimeout(resolve, 200));
       if (ticket !== epoch) return;
-      if ((ctx.state as AudioContextState) !== "running") {
-        read();
-        return;
-      }
+      if ((ctx.state as AudioContextState) !== "running") return fallback();
     }
-    if (ticket !== epoch) return;
     let at = ctx.currentTime + 0.03;
-    for (const id of ids) {
-      const [, offset, duration] = cues[id];
-      const src = ctx.createBufferSource();
+    const bus = channel(ctx, gain);
+    for (const [i, id] of ids.entries()) {
+      const [, offset, duration] = cues[id],
+        src = ctx.createBufferSource();
       src.buffer = b;
-      src.playbackRate.value = sound.speed;
-      src.connect(gain);
+      src.playbackRate.value = rate;
+      src.connect(bus);
+      if (night && !preview && i < 2)
+        src.onended = () => {
+          if (ticket === epoch) opening.value = i + 1;
+        };
       src.start(at, offset, duration);
-      at += duration / sound.speed;
+      at += duration / rate;
       running.push(src);
     }
     running.at(-1)!.onended = finish;
   } catch {
-    if (ticket !== epoch) return;
-    sound.failure = true;
-    read();
+    if (ticket === epoch) {
+      sound.failure = true;
+      fallback();
+    }
   }
 }
 export function replay() {
-  void announce(last.length ? last : ["home"], true);
+  announce(last.length ? last : intro, true);
 }
 export function mute() {
   explicit = true;
   sound.enabled = !sound.enabled;
-  if (!sound.enabled) stop();
-  else prepare();
+  if (!sound.enabled && opening.value < 0) stop();
+  if (sound.enabled) prepare();
+  if (gain) gain.gain.value = sound.enabled ? sound.volume / 100 : 0;
 }
+watch(() => sound.groups.slice(), stop);
 export function rememberPhase(ids: string[]) {
   stop();
   last = ids;

@@ -128,6 +128,7 @@ type Room struct {
 	Config                                   Config
 	Members                                  []Member
 	Spectators                               []Spectator
+	WatchEnabled                             bool
 	WatchCode                                string
 	WatchUntil                               int64
 	Observed                                 []string
@@ -176,7 +177,7 @@ func (r *Room) resetReady() {
 }
 func (r *Room) next(s string) { r.Phase = s; r.Stage++; r.Votes = map[int]bool{} }
 func (r *Room) lobby() {
-	*r = Room{ID: r.ID, Rev: r.Rev, Code: r.Code, Hash: r.Hash, Invite: r.Invite, Config: r.Config, Members: r.Members, Spectators: r.Spectators, Host: r.Host, Deputy: r.Deputy, Locked: r.Locked, Stage: r.Stage, Game: r.Game, Phase: "lobby", Ops: r.Ops}
+	*r = Room{ID: r.ID, Rev: r.Rev, Code: r.Code, Hash: r.Hash, Invite: r.Invite, Config: r.Config, Members: r.Members, Spectators: r.Spectators, WatchEnabled: r.WatchEnabled, Host: r.Host, Deputy: r.Deputy, Locked: r.Locked, Stage: r.Stage, Game: r.Game, Phase: "lobby", Ops: r.Ops}
 	r.resetReady()
 }
 func initialRed(role string) bool {

@@ -23,6 +23,11 @@ func (r *Room) spectator(sid string) int {
 func (r *Room) watchingName(name string) bool {
 	return slices.ContainsFunc(r.Spectators, func(p Spectator) bool { return strings.EqualFold(p.Name, name) })
 }
+
+// Older room snapshots have no explicit switch but may have a seat or live invite.
+func (r *Room) watchEnabled() bool {
+	return r.WatchEnabled || len(r.Spectators) > 0 || (r.WatchCode != "" && r.WatchUntil > time.Now().Unix())
+}
 func (r *Room) revokeCode() {
 	r.WatchCode = ""
 	r.WatchUntil = 0
@@ -49,14 +54,26 @@ func (r *Room) watch(name, sid, tab, code string) error {
 // Called only after the host, tab, stage and revision checks in manage.
 func (r *Room) manageSpectators(c Command) error {
 	switch c.Kind {
+	case "watchMode":
+		r.WatchEnabled = c.Value
+		if !c.Value {
+			r.revokeCode()
+			for len(r.Spectators) > 0 {
+				r.removeSpectator(len(r.Spectators) - 1)
+			}
+		}
 	case "watchCode":
 		if !c.Value {
 			r.revokeCode()
 			return nil
 		}
+		if !r.watchEnabled() {
+			return errors.New("请先开启观战")
+		}
 		if len(r.Spectators) >= maxSpectators {
 			return illegal
 		}
+		r.WatchEnabled = true
 		r.WatchCode = fmt.Sprintf("%06d", random(1000000))
 		r.WatchUntil = time.Now().Add(2 * time.Minute).Unix()
 	case "removeSpectator":
@@ -65,6 +82,7 @@ func (r *Room) manageSpectators(c Command) error {
 			return illegal
 		}
 		r.removeSpectator(i)
+		r.revokeCode()
 	default:
 		return illegal
 	}

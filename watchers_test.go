@@ -10,6 +10,7 @@ import (
 func TestSpectatorBoundary(t *testing.T) {
 	a := newApp(nil, "", "", "")
 	r := sample()
+	r.WatchEnabled = true
 	r.Host = 1
 	r.Members[0] = Member{Name: "房主", Session: "host", Tab: "tab", Ready: true}
 	r.Members[1].Tab = "guest"
@@ -57,7 +58,7 @@ func TestSpectatorBoundary(t *testing.T) {
 		t.Fatal("more than two")
 	}
 	before := a.project(&r, 1, "tab")
-	for _, k := range []string{"start", "deal", "propose", "vote", "mission", "lady", "read", "early", "kill", "ready", "accept", "approve", "inherit", "watchCode", "removeSpectator", "pause", "pass", "close", "again", "swap", "rename", "config", "offer", "kick", "lock", "rotate", "abort", "deputy"} {
+	for _, k := range []string{"watchMode", "start", "deal", "propose", "vote", "mission", "lady", "read", "early", "kill", "ready", "accept", "approve", "inherit", "watchCode", "removeSpectator", "pause", "pass", "close", "again", "swap", "rename", "config", "offer", "kick", "lock", "rotate", "abort", "deputy"} {
 		c := Command{Kind: k, Stage: r.Stage, Value: true}
 		if r.spectatorAction("viewer", "tab", c) == nil || a.manage(&r, 0, c, "tab", "") == nil {
 			t.Fatalf("allowed %s", k)
@@ -79,6 +80,7 @@ func TestSpectatorBoundary(t *testing.T) {
 
 func TestSpectatorRevocation(t *testing.T) {
 	r := sample()
+	r.WatchEnabled = true
 	r.WatchCode = "123456"
 	r.WatchUntil = time.Now().Unix() - 1
 	if r.watch("过期", "viewer", "tab", r.WatchCode) == nil {
@@ -92,6 +94,49 @@ func TestSpectatorRevocation(t *testing.T) {
 		reset()
 		if r.watch("访客", "viewer", "tab", code) == nil {
 			t.Fatal("stale invitation")
+		}
+	}
+}
+
+func TestHostWatchMode(t *testing.T) {
+	a := newApp(nil, "", "", "")
+	r := sample()
+	r.Host = 1
+	r.Members[0].Tab = "host"
+	r.Members[1].Tab = "friend"
+	for _, phase := range []string{"lobby", "vote", "result"} {
+		r.next(phase)
+		cmd := Command{Kind: "watchMode", Stage: r.Stage, Value: true}
+		issue := Command{Kind: "watchCode", Stage: r.Stage, Value: true}
+		if a.manage(&r, 2, cmd, "friend", "") == nil || a.manage(&r, 1, cmd, "wrong", "") == nil || a.manage(&r, 1, issue, "host", "") == nil {
+			t.Fatal("disabled or unauthorized", phase)
+		}
+		if a.manage(&r, 1, cmd, "host", "") != nil {
+			t.Fatal("enable", phase)
+		}
+		for _, n := range []string{"guest1", "guest2"} {
+			if a.manage(&r, 1, issue, "host", "") != nil || r.watch(n, n, "watch", r.WatchCode) != nil {
+				t.Fatal("join", phase)
+			}
+		}
+		if len(a.project(&r, 2, "friend").Spectators) != 2 {
+			t.Fatal("missing public roster")
+		}
+		cmd.Value = false
+		if a.manage(&r, 1, cmd, "host", "") != nil || len(r.Spectators) != 0 || r.WatchEnabled || r.Stage != cmd.Stage {
+			t.Fatal("close", phase)
+		}
+		if phase != "lobby" && !slices.Contains(r.Observed, "guest1") {
+			t.Fatal("forgot previous observer")
+		}
+		cmd.Value = true
+		if a.manage(&r, 1, cmd, "host", "") != nil || a.manage(&r, 1, issue, "host", "") != nil {
+			t.Fatal("reopen")
+		}
+		code := r.WatchCode
+		cmd.Value = false
+		if a.manage(&r, 1, cmd, "host", "") != nil || r.watch("new", "new", "tab", code) == nil {
+			t.Fatal("code survived shutdown")
 		}
 	}
 }

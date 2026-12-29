@@ -81,7 +81,10 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
           )
           .toBeLessThanOrEqual(1);
         if (phase === "vote") {
-          const submit = page.getByRole("button", { name: "确认表决" });
+          const submit = page.getByRole("button", {
+            name: "赞成",
+            exact: true,
+          });
           expect((await submit.boundingBox())!.height).toBeGreaterThanOrEqual(
             44,
           );
@@ -129,9 +132,9 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
     "rgb(11, 36, 68)",
   );
   await expect(page.getByText("初始红方").last()).toBeInViewport({ ratio: 1 });
-  await expect(page.getByText("内容已盖上")).toBeVisible({ timeout: 6500 });
+  await expect(page.getByText("轻点翻牌")).toBeVisible({ timeout: 6500 });
   await expect(page.getByText("梅林", { exact: true })).toHaveCount(0);
-  await button("按住或点击查看").tap();
+  await button("轻点翻牌").tap();
   await expect(page.locator(".card b")).toHaveText("梅林");
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(page.locator(".card b")).toHaveCount(0);

@@ -1,103 +1,91 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import { sound, announce, mute, stop, volume, replay, recent } from "./audio";
+import { Volume2, Play, Pause } from "lucide-vue-next";
 import {
-  Volume2,
-  VolumeX,
-  Play,
-  Pause,
-  Headphones,
-  Mic2,
-} from "lucide-vue-next";
+  sound as audio,
+  groups,
+  announce,
+  stop,
+  mute,
+  volume,
+  recent,
+} from "./audio";
+import { less } from "./ux";
 const samples = [
-  ["开始发牌", ["welcome"]],
-  ["队长组队", ["q1", "lead1"]],
-  ["表决队伍", ["roster", "seat1", "seat3", "seat4", "ballot"]],
-  ["公布票数", ["vote4", "reject"]],
-  ["任务结果", ["t5_1", "success"]],
-  ["湖中女神", ["lady", "lady8"]],
-  ["双兰转换", ["swap"]],
-  ["回合确认", ["early"]],
-  ["刺杀阶段", ["assassinate"]],
-  ["结算", ["bluewin"]],
+  ["开场与认牌", "night brothers hunt"],
+  ["组队表决", "vote"],
+  ["表决结果", "vote6 yes"],
+  ["任务结果", "failure"],
+  ["湖中女神", "lady"],
+  ["兰斯洛特", "swap"],
+  ["刺杀与终局", "assassinate"],
 ];
-const tab = ref("声音");
 </script>
 <template>
-  <div class="stack">
-    <div class="surface p-4 stack">
-      <div class="apart">
-        <b class="row"><Mic2 :size="18" class="ocean" />普通话主持</b
-        ><van-switch
-          :model-value="sound.enabled"
-          aria-label="语音主持"
-          size="25"
-          @update:model-value="mute"
-        />
-      </div>
-      <div class="row px-1 gap-4">
-        <VolumeX :size="19" class="muted" /><van-slider
-          :model-value="sound.volume"
-          @update:model-value="(v) => volume(Number(v))"
-          aria-label="音量"
-          button-size="20px"
-        /><Volume2 :size="19" class="ocean" />
-      </div>
-      <div class="row justify-center pt-1">
-        <button
-          v-for="mode in ['精简', '标准', '新手']"
-          class="tap flex-1 rounded-3"
-          :aria-pressed="sound.mode === mode"
-          :class="sound.mode === mode ? 'bg-mist !text-blueberry' : ''"
-          @click="sound.mode = mode"
-        >
-          {{ mode }}
-        </button>
-      </div>
-      <p class="small-text">
-        {{
-          sound.mode === "新手"
-            ? "关键节点和简明规则提醒"
-            : sound.mode === "精简"
-              ? "仅简短节点提示，不逐位念队员"
-              : "包含队长、队伍名单、票数与任务结果"
-        }}。默认由房主设备播报，开关只影响本机。
-      </p>
+  <div class="box">
+    <div class="between">
+      <h3>全部声音</h3>
+      <van-switch
+        aria-label="全部声音"
+        :model-value="audio.enabled"
+        @update:model-value="mute"
+        size="24px"
+      />
     </div>
-    <div class="surface p-4 text-center">
-      <p class="text-[15px] leading-6">
-        {{ sound.line || "欢迎来到阿瓦隆。我将为各位主持本场游戏。" }}
-      </p>
-      <button class="tap mt-1" @click="sound.playing ? stop() : replay()">
-        <component :is="sound.playing ? Pause : Play" :size="17" />{{
-          sound.playing ? "停止播放" : "试听 / 重播"
-        }}
-      </button>
-      <p class="small-text" v-if="sound.failure">
-        音频解码不可用，已尝试使用设备的普通话朗读。
-      </p>
+    <p class="small">仅本设备生效。关闭后保留字幕和动画。</p>
+    <div class="rowline">
+      <b>低沉声线与电子回声</b
+      ><van-switch
+        v-model="audio.deep"
+        :disabled="!audio.enabled"
+        size="23px"
+      />
     </div>
-    <van-tabs
-      v-model:active="tab"
-      class="rounded-4 overflow-hidden"
-      :duration="0"
-      ><van-tab title="节点试听" name="声音" /><van-tab
-        title="近期播报"
-        name="记录"
-    /></van-tabs>
-    <div v-if="tab === '声音'" class="grid grid-cols-2 gap-2 max-w-72 mx-auto">
-      <van-button
-        v-for="item in samples"
-        class="subaction !min-w-29 !px-3 justify-self-center"
-        @click="announce(item[1] as string[], true)"
-        ><span class="row"
-          ><Headphones :size="15" />{{ item[0] }}</span
-        ></van-button
+    <div class="inline" style="display: flex; gap: 16px; padding: 10px 5px">
+      <Volume2 :size="19" /><van-slider
+        :model-value="audio.volume"
+        @update:model-value="volume"
+        :disabled="!audio.enabled"
+        :button-size="20"
+      />{{ audio.volume }}%
+    </div>
+    <div class="rowline">
+      <span>减少动态效果</span><van-switch size="23px" v-model="less" />
+    </div>
+  </div>
+  <div class="box">
+    <h3>按阶段播放</h3>
+    <div class="rowline" v-for="(a, i) in groups">
+      {{ a
+      }}<van-switch
+        :aria-label="a"
+        size="22px"
+        :disabled="!audio.enabled"
+        v-model="audio.groups[i]"
+      />
+    </div>
+  </div>
+  <div class="box">
+    <h3>试听中文主持</h3>
+    <div class="samples">
+      <button
+        v-for="[t, id] in samples"
+        :disabled="!audio.enabled"
+        @click="audio.playing ? stop() : announce(id.split(' '), true)"
       >
+        <component :is="audio.playing ? Pause : Play" :size="13" />{{ t }}
+      </button>
     </div>
-    <div v-else class="surface p-4 stack">
-      <p class="sidenote" v-for="line in recent">{{ line }}</p>
-      <p v-if="!recent.length" class="sidenote">发牌后显示本局播报。</p>
-    </div>
+    <p class="small">
+      {{
+        audio.failure
+          ? "请使用支持 AAC 的浏览器打开"
+          : audio.line || "选人不报号，投完只报票数和结果。"
+      }}
+    </p>
+  </div>
+
+  <div class="box" v-if="recent.length">
+    <h3>最近播报</h3>
+    <p v-for="line in recent" class="small">{{ line }}</p>
   </div>
 </template>

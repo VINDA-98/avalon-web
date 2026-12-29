@@ -1,193 +1,264 @@
 <script setup lang="ts">
-import { table, name as label } from "./client";
-import { publicBoard } from "./round";
-const s = computed(() => publicBoard(table.value!));
-const list = (ns: number[]) => ns.join("、") + " 号";
-import { computed, ref, watch } from "vue";
-import { ScrollText, Crown, Check, X } from "lucide-vue-next";
+import { ref, computed } from "vue";
+import { ChevronDown, LockKeyhole } from "lucide-vue-next";
+import { roles, art, rules, hints, zh } from "./guide";
+import { publicTimeline } from "./round";
+import { table, show, toast, name as label, connected } from "./client";
 import Piece from "./Piece.vue";
-import { less } from "./ux";
-const props = defineProps<{ latest?: boolean }>();
-const tab = ref(props.latest ? "逐轮" : "矩阵"),
-  opened = ref<number[]>([]);
-watch(
-  () => s.value.history.length,
-  (n) => {
-    if (tab.value !== "按玩家") opened.value = [n - 1];
-  },
-  { immediate: true },
+import Relic from "./Relic.vue";
+const p = defineProps<{ manual?: boolean; latest?: boolean }>();
+const t = computed(() => table.value!);
+const log = computed(() => !p.manual);
+const names = computed(() => ["", ...t.value.Members.map((m) => m.Name)]);
+const guest = computed(() => t.value.Spectating);
+const events = computed(() => publicTimeline(t.value));
+const rows = computed(() =>
+  (t.value.History || [])
+    .slice(p.latest ? -1 : 0)
+    .map((h) => ({
+      q: h.Quest,
+      a: h.Try,
+      lead: h.Leader,
+      team: h.Team,
+      opp: h.No || [],
+      yes: h.Yes || [],
+      pass: h.Pass,
+      result: h.Result,
+      bad: h.Result ? h.Fails : -1,
+    })),
 );
-const lastFirst = computed(() => s.value.history.slice().reverse());
+const set = (ns: number[]) => ns.join("、");
+const n = computed(() => t.value.Config.N);
+const red = computed(() => [2, 2, 3, 3, 3, 4][n.value - 5]);
+const count = computed(
+  () => t.value.Roles?.filter((k) => k === roles[focus.value][0]).length || 0,
+);
+const guide = computed(() =>
+  rules.map(([h, d], i) => [
+    h,
+    i === 1
+      ? "队长点号码选人，可以不选自己。五次任务依次需要 " +
+        t.value.Sizes.join("、") +
+        " 人。每次提案后顺时针换队长。"
+      : i === 2
+        ? "包括队长在内每人一票。" +
+          n.value +
+          " 人至少 " +
+          (Math.floor(n.value / 2) + 1) +
+          " 票赞成，平票也否决。被否决只换队长，任务编号不变。收起弹窗后仍可回来投票。"
+        : i === 3 && n.value < 7
+          ? d.split("第 4")[0] + "一张失败牌即失败。"
+          : d,
+  ]),
+);
+const tab = ref(0),
+  focus = ref(0),
+  open = ref(-1),
+  seat = ref(t.value.Me || 1);
+const ordered = computed(() => rows.value.slice().reverse());
+const tasks = computed(() => [...new Set(ordered.value.map((r) => r.q))]);
+type Round = (typeof rows.value)[number];
+const result = (r: Round) =>
+  !r.pass ? "组队否决" : r.result ? "任务" + r.result : "组队通过";
+function secret() {
+  if (t.value.Phase === "lobby") return toast("开场后发放身份牌");
+  if (!connected.value || !t.value.Control || t.value.Paused)
+    return toast("当前无法查看身份");
+  show("identity");
+}
 </script>
 <template>
-  <div class="stack">
-    <van-tabs
-      v-model:active="tab"
-      :duration="less ? 0 : 0.2"
-      class="rounded-4 overflow-hidden shrink-0"
-    >
-      <van-tab
-        v-for="k in ['矩阵', '逐轮', '按玩家']"
-        :key="k"
-        :name="k"
-        :title="k"
-      />
-    </van-tabs>
-    <div v-if="!s.history.length" class="surface p-5 text-center">
-      <ScrollText class="mx-auto ocean my-4" :size="31" /><b>等待首次表决</b>
-      <p class="small-text mt-2 mb-3">
-        组队票收齐后逐人公开<br />任务牌只显示成功与失败总数
-      </p>
-    </div>
-    <template v-else-if="tab === '矩阵'">
-      <div class="surface">
-        <div class="overflow-x-auto">
-          <table
-            class="text-sm text-center w-full tabular-nums border-collapse"
-          >
-            <thead>
-              <tr class="border-b hair">
-                <th
-                  class="sticky left-0 bg-white dark:bg-[#202d46] z-1 min-w-24 text-left pl-2"
-                >
-                  座位
-                </th>
-                <th v-for="(h, i) in lastFirst" :key="i" class="min-w-[43px]">
-                  <button
-                    class="py-2 ocean press w-full"
-                    @click="
-                      opened = [s.history.length - i - 1];
-                      tab = '逐轮';
-                    "
-                  >
-                    {{ h.quest }}-{{ h.attempt }}<br /><small
-                      >{{ h.yes.length }}∶{{ h.no.length }}</small
-                    >
-                  </button>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="(member, i) in s.people"
-                :key="i"
-                class="border-b hair"
-              >
-                <td
-                  class="sticky left-0 bg-white dark:bg-[#202d46] py-1.5 pl-2"
-                >
-                  <div
-                    class="flex items-center w-[86px] text-left text-[13px] leading-tight gap-1.5"
-                  >
-                    <b class="w-4 shrink-0 text-center">{{ i + 1 }}</b>
-                    <span class="break-all">{{ member.name }}</span>
-                  </div>
-                </td>
-                <td v-for="(h, j) in lastFirst" :key="j">
-                  <div class="flex items-center justify-center gap-0.5">
-                    <div
-                      :class="
-                        h.team.includes(i + 1) ? 'ring-1 ring-[#98aeca]' : ''
-                      "
-                      class="w-6 h-6 rounded-2 grid place-items-center"
-                    >
-                      <component
-                        :is="h.yes.includes(i + 1) ? Check : X"
-                        :size="16"
-                        :class="h.yes.includes(i + 1) ? 'ocean' : 'rose'"
-                      />
-                    </div>
-                    <Crown
-                      v-if="i + 1 === h.leader"
-                      class="text-gold"
-                      :size="14"
-                    />
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <td
-                  class="sticky left-0 bg-white dark:bg-[#202d46] text-left pl-3 py-3"
-                >
-                  组队
-                </td>
-                <td v-for="h in lastFirst" :class="h.pass ? 'ocean' : 'rose'">
-                  {{ h.pass ? "通过" : "否决" }}
-                </td>
-              </tr>
-              <tr>
-                <td
-                  class="sticky left-0 bg-white dark:bg-[#202d46] text-left pl-3 pb-2"
-                >
-                  任务
-                </td>
-                <td class="pb-2" v-for="h in lastFirst">
-                  {{
-                    h.success === undefined ? "—" : h.success ? "成功" : "失败"
-                  }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="small-text px-3 py-3 border-t hair">
-          列为任务号与提案次序，最新在左。点列头看详情。<br />✓ 赞成　×
-          反对　方框为队员　皇冠为队长
-        </div>
-      </div></template
-    >
-    <van-collapse
-      v-else-if="tab === '逐轮'"
-      v-model="opened"
-      class="stack"
-      :border="false"
-    >
-      <van-collapse-item
-        v-for="(h, i) in lastFirst"
-        :key="s.history.length - i"
-        :name="s.history.length - i - 1"
-        class="surface"
-        :border="false"
-        :title="'任务 ' + h.quest + ' · 第 ' + h.attempt + ' 队'"
-        :value="(h.pass ? '通过 ' : '否决 ') + h.yes.length + '∶' + h.no.length"
+  <template v-if="log">
+    <div class="tabs">
+      <button
+        v-for="(x, i) in ['按任务', '按玩家', '公开事件']"
+        :aria-pressed="tab === i"
+        :class="{ chosen: tab === i }"
+        @click="tab = i"
       >
-        <div class="stack text-sm readable">
-          <b>队长 {{ label(h.leader) }}　·　队伍 {{ list(h.team) }}</b>
-          <p class="ocean">赞成　{{ h.yes.map(label).join("、") || "无" }}</p>
-          <p class="rose">反对　{{ h.no.map(label).join("、") || "无" }}</p>
-          <b v-if="h.fails !== undefined"
-            >任务{{ h.success ? "成功" : "失败" }}　成功
-            {{ h.team.length - h.fails }} 张 · 失败 {{ h.fails }} 张</b
+        {{ x }}
+      </button>
+    </div>
+    <template v-if="tab === 0">
+      <p class="small between" style="margin: 10px 3px">
+        <span>最新在前 · 点开查看每个人的票</span
+        ><span>{{ rows.length }} 次组队</span>
+      </p>
+      <p v-if="!tasks.length" class="box">还没有完成的表决</p>
+      <article v-for="q0 in tasks" class="box ledger">
+        <div class="between">
+          <h3>任务{{ zh[q0] }}</h3>
+          <span
+            class="state"
+            :class="{
+              loss:
+                result(ordered.find((r) => r.q === q0)!).includes('失败') ||
+                result(ordered.find((r) => r.q === q0)!).includes('否决'),
+            }"
+            >{{ result(ordered.find((r) => r.q === q0)!) }}</span
           >
         </div>
-      </van-collapse-item></van-collapse
-    >
-    <van-collapse v-else v-model="opened" class="surface">
-      <van-collapse-item v-for="(m, i) in s.people" :name="20 + i" :key="i"
-        ><template #title
-          ><div class="row">
-            <Piece :n="i + 1" size="29px" /><span class="break-all">{{
-              m.name
-            }}</span>
-          </div></template
-        ><template #value
-          >赞成 {{ s.history.filter((h) => h.yes.includes(i + 1)).length }} ·
-          反对
-          {{ s.history.filter((h) => h.no.includes(i + 1)).length }}</template
-        >
-        <div class="apart py-1" v-for="h in lastFirst">
-          <span
-            >任务 {{ h.quest }} · 第 {{ h.attempt }} 队
-            {{ h.team.includes(i + 1) ? "· 入选" : "" }}</span
-          ><b :class="h.yes.includes(i + 1) ? 'ocean' : 'rose'">{{
-            h.yes.includes(i + 1) ? "赞成" : "反对"
-          }}</b>
+        <div v-for="r in ordered.filter((r) => r.q === q0)" class="attempt">
+          <button
+            class="all"
+            :aria-expanded="open === rows.indexOf(r)"
+            @click="open = open === rows.indexOf(r) ? -1 : rows.indexOf(r)"
+          >
+            <div class="between">
+              <b>第{{ zh[r.a] }}次组队</b
+              ><span class="inline" :class="{ loss: !r.pass }"
+                >{{ r.yes.length }} 赞成 · {{ r.opp.length }} 反对
+                {{ !r.pass ? " · 否决" : ""
+                }}<ChevronDown
+                  :size="15"
+                  :style="{
+                    transform: open === rows.indexOf(r) ? 'rotate(180deg)' : '',
+                  }"
+              /></span>
+            </div>
+            <div class="facts">
+              <span>队长</span><b>{{ r.lead }} 号</b><span>上车</span
+              ><b>{{ set(r.team) }} 号</b>
+            </div>
+            <p class="small" v-if="r.opp.length">
+              <span class="loss">反对</span>　{{
+                r.opp.map((n) => n + " 号" + names[n]).join("、")
+              }}
+            </p>
+            <p class="small" v-else>全票通过</p>
+          </button>
+          <div class="detail" v-if="open === rows.indexOf(r)">
+            <p>赞成　{{ set(r.yes) }} 号</p>
+            <p v-if="r.bad >= 0">
+              失败牌 {{ r.bad }} 张 ·
+              {{ q0 === 4 && n >= 7 ? "至少 2 张才失败" : "1 张即失败" }}
+            </p>
+            <p v-else>{{ !r.pass ? "未执行任务" : "等待任务结果" }}</p>
+          </div>
         </div>
-      </van-collapse-item></van-collapse
-    >
-    <div v-if="s.diary.length" class="surface p-4 stack">
-      <b>公开事件</b>
-      <p class="sidenote" v-for="v in s.diary">{{ v }}</p>
+      </article>
+    </template>
+    <div v-if="tab === 1" class="box">
+      <div class="seatlist" :style="{ '--seats': t.Config.N }">
+        <button v-for="n in t.Members.length" @click="seat = n">
+          <Piece
+            :n="n"
+            :selected="seat === n"
+            size="min(calc(74cqw / var(--seats)),34px)"
+          />
+        </button>
+      </div>
+      <h3>{{ label(seat) }} · 投票记录</h3>
+      <div class="rowline" v-for="r in ordered">
+        <div>
+          任务{{ zh[r.q] }} · 第{{ zh[r.a] }}次组队
+          <p class="small">
+            {{ r.lead === seat ? "队长 · " : ""
+            }}{{ r.team.includes(seat) ? "上车" : "未上车" }} · {{ result(r) }}
+          </p>
+        </div>
+        <b :class="{ loss: r.opp.includes(seat) }">{{
+          r.opp.includes(seat) ? "反对" : "赞成"
+        }}</b>
+      </div>
+      <p class="small">这里只显示组队表决，个人任务牌始终保密。</p>
     </div>
-  </div>
+    <div v-if="tab === 2" class="box">
+      <p class="rowline" v-for="e in events.slice().reverse()">{{ e }}</p>
+      <p class="small">只记录女神的去向，查验结果仅查验者可见。</p>
+    </div>
+  </template>
+  <template v-else>
+    <div class="tabs">
+      <button
+        v-for="(x, i) in ['角色图鉴', '基础规则', '玩法建议']"
+        :aria-pressed="tab === i"
+        :class="{ chosen: tab === i }"
+        @click="tab = i"
+      >
+        {{ x }}
+      </button>
+    </div>
+    <template v-if="tab === 0">
+      <div class="between">
+        <h3>{{ zh[n] || n }}人局 · {{ n - red }} 蓝 {{ red }} 红</h3>
+        <button class="textBtn" v-if="!guest" @click="secret()">
+          <LockKeyhole :size="15" />我的身份
+        </button>
+      </div>
+      <div class="roster">
+        <button
+          v-for="(r, i) in roles"
+          :aria-pressed="focus === i"
+          :class="{ selected: focus === i }"
+          @click="focus = i"
+        >
+          <div
+            v-if="art[i] >= 0"
+            class="paint"
+            :style="{
+              backgroundPosition:
+                (art[i] % 2 ? '100%' : '0') +
+                ' ' +
+                (Math.floor(art[i] / 2) * 100) / 3 +
+                '%',
+            }"
+          ></div>
+          <div class="paint alt" v-else>
+            <Relic :kind="['bad', 'blade', 'flag'][i - 7]" :size="32" />
+          </div>
+          <b :class="{ loss: i > 3 }">{{ r[0].replace("斯洛特", "") }}</b>
+        </button>
+      </div>
+      <div class="box">
+        <div class="between">
+          <h3>{{ roles[focus][0] }}</h3>
+          <span class="state" :class="{ loss: focus > 3 }"
+            >{{ focus < 4 ? "蓝方" : "红方" }} ·
+            {{ count ? "本局 " + count + " 人" : "本局未启用" }}</span
+          >
+        </div>
+        <p>{{ roles[focus][1] }}</p>
+        <div class="tip">
+          <b>推荐玩法</b>
+          <p>{{ roles[focus][2] }}</p>
+        </div>
+      </div>
+      <p v-if="!guest" class="small centered">
+        图鉴对全桌一致。点「我的身份」私下看本轮阵营。
+      </p>
+    </template>
+    <div v-else-if="tab === 1">
+      <div class="box">
+        <h3>本桌设置</h3>
+        <p>
+          {{ t.Config.N }} 人 · 首任队长{{
+            t.Config.First ? t.Config.First + " 号" : "随机"
+          }}
+        </p>
+        <p>
+          双兰{{ t.Config.Twins ? "开启" : "关闭" }} · 女神{{
+            t.Config.Lady ? "开启" : "关闭"
+          }}
+          · 提前刺杀{{ t.Config.Early ? "开启" : "关闭" }}
+        </p>
+        <p v-if="t.Holders?.length">女神传递　{{ t.Holders.join(" → ") }}</p>
+        <p>{{ t.Roles?.join("、") }}</p>
+      </div>
+      <article class="box" v-for="(a, i) in guide">
+        <h3>{{ a[0] }}</h3>
+        <p>{{ a[1] }}</p>
+      </article>
+    </div>
+    <div v-else>
+      <article v-for="(t, i) in hints" class="box">
+        <h3>
+          {{
+            ["第一次玩", "带队时", "投组队票前", "准备出牌", "读懂女神线索"][i]
+          }}
+        </h3>
+        <p>{{ t }}</p>
+      </article>
+    </div>
+  </template>
 </template>
