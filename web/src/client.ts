@@ -324,6 +324,13 @@ export async function act(kind: string, args: object = {}) {
   if (busy.value || !connected.value) return false;
   if (["mission", "early", "read", "deal"].includes(kind)) cover();
   const t = table.value;
+  // A socket update can open the next ballot before this HTTP request settles.
+  const sourcePanel = panel.value;
+  const stillAtSource = () =>
+    panel.value === sourcePanel &&
+    table.value?.ID === t?.ID &&
+    table.value?.Game === t?.Game &&
+    table.value?.Stage === t?.Stage;
   busy.value = true;
   acting = Date.now();
   try {
@@ -343,6 +350,7 @@ export async function act(kind: string, args: object = {}) {
       invite.value = "";
     }
     if (
+      stillAtSource() &&
       kind !== "watchCode" &&
       !(kind === "watchMode" && panel.value === "spectators")
     )
@@ -350,7 +358,7 @@ export async function act(kind: string, args: object = {}) {
     await sync();
     return true;
   } catch (e) {
-    cover();
+    if (stillAtSource()) cover();
     toast(
       e instanceof Error && e.name === "Error"
         ? e.message

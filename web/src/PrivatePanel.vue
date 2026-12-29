@@ -77,14 +77,16 @@ const sprite = computed(() => {
 });
 const twin = computed(() => card.value?.Role.endsWith("兰斯洛特"));
 const check = computed(() => card.value?.Checks?.at(-1));
-const available = computed(
+const submitting = ref(false);
+const canChoose = computed(
   () =>
     t.value.Control &&
     !t.value.Paused &&
     !t.value.Done &&
-    !busy.value &&
+    !submitting.value &&
     connected.value,
 );
+const available = computed(() => canChoose.value && !busy.value);
 let clock = 0,
   deadline = 0;
 function restart(seconds: number) {
@@ -131,19 +133,24 @@ function release() {
   restart(counter.value);
 }
 function select(v: string) {
-  if (!available.value || !options.value.includes(v)) return;
+  if (!canChoose.value || !options.value.includes(v)) return;
   choice.value = v;
   restart(15);
   if (mission.value) holdCard(15500);
 }
-function submit() {
+async function submit() {
   if (
     !available.value ||
     !options.value.includes(choice.value) ||
     panel.value !== now.value
   )
     return;
-  void act(panel.value, { Value: ["yes", "ok"].includes(choice.value) });
+  submitting.value = true;
+  try {
+    await act(panel.value, { Value: ["yes", "ok"].includes(choice.value) });
+  } finally {
+    submitting.value = false;
+  }
 }
 function endPeek() {
   if (
@@ -210,6 +217,7 @@ function endPeek() {
           v-for="v in options"
           :aria-label="namesOfChoice[v]"
           :class="[v, { chosen: choice === v }]"
+          :disabled="!canChoose"
           @click="select(v)"
           :aria-pressed="choice === v"
         >

@@ -147,3 +147,77 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
   await expect(page.locator("[data-private]")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test("a delayed proposal response cannot swallow the captain's vote", async ({
+  page,
+}) => {
+  const state = {
+    ID: "case-propose",
+    Game: 1,
+    Phase: "propose",
+    Rev: 1,
+    Stage: 4,
+    Me: 1,
+    Host: 2,
+    Leader: 1,
+    Quest: 1,
+    Rejected: 0,
+    Control: true,
+    Done: false,
+    Team: [] as number[],
+    Config: { N: 5 },
+    Sizes: [2, 3, 2, 3, 3],
+    Members: Array.from({ length: 5 }, (_, i) => ({
+      Name: "席" + (i + 1),
+      Avatar: i + 1,
+      Online: true,
+    })),
+  };
+  let release!: () => void;
+  const response = new Promise<void>((done) => {
+    release = done;
+  });
+  let notify: (() => void) | undefined;
+  let votes = 0;
+  await page.route("**/api/v1/view", (route) =>
+    route.fulfill({ json: { View: state, CSRF: "fixture" } }),
+  );
+  await page.routeWebSocket("**/api/v1/events", (ws) => {
+    notify = () => ws.send("update");
+  });
+  await page.route("**/api/v1/action", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.Kind === "propose") {
+      state.Phase = "vote";
+      state.Team = body.Team;
+      state.Stage++;
+      state.Rev++;
+      notify!();
+      await response;
+    } else if (body.Kind === "vote") {
+      expect(body.Value).toBe(false);
+      votes++;
+      state.Done = true;
+      state.Rev++;
+    }
+    await route.fulfill({ json: true });
+  });
+  await page.goto("http://127.0.0.1:5197");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await page.locator(".seats button").first().click();
+  await page.locator(".seats button").nth(1).click();
+  await expect.poll(() => !!notify).toBe(true);
+  await button("核对名单").click();
+  await button("提交名单").click();
+  try {
+    await button("反对").click();
+    await expect(button("确认反对")).toBeVisible({ timeout: 1400 });
+    await expect(button("确认反对")).toBeDisabled();
+  } finally {
+    release();
+  }
+  await button("确认反对").click();
+  await expect(page.locator(".spell h2")).toHaveText("已表决");
+  expect(votes).toBe(1);
+});
