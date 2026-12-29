@@ -10,7 +10,6 @@ import Player from "./Player.vue";
 import PrivatePanel from "./PrivatePanel.vue";
 import {
   table as t,
-  privateCard as card,
   connected,
   loaded,
   busy,
@@ -24,11 +23,17 @@ import {
   type Config,
 } from "./client";
 import { theme, light, dark, media } from "./ui";
+import Voice from "./Voice.vue";
+import { less, dark as night } from "./ux";
+import { hostRound } from "./round";
+import { sound, replay, stop } from "./audio";
+import { AudioLines, Pause, Play } from "lucide-vue-next";
+hostRound();
 const cfg = ref<Config>({ ...preset });
 const wide = media("(min-width: 900px)"),
-  desktop = media("(min-width: 768px)"),
-  night = media("(prefers-color-scheme: dark)");
+  desktop = media("(min-width: 730px)");
 const title: Record<string, string> = {
+  audio: "语音主持",
   player: "玩家详情",
   menu: "房间管理",
   identity: "我的身份",
@@ -37,7 +42,7 @@ const title: Record<string, string> = {
   config: "房间设置",
   invite: "邀请玩家",
   mission: "秘密出牌",
-  early: "回合确认",
+
   read: "查验结果",
   close: "永久解散房间",
   pass: "修改房间密码",
@@ -48,6 +53,27 @@ const title: Record<string, string> = {
   swap: "调整座次",
   approve: "当面找回原座",
 };
+const offline = ref(false);
+const visible = ref(!document.hidden);
+function visibility() {
+  visible.value = !document.hidden;
+}
+document.addEventListener("visibilitychange", visibility);
+onUnmounted(() => document.removeEventListener("visibilitychange", visibility));
+watch(
+  [connected, loaded, visible],
+  ([ok, ready, active], _, cleanup) => {
+    if (ok || !active) {
+      offline.value = false;
+      return;
+    }
+    if (ready) {
+      const id = setTimeout(() => (offline.value = true), 2600);
+      cleanup(() => clearTimeout(id));
+    }
+  },
+  { immediate: true },
+);
 const seat = ref(0);
 function showPlayer(n: number) {
   seat.value = n;
@@ -89,7 +115,20 @@ async function submit() {
     toast("桌面已变化，请重新选择");
     return;
   }
-  await act(action.kind, action.data);
+  const ok = await act(action.kind, action.data);
+  // The rematch is initially full. Lock it before anyone needs to leave for a replacement.
+  const room = t.value;
+  if (
+    ok &&
+    action.kind === "again" &&
+    room?.ID === action.id &&
+    room.Phase === "lobby" &&
+    room.Host === room.Me &&
+    !room.Locked
+  ) {
+    if (!(await act("lock", { Value: true })))
+      toast("请在房间管理中确认锁房状态");
+  }
 }
 function saveConfig(config: Config) {
   if (t.value) void act("config", { Config: config });
@@ -142,11 +181,11 @@ watch(
         :inert="!!panel"
       >
         <section
-          class="page-panel md:max-w-[452px] md:h-[min(880px,calc(100dvh-40px))] h-[100dvh]"
+          class="page-panel min-h-[570px] md:max-w-[450px] max-[767px]:max-w-[500px] md:h-[min(880px,calc(100dvh-40px))] h-[100dvh]"
         >
           <van-button
-            v-if="loaded && !connected"
-            class="!rounded-0 shrink-0"
+            v-if="offline"
+            class="!absolute !z-10 !top-14 !left-1/2 !-translate-x-1/2 !w-auto"
             type="warning"
             block
             @click="sync()"
@@ -156,7 +195,7 @@ watch(
           >
           <div
             id="screen"
-            class="flex flex-col overflow-y-auto flex-1 overscroll-contain"
+            class="flex flex-col min-h-0 flex-1 overscroll-contain"
           >
             <div v-if="!loaded" class="m-auto">
               <van-loading vertical>正在同步桌面</van-loading>
@@ -167,24 +206,52 @@ watch(
         </section>
         <aside
           v-if="wide && t"
-          class="page-panel max-w-[398px] h-[min(880px,calc(100dvh-40px))] p-5"
+          class="page-panel min-h-[570px] max-w-[406px] h-[min(880px,calc(100dvh-40px))] p-5"
         >
-          <h2 class="row book-title text-[22px] mb-5">
-            <Clock :size="23" class="ocean" />投票记录
+          <h2 class="row text-[21px] book-title mb-3">
+            <Clock :size="21" />公开记录
           </h2>
-          <section class="overflow-y-auto rounded-4"><History /></section>
+          <div class="flex-1 overflow-y-auto rounded-4"><History /></div>
+          <div class="mt-4 border-t hair pt-2">
+            <div class="apart">
+              <b class="row"><AudioLines class="ocean" :size="19" />圆桌主持</b
+              ><button
+                class="tap"
+                @click="
+                  sound.playing
+                    ? stop()
+                    : sound.enabled
+                      ? replay()
+                      : show('audio')
+                "
+              >
+                <component :is="sound.playing ? Pause : Play" :size="15" />{{
+                  sound.playing
+                    ? "停止"
+                    : !sound.enabled
+                      ? "已静音"
+                      : sound.line
+                        ? "重播"
+                        : "试听"
+                }}
+              </button>
+            </div>
+            <p class="sidenote">
+              {{ sound.line || "发牌后，主持会在公共节点开口提醒。" }}
+            </p>
+          </div>
         </aside>
       </div>
       <van-popup
         :show="!!panel && panel !== 'confirm'"
         :position="desktop ? 'center' : 'bottom'"
         :style="{
-          width: desktop ? 'min(520px,92vw)' : '100%',
-          maxHeight: '90dvh',
+          width: desktop ? 'min(490px,94vw)' : '100%',
+          maxHeight: '94dvh',
         }"
         round
         destroy-on-close
-        :duration="0.22"
+        :duration="less ? 0 : 0.19"
         :aria-label="title[panel]"
         @update:show="
           (v: boolean) => {
@@ -196,11 +263,9 @@ watch(
           v-if="panel && panel !== 'confirm'"
           :key="panel"
           tabindex="-1"
-          class="sheet outline-none overflow-y-auto overscroll-contain max-h-[90dvh] text-ink dark:text-[#edf4ff]"
+          class="sheet outline-none overflow-y-auto overscroll-contain max-h-[94dvh] text-ink dark:text-[#edf4ff]"
         >
-          <header
-            class="sticky top-0 bg-mist dark:bg-[#131c31] z-4 px-2 h-15 grid grid-cols-[44px_1fr_44px] items-center text-center"
-          >
+          <header class="sheet-head text-center">
             <button
               v-if="previous"
               class="icon-button ocean"
@@ -209,7 +274,7 @@ watch(
             >
               <ChevronLeft /></button
             ><span v-else />
-            <h2 class="text-[18px] font-semibold">{{ title[panel] }}</h2>
+            <h2 class="text-[17px] book-title">{{ title[panel] }}</h2>
             <button
               aria-label="关闭"
               class="icon-button muted"
@@ -220,16 +285,20 @@ watch(
               /></span>
             </button>
           </header>
-          <div class="px-4 bottom-pad">
+          <div class="px-4" :class="panel === 'config' ? '' : 'bottom-pad'">
             <Rules
               v-if="panel === 'config'"
               :initial="t?.Config || cfg"
               :seated="t?.Members.length || 0"
               @save="saveConfig"
             />
-            <History v-else-if="panel === 'history'" />
+            <Voice v-else-if="panel === 'audio'" /><History
+              v-else-if="panel === 'history'"
+            />
             <Player v-else-if="panel === 'player'" :seat="seat" />
-            <PrivatePanel v-else-if="card" @ask="ask" />
+            <PrivatePanel
+              v-else-if="t && ['identity', 'mission', 'read'].includes(panel)"
+            />
             <div class="stack pb-2" v-else-if="t && panel === 'rules'">
               <van-cell-group inset
                 ><van-cell title="房间号" :value="t.Code" /><van-cell
@@ -290,7 +359,18 @@ watch(
         :title="pending?.question"
         :message="pending?.detail"
         show-cancel-button
-        confirm-button-text="确认"
+        width="min(310px,88vw)"
+        :confirm-button-text="
+          (
+            {
+              start: '开始发牌',
+              propose: '提交队伍',
+              lady: '确认查验',
+              kill: '确认刺杀',
+              again: '再来一局',
+            } as Record<string, string>
+          )[pending?.kind || ''] || '确认'
+        "
         :confirm-button-color="
           ['kill', 'early', 'abort', 'kick', 'leave'].includes(
             pending?.kind || '',

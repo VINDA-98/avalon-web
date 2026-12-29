@@ -1,21 +1,11 @@
 import { ref, onUnmounted } from "vue";
 import type { ConfigProviderThemeVars } from "vant";
-import art from "./table.webp";
+import art from "./lake.webp";
 export const scene = {
   backgroundImage: "url(" + art + ")",
-  backgroundSize: "100% 300%",
-  backgroundPosition: "center top",
+  backgroundSize: "100% 100%",
+  backgroundPosition: "center center",
 };
-export const cardArt = { ...scene, backgroundPosition: "center bottom" };
-export function portrait(n: number) {
-  const a = (n - 1) % 8;
-  return {
-    backgroundImage: scene.backgroundImage,
-    backgroundSize: "400% 600%",
-    backgroundPosition: ((a % 4) * 100) / 3 + "% " + (a < 4 ? "40%" : "60%"),
-    filter: n > 8 ? "hue-rotate(52deg)" : "none",
-  };
-}
 export function media(q: string) {
   const watcher = matchMedia(q),
     v = ref(watcher.matches);
@@ -27,7 +17,7 @@ export function media(q: string) {
   return v;
 }
 export const light: ConfigProviderThemeVars = {
-  primaryColor: "#345be5",
+  primaryColor: "#235080",
   textColor: "#18294d",
   textColor2: "#586987",
   textColor3: "#7484a2",
@@ -49,22 +39,22 @@ export const dark: ConfigProviderThemeVars = {
 };
 export const theme: ConfigProviderThemeVars = {
   dangerColor: "#c9444e",
-  buttonRadius: "15px",
-  buttonDefaultHeight: "46px",
-  buttonNormalFontSize: "16px",
+  buttonRadius: "999px",
+  buttonDefaultHeight: "34px",
+  buttonNormalFontSize: "14px",
   buttonDefaultBorderColor: "var(--van-border-color)",
   cellGroupInsetPadding: "0px",
   cellGroupInsetRadius: "19px",
   cellFontSize: "15px",
-  cellVerticalPadding: "14px",
+  cellVerticalPadding: "12px",
   cellHorizontalPadding: "16px",
   cellLineHeight: "24px",
   cellLabelFontSize: "13px",
   cellLabelMarginTop: "2px",
   fieldLabelColor: "var(--van-text-color)",
   fieldErrorMessageFontSize: "13px",
-  tabFontSize: "16px",
-  tabsLineHeight: "52px",
+  tabFontSize: "15px",
+  tabsLineHeight: "46px",
   tabActiveTextColor: "var(--van-primary-color)",
   tabTextColor: "var(--van-text-color-2)",
   tabsBottomBarWidth: "34px",
@@ -75,4 +65,4 @@ export const theme: ConfigProviderThemeVars = {
   overlayBackground: "rgba(11,24,52,.42)",
   progressHeight: "6px",
 };
-export const primary = "linear-gradient(115deg,#426bfc,#2e53da)";
+export const primary = "linear-gradient(115deg,#25598a,#132e53)";

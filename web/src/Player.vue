@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { table as t, name } from "./client";
-import { portrait } from "./ui";
+import Piece from "./Piece.vue";
 const props = defineProps<{ seat: number }>();
 const member = computed(() => t.value?.Members[props.seat - 1]);
 const votes = computed(() => t.value?.History || []);
@@ -12,10 +12,7 @@ const missions = computed(
 <template>
   <div v-if="t && member" class="stack">
     <div class="surface p-4 row">
-      <div
-        class="shrink-0 w-16 h-16 rounded-full mr-2"
-        :style="portrait(member.Avatar)"
-      />
+      <Piece :n="seat" size="54px" />
       <div class="flex-1 min-w-0">
         <h3 class="text-lg font-semibold readable">
           {{ name(seat) }}{{ seat === t.Me ? " · 我" : "" }}

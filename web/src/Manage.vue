@@ -30,7 +30,10 @@ import {
   name,
   toast,
 } from "./client";
-import { portrait, primary } from "./ui";
+import Piece from "./Piece.vue";
+import { dark, less } from "./ux";
+import { sound } from "./audio";
+import { primary } from "./ui";
 import SecretField from "./SecretField.vue";
 const emit = defineEmits<{
   ask: [question: string, detail: string, kind: string, data?: object];
@@ -120,6 +123,20 @@ async function copy(s: string) {
 <template>
   <div class="stack" v-if="t">
     <template v-if="panel === 'menu'">
+      <van-cell-group inset>
+        <van-cell
+          title="语音主持"
+          is-link
+          :value="sound.enabled ? sound.mode : '静音'"
+          @click="show('audio')"
+        />
+        <van-cell title="深色模式" center
+          ><van-switch v-model="dark" aria-label="深色模式" size="25"
+        /></van-cell>
+        <van-cell title="减少动态效果" center
+          ><van-switch v-model="less" aria-label="减少动态效果" size="25"
+        /></van-cell>
+      </van-cell-group>
       <van-cell-group inset>
         <van-cell
           title="房间号"
@@ -224,7 +241,11 @@ async function copy(s: string) {
               ><component :is="icon" :size="19" class="ocean mr-3" /></template
           ></van-cell>
         </van-cell-group>
-        <van-button type="danger" plain block @click="show('close')"
+        <van-button
+          type="danger"
+          plain
+          class="subaction self-center"
+          @click="show('close')"
           >永久解散房间</van-button
         >
       </template>
@@ -232,7 +253,7 @@ async function copy(s: string) {
         v-else
         type="danger"
         plain
-        block
+        class="subaction self-center"
         @click="
           emit(
             'ask',
@@ -280,12 +301,11 @@ async function copy(s: string) {
         <p class="text-sm">房间密码请单独告知。</p>
         <p class="small-text mt-2 readable select-all">{{ url }}</p>
       </div>
-      <van-button :color="primary" class="commit" block @click="copy(url)"
+      <van-button :color="primary" class="commit" @click="copy(url)"
         >复制邀请链接</van-button
       >
       <van-button
-        block
-        class="soft-button"
+        class="subaction self-center"
         @click="
           emit(
             'ask',
@@ -300,9 +320,9 @@ async function copy(s: string) {
     <template v-else-if="panel in instructions">
       <p class="small-text">{{ instructions[panel] }}</p>
       <div class="surface p-3">
-        <div class="grid grid-cols-3 gap-x-2 gap-y-3">
+        <div class="grid grid-cols-4 gap-x-2 gap-y-3">
           <button
-            v-for="(member, i) in t.Members"
+            v-for="(_, i) in t.Members"
             :key="i"
             :disabled="inactive(i + 1)"
             :aria-pressed="seats.includes(i + 1)"
@@ -315,10 +335,11 @@ async function copy(s: string) {
                 : ''
             "
           >
-            <span
-              class="relative w-12 h-12 rounded-full"
-              :style="portrait(member.Avatar)"
-              ><Check
+            <span class="relative w-12 h-12 rounded-full"
+              ><Piece
+                :n="i + 1"
+                size="48px"
+                :selected="seats.includes(i + 1)" /><Check
                 v-if="seats.includes(i + 1)"
                 :size="18"
                 class="absolute bottom-0 -right-1 bg-blueberry text-white rounded-full p-0.5"
@@ -329,10 +350,11 @@ async function copy(s: string) {
       </div>
       <div
         v-if="panel === 'swap'"
-        class="row justify-center text-sm font-semibold"
+        class="row justify-center text-sm font-semibold readable"
       >
-        <span>{{ seats[0] ? name(seats[0]) : "选择第一位" }}</span
-        ><ArrowLeftRight class="ocean" :size="18" /><span>{{
+        <span>{{
+          seats[0] ? name(seats[0]) : "选择第一位"
+        }}</span><ArrowLeftRight class="ocean" :size="18" /><span>{{
           seats[1] ? name(seats[1]) : "选择第二位"
         }}</span>
       </div>
@@ -347,7 +369,6 @@ async function copy(s: string) {
       <van-button
         :color="primary"
         class="commit"
-        block
         :disabled="!canSubmit"
         @click="confirmSeat()"
         >{{ keys[panel as keyof typeof keys] }}</van-button
@@ -357,7 +378,7 @@ async function copy(s: string) {
           (panel === 'deputy' && t.Deputy) || (panel === 'transfer' && t.Offer)
         "
         plain
-        block
+        class="subaction self-center"
         @click="confirmSeat(true)"
         >取消指定</van-button
       >
@@ -380,8 +401,7 @@ async function copy(s: string) {
       /></van-cell-group>
       <van-button
         type="danger"
-        class="!h-13"
-        block
+        class="action self-center"
         :disabled="text.length !== 2 || !t.Code.endsWith(text)"
         :loading="busy"
         @click="act('close', { Code: text })"
@@ -406,8 +426,8 @@ async function copy(s: string) {
         />
       </van-cell-group>
       <van-button
+        class="commit"
         :color="primary"
-        block
         :loading="busy"
         :disabled="!text.trim()"
         @click="act(panel, panel === 'pass' ? { Pass: text } : { Name: text })"

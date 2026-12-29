@@ -6,12 +6,12 @@ import {
   UserRound,
   Hash,
   ShieldCheck,
-  ArrowRight,
+  Volume2,
+  VolumeX,
+  Headphones,
   SlidersHorizontal,
-  RefreshCw,
   Link2,
   Copy,
-  UsersRound,
 } from "lucide-vue-next";
 import {
   act,
@@ -24,11 +24,14 @@ import {
   toast,
   type Config,
 } from "./client";
-import { primary, scene } from "./ui";
+import Action from "./Action.vue";
+import { announce, stop, sound, prepare, defaultVoice } from "./audio";
+import { scene } from "./ui";
 import SecretField from "./SecretField.vue";
 const props = defineProps<{ cfg: Config }>();
 const mode = ref(invite.value ? "join" : "create");
 const join = computed(() => mode.value === "join");
+watch(join, (v) => defaultVoice(!v), { immediate: true });
 const nick = ref(""),
   pass = ref(""),
   key = ref(""),
@@ -65,6 +68,7 @@ async function enter(recover = false) {
     }
   }
   if (busy.value || !connected.value) return;
+  if (sound.enabled) prepare();
   const kind = recover ? "recover" : mode.value;
   const data = join.value
     ? { Code: invite.value || code.value }
@@ -90,32 +94,39 @@ async function copyCode() {
 }
 </script>
 <template>
-  <section class="flex flex-col flex-1 relative">
-    <div class="relative h-[clamp(194px,32svh,304px)] shrink-0">
-      <div
-        :style="scene"
-        class="absolute inset-0 dark:brightness-55"
-        aria-hidden="true"
-      />
-      <div
-        class="absolute bottom-0 h-20 w-full bg-gradient-to-t from-mist dark:from-[#131c31]"
-      />
-      <div class="absolute left-7 top-[23%]">
-        <div class="row text-[#ab7624] dark:text-amber-300">
-          <span class="w-7 h-px bg-current opacity-65" /><Crown
-            :size="21"
-            :stroke-width="1.8"
-          /><span class="w-7 h-px bg-current opacity-65" />
+  <div
+    class="flex-1 flex flex-col relative overflow-y-auto [container-type:size] bg-[#072f45]"
+  >
+    <div
+      :style="scene"
+      aria-hidden="true"
+      class="absolute inset-0 dark:brightness-75 pointer-events-none"
+    />
+    <div class="relative shrink-0 h-[32cqh]">
+      <button
+        aria-label="语音主持"
+        class="icon-button absolute top-[max(14px,env(safe-area-inset-top))] right-4 bg-white/80 dark:bg-ink/80 shadow-sm"
+        @click="show('audio')"
+      >
+        <component :is="sound.enabled ? Volume2 : VolumeX" :size="21" />
+      </button>
+      <div class="absolute left-6 top-[24%] text-ink">
+        <div class="row text-[#b78539] dark:text-amber-200">
+          <i class="w-7 h-px bg-current" /><Crown :size="20" /><i
+            class="w-7 h-px bg-current"
+          />
         </div>
-        <h1 class="book-title text-[42px] tracking-[.09em] mt-1">阿瓦隆</h1>
-        <p
-          class="mt-1 tracking-[.38em] text-xs font-semibold text-[#657698] dark:text-[#dce8ff]"
+        <h1
+          class="book-title text-[clamp(34px,10cqw,46px)] tracking-[.09em] mt-1"
         >
+          阿瓦隆
+        </h1>
+        <p class="text-[#49618c] text-[13px] font-medium tracking-[.39em] mt-1">
           AVALON
         </p>
       </div>
     </div>
-    <div class="relative px-4 sm:px-6 mt-[-36px] flex-1 flex flex-col gap-4">
+    <div class="relative mx-5">
       <section
         v-if="recovery"
         class="surface text-center py-7 px-5 stack items-center"
@@ -134,167 +145,160 @@ async function copyCode() {
         <div class="small-text row">
           <van-count-down :time="remaining" format="mm:ss" /> 后失效
         </div>
-        <van-button block class="soft-button" @click="recovery = ''"
+        <van-button class="subaction" @click="recovery = ''"
           >返回入房页</van-button
         >
       </section>
-      <template v-else>
-        <van-form
-          ref="form"
-          class="arrival flex flex-col gap-4"
-          :show-error="false"
-          label-width="5em"
-          validate-trigger="onSubmit"
-          scroll-to-error
-          @submit="enter()"
-        >
-          <section class="surface">
-            <van-tabs
-              v-model:active="mode"
-              :duration="0.22"
-              class="segment"
-              :border="true"
-              ><van-tab title="创建房间" name="create" /><van-tab
-                title="加入房间"
-                name="join"
-            /></van-tabs>
-            <van-cell-group :border="false" class="py-1">
-              <van-field
-                v-model="nick"
-                center
-                class="!text-base"
-                clearable
-                label="我的昵称"
-                name="昵称"
-                placeholder="怎么称呼你"
-                maxlength="12"
-                autocomplete="off"
-                :rules="[requires('请输入昵称')]"
-                ><template #left-icon
-                  ><UserRound :size="18" class="ocean mr-1" /></template
-              ></van-field>
-              <template v-if="join">
-                <van-cell
-                  v-if="invite"
-                  center
-                  title="已载入邀请"
-                  title-class="ocean"
-                  class="!text-base"
-                  ><template #icon
-                    ><Link2 class="ocean mr-2" :size="18" /></template
-                  ><button type="button" class="ocean" @click="invite = ''">
-                    改用房号
-                  </button></van-cell
-                >
-                <van-field
-                  v-else
-                  v-model="code"
-                  center
-                  class="!text-base"
-                  clearable
-                  label="房间号"
-                  name="房间号"
-                  placeholder="8 位房间号"
-                  autocapitalize="characters"
-                  :formatter="normalize"
-                  autocomplete="off"
-                  :rules="[
-                    { pattern: /^[A-Z0-9]{8}$/, message: '请填写 8 位房号' },
-                  ]"
-                  ><template #left-icon
-                    ><Hash :size="18" class="ocean mr-1" /></template
-                ></van-field>
-              </template>
-              <SecretField
-                v-else
-                v-model="key"
-                label="建房口令"
-                master
-                placeholder="输入建房口令"
-                :rules="[requires('请输入建房口令')]"
-              />
-              <SecretField
-                :key="mode"
-                v-model="pass"
-                label="房间密码"
-                :placeholder="join ? '由房主提供' : '单独设置密码'"
-                :rules="roomRules"
-              />
-            </van-cell-group>
-          </section>
-          <div v-if="!join" class="surface">
-            <van-cell
-              title-class="!flex-auto min-w-0"
-              value-class="!flex-none"
-              is-link
-              center
-              :border="false"
-              @click="show('config')"
-              aria-label="调整人数与角色"
-            >
-              <template #icon
-                ><span
-                  class="bg-[#eaf0ff] text-blueberry rounded-3 w-10 h-10 grid place-items-center mr-3"
-                  ><SlidersHorizontal :size="20" /></span
-              ></template>
-              <template #title
-                ><div class="label-text">
-                  {{ cfg.N }} 人局 <span class="muted mx-1 font-normal">·</span>
-                  {{
-                    [cfg.Lady, cfg.Early, cfg.Twins].filter(Boolean).length
-                  }}
-                  项扩展
-                </div></template
-              >
-              <template #label>{{
-                [
-                  cfg.Twins ? "双兰" : "",
-                  cfg.Lady ? "湖中女神" : "",
-                  cfg.Early ? "提前刺杀" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "标准任务与终局刺杀"
-              }}</template>
-            </van-cell>
-          </div>
-          <p class="flex gap-2 small-text px-1">
-            <ShieldCheck :size="16" class="shrink-0 mt-0.5" />{{
-              join
-                ? "换设备或清除浏览器数据后，可请房主帮你找回座位。"
-                : "建房口令仅房主使用。邀请链接不含房间密码，请单独告诉朋友。"
-            }}
-          </p>
-          <van-button
-            block
-            type="primary"
-            :color="primary"
-            native-type="submit"
-            class="action commit mt-1"
-            :loading="busy"
-            :disabled="!connected"
-            loading-text="正在验证"
-            ><span class="row"
-              >{{ join ? "加入房间" : "创建房间"
-              }}<ArrowRight :size="18" /></span
-          ></van-button>
-          <van-button
-            v-if="join"
-            block
-            plain
-            type="primary"
-            :disabled="busy || !connected"
-            @click="enter(true)"
-            ><span class="row"
-              ><RefreshCw :size="16" />找回原座</span
-            ></van-button
-          >
-        </van-form>
-        <div
-          class="mt-auto small-text flex justify-center items-center gap-2 py-4"
-        >
-          <UsersRound :size="16" />5–10 人同桌 <span>·</span> 无需注册
-        </div>
-      </template>
     </div>
-  </section>
+    <van-form
+      v-if="!recovery"
+      ref="form"
+      :show-error="false"
+      scroll-to-error
+      label-width="5em"
+      validate-trigger="onSubmit"
+      class="arrival relative px-5 mt-[-1.5cqh] flex flex-col items-center gap-[clamp(10px,2.4cqh,20px)]"
+      @submit="enter()"
+    >
+      <section class="surface w-full opacity-95">
+        <van-cell-group :border="false" class="py-1">
+          <van-field
+            v-model="nick"
+            center
+            class="!text-base"
+            clearable
+            label="我的昵称"
+            name="昵称"
+            placeholder="怎么称呼你"
+            maxlength="12"
+            autocomplete="off"
+            :rules="[requires('请输入昵称')]"
+            ><template #left-icon
+              ><UserRound :size="18" class="ocean mr-1" /></template
+          ></van-field>
+          <template v-if="join">
+            <van-cell
+              v-if="invite"
+              center
+              title="已载入邀请"
+              title-class="ocean"
+              class="!text-base"
+              ><template #icon><Link2 class="ocean mr-2" :size="18" /></template
+              ><button type="button" class="ocean" @click="invite = ''">
+                改用房号
+              </button></van-cell
+            >
+            <van-field
+              v-else
+              v-model="code"
+              center
+              class="!text-base"
+              clearable
+              label="房间号"
+              name="房间号"
+              placeholder="8 位房间号"
+              autocapitalize="characters"
+              :formatter="normalize"
+              autocomplete="off"
+              :rules="[
+                { pattern: /^[A-Z0-9]{8}$/, message: '请填写 8 位房号' },
+              ]"
+              ><template #left-icon
+                ><Hash :size="18" class="ocean mr-1" /></template
+            ></van-field>
+          </template>
+          <SecretField
+            v-else
+            v-model="key"
+            label="建房口令"
+            master
+            placeholder="输入建房口令"
+            :rules="[requires('请输入建房口令')]"
+          />
+          <SecretField
+            :key="mode"
+            v-model="pass"
+            label="房间密码"
+            :placeholder="join ? '由房主提供' : '单独设置密码'"
+            :rules="roomRules"
+          />
+        </van-cell-group>
+      </section>
+      <div v-if="!join" class="surface w-full opacity-95">
+        <van-cell
+          title-class="!flex-auto min-w-0"
+          value-class="!flex-none"
+          is-link
+          center
+          :border="false"
+          @click="show('config')"
+          aria-label="调整人数与角色"
+        >
+          <template #icon
+            ><span class="ocean mr-3"><SlidersHorizontal :size="20" /></span
+          ></template>
+          <template #title
+            ><div class="label-text">
+              {{ cfg.N }} 人局 <span class="muted mx-1 font-normal">·</span>
+              {{ [cfg.Lady, cfg.Early, cfg.Twins].filter(Boolean).length }}
+              项扩展
+            </div></template
+          >
+          <template #label>{{
+            [
+              cfg.Twins ? "双兰" : "",
+              cfg.Lady ? "湖中女神" : "",
+              cfg.Early ? "提前刺杀" : "",
+            ]
+              .filter(Boolean)
+              .join(" · ") || "标准任务与终局刺杀"
+          }}</template>
+        </van-cell>
+      </div>
+
+      <div class="row justify-center !gap-4 mt-[1cqh]">
+        <button
+          class="lake-link"
+          type="button"
+          :disabled="busy"
+          @click="mode = join ? 'create' : 'join'"
+        >
+          <Link2 :size="16" />{{ join ? "创建房间" : "加入房间" }}
+        </button>
+        <i class="h-4 w-px bg-white/60" /><Action
+          native-type="submit"
+          :disabled="!connected || busy"
+          >{{ busy ? "正在验证" : join ? "加入房间" : "创建房间" }}</Action
+        >
+      </div>
+    </van-form>
+    <div v-if="!recovery" class="row !gap-3 justify-center relative mt-1">
+      <button
+        v-if="join"
+        class="lake-link !text-[13px]"
+        :disabled="busy"
+        @click="enter(true)"
+      >
+        找回原座
+      </button>
+      <button v-else class="lake-link !text-[13px]" @click="show('audio')">
+        <Volume2 :size="15" />主持设置</button
+      ><span class="text-[#ffe4b9]">·</span>
+      <button
+        class="lake-link !text-[13px]"
+        @click="sound.playing ? stop() : announce(['home'], true)"
+      >
+        <Headphones :size="17" />{{ sound.playing ? "停止试听" : "试听主持" }}
+      </button>
+    </div>
+    <p
+      class="relative lake-label !text-[12px] mt-auto text-center pt-2 px-5 pb-[max(5cqh,env(safe-area-inset-bottom))]"
+    >
+      {{
+        join
+          ? "房间密码由房主提供 · 换机请找回原座"
+          : "房间密码请单独告知朋友，邀请链接不含密码"
+      }}
+    </p>
+  </div>
 </template>

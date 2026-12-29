@@ -46,6 +46,22 @@ const groups: { label: string; keys: (keyof typeof options)[] }[] = [
     keys: ["Assassin", "Morgana", "Percy", "Mordred", "Oberon"],
   },
 ];
+const lineup = computed(() => {
+  const c = cfg.value;
+  const extras = (n: number, role: string) =>
+    n > 1 ? role + " × " + n : n === 1 ? role : "";
+  const blue = ["梅林", c.Percy ? "派西维尔" : "", c.Twins ? "蓝兰" : ""];
+  const reds = [
+    c.Morgana ? "莫甘娜" : "",
+    c.Assassin ? "刺客" : "",
+    c.Twins ? "红兰" : "",
+    c.Mordred ? "莫德雷德" : "",
+    c.Oberon ? "奥伯伦" : "",
+  ];
+  blue.push(extras(c.N - red.value - blue.filter(Boolean).length, "忠臣"));
+  reds.push(extras(red.value - count.value, "爪牙"));
+  return [blue, reds].map((list) => list.filter(Boolean).join("、"));
+});
 const choosing = ref(false);
 function setFirst(i: number) {
   cfg.value.First = i;
@@ -54,14 +70,37 @@ function setFirst(i: number) {
 </script>
 <template>
   <div class="stack">
-    <div class="grid grid-cols-2 gap-3">
+    <div class="surface p-4">
+      <div class="apart mb-3 small-text">
+        <b class="text-ink dark:text-white text-base"
+          >{{ cfg.N }} 人局 · 随机发牌</b
+        ><b>{{ cfg.N - red }} 蓝 · {{ red }} 红</b>
+      </div>
+      <div class="row">
+        <span
+          v-for="(v, i) in tasks[Math.min(cfg.N - 5, 3)]"
+          class="flex-1 rounded-3 py-2 text-center font-bold"
+          :class="
+            i === 3 && cfg.N > 6
+              ? 'bg-[#fff1dc] text-[#956127]'
+              : 'bg-[#eef3ff] text-[#3758b2]'
+          "
+          >{{ v }}人<small class="block mt-0.5 font-normal">{{
+            i === 3 && cfg.N >= 7 ? "两败" : "一败"
+          }}</small></span
+        >
+      </div>
+      <p v-for="row in lineup" :key="row" class="sidenote mt-1.5">{{ row }}</p>
+    </div>
+    <div class="row justify-center">
       <van-button
-        class="soft-button"
+        class="soft-button subaction"
         :disabled="seated > 8"
         @click="cfg = { ...preset }"
         >八人 · 三扩展</van-button
       >
       <van-button
+        class="subaction"
         @click="
           cfg = { ...preset, N: cfg.N, Lady: false, Twins: false, Early: false }
         "
@@ -97,31 +136,10 @@ function setFirst(i: number) {
           >{{ i === 1 ? "随机" : i - 1 + " 号" }}</van-button
         >
       </div>
-      <div class="px-4 pb-4">
-        <div class="apart mb-3 small-text">
-          <span>五次任务人数</span><b>{{ cfg.N - red }} 蓝 · {{ red }} 红</b>
-        </div>
-        <div class="row">
-          <span
-            v-for="(v, i) in tasks[Math.min(cfg.N - 5, 3)]"
-            class="flex-1 rounded-3 py-2 text-center font-bold"
-            :class="
-              i === 3 && cfg.N > 6
-                ? 'bg-[#fff1dc] text-[#956127]'
-                : 'bg-[#eef3ff] text-[#3758b2]'
-            "
-            >{{ v }}</span
-          >
-        </div>
-        <p class="small-text mt-2" v-if="cfg.N > 6">
-          第四次任务需 2 张失败牌才会失败。
-        </p>
-      </div>
     </van-cell-group>
     <div v-for="g in groups" :key="g.label">
       <div class="apart mb-2 px-1">
-        <b>{{ g.label }}</b
-        ><small class="muted" v-if="g.label === '角色配置'"
+        <b>{{ g.label }}</b><small class="muted" v-if="g.label === '角色配置'"
           >红方已选 {{ count }} / {{ red }}</small
         >
       </div>
@@ -146,18 +164,19 @@ function setFirst(i: number) {
       ></van-cell-group>
     </div>
     <p class="small-text px-1">梅林固定在场。其余席位补充忠臣和爪牙。</p>
-    <div class="sticky bottom-0 bg-mist dark:bg-[#131c31] pt-2 bottom-pad z-3">
+    <div
+      class="sticky bottom-0 text-center bg-mist dark:bg-[#131c31] pt-2 bottom-pad z-3"
+    >
       <p v-if="issue" role="alert" class="rose text-sm font-medium pb-3">
         {{ issue }}
       </p>
       <van-button
-        class="commit"
+        class="action"
         :color="primary"
-        block
         :loading="busy"
         :disabled="!!issue"
         @click="emit('save', { ...cfg })"
-        >{{ seated ? "保存并让全员重新准备" : "使用此设置" }}</van-button
+        >{{ seated ? "保存并重新准备" : "使用此设置" }}</van-button
       >
     </div>
   </div>

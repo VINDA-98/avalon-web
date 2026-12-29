@@ -21,6 +21,7 @@ import {
   Empty,
   Loading,
   NoticeBar,
+  Slider,
 } from "vant";
 import "vant/es/config-provider/style/index.mjs";
 import "vant/es/button/style/index.mjs";
@@ -41,10 +42,12 @@ import "vant/es/collapse/style/index.mjs";
 import "vant/es/collapse-item/style/index.mjs";
 import "vant/es/empty/style/index.mjs";
 import "vant/es/loading/style/index.mjs";
-import "vant/es/notice-bar/style/index.mjs";
 import "vant/es/toast/style/index.mjs";
+import "vant/es/notice-bar/style/index.mjs";
+import "vant/es/slider/style/index.mjs";
 import "virtual:uno.css";
 import App from "./App.vue";
+import { enter } from "./ux";
 const app = createApp(App);
 for (const component of [
   ConfigProvider,
@@ -67,6 +70,8 @@ for (const component of [
   Empty,
   Loading,
   NoticeBar,
+  Slider,
 ])
   app.use(component);
+app.directive("appear", { mounted: enter });
 app.mount("#app");

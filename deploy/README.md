@@ -51,7 +51,11 @@ cd web && npm test && python3 tests/roundtrip.py
 
 并发数据库测试额外读取 `AVALON_TEST_SOCKET`，仅接受本地隔离库的 Unix socket 目录，端口 55439，用户与数据库均为 postgres。未配置时跳过该用例。此测试模拟末票并发重试，真实数据库内只创建并删除用例自己的临时房间。
 
-## 发布
+## 仅更新前端
+
+后端接口和数据库不变时，在本机执行前端构建和联机测试。将 `web/dist` 的首页和带内容指纹的资源上传至独立版本目录，逐文件校验摘要。保留上一版资源供未刷新的页面继续访问。确认当前版本未变后，在同一文件系统内原子替换 `current` 软链。无需重启容器或重载 Nginx。验证 HTTPS 首页、脚本和媒体文件、玩家接口和内部就绪检查。回退同样只替换本站软链。
+
+## 完整发布
 
 1. 在本机执行 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o .local/avalon .`，并在 web 目录执行 `npm ci && npm run build`。用静态二进制制作包含 `/avalon` 的只读镜像，入口为 `/avalon`，用户为 65532。镜像与静态包均采用唯一版本，校验后再传输。
 2. 在部署目录放置 `compose.yaml`、`schema.sql`、`grants.sql`。使用私有的 `version.env` 设置 `APP_IMAGE`、`PG_IMAGE`、`PUBLIC_ORIGIN`。约定 PostgreSQL 16 的官方镜像，先确认镜像已在本机，清单禁止隐式拉取。应用的公开来源应为 HTTPS 地址且无末尾斜杠。

@@ -1,0 +1,129 @@
+import { test, expect } from "@playwright/test";
+test.use({ channel: "chrome", hasTouch: true, isMobile: true });
+test("all table sizes, long names, private timeouts and late peek replies", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const origin = "http://127.0.0.1:5197";
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const state = {
+    Phase: "vote",
+    Stage: 10,
+    Game: 1,
+    Me: 1,
+    Leader: 3,
+    Host: 2,
+    ID: "fixture-table",
+    Control: true,
+    Config: { N: 8, Twins: true, Early: true, Lady: true },
+    Sizes: [3, 4, 4, 5, 5],
+    Team: [1, 3, 4, 5],
+    Quest: 3,
+    Blue: 1,
+    Red: 1,
+    Rejected: 1,
+    Lady: 4,
+    Holders: [8, 4],
+    Plan: [true, false, true, false, false],
+    Winner: "蓝",
+    Reason: "刺杀未命中梅林",
+    Assailant: 2,
+    Target: 6,
+  };
+  const members = () =>
+    Array.from({ length: state.Config.N }, (_, i) => ({
+      Name: "超长昵称用来验证截断" + i,
+      Avatar: i + 1,
+      Online: true,
+      Role: state.Phase === "result" ? "派西维尔" : undefined,
+      Color: state.Phase === "result" ? "蓝" : undefined,
+    }));
+  await page.route("**/api/v1/view", (route) =>
+    route.fulfill({
+      json: { View: { ...state, Members: members() }, CSRF: "fixture" },
+    }),
+  );
+  await page.routeWebSocket("**/api/v1/events", () => {});
+  let slow = false;
+  await page.route("**/api/v1/peek", async (route) => {
+    if (slow) await new Promise((r) => setTimeout(r, 800));
+    await route.fulfill({
+      json: { Role: "梅林", Red: false, Assassin: false },
+    });
+  });
+  for (const n of [5, 6, 7, 8, 9, 10]) {
+    state.Config.N = n;
+    for (const phase of ["vote", "result"]) {
+      state.Phase = phase;
+      await page.goto(origin);
+      await expect(page.locator(".seats button")).toHaveCount(n);
+      for (const [width, height] of [
+        [320, 620],
+        [390, 844],
+        [768, 1024],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(100);
+        const box = await page.locator("#screen footer").boundingBox();
+        expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
+        expect(box!.y + box!.height).toBeLessThanOrEqual(height + 1);
+        const overflow = await page
+          .locator("#screen footer")
+          .evaluate((e) => e.scrollWidth - e.clientWidth);
+        expect(overflow).toBeLessThanOrEqual(1);
+        if (phase === "vote") {
+          const submit = page.getByRole("button", { name: "确认表决" });
+          expect((await submit.boundingBox())!.height).toBeGreaterThanOrEqual(
+            44,
+          );
+        }
+        const collisions = await page.locator(".seats").evaluate((el) => {
+          const buttons = [...el.querySelectorAll("button")];
+          return buttons.flatMap((b, i) => {
+            const tag = b.lastElementChild!.getBoundingClientRect();
+            return buttons.flatMap((other, j) => {
+              if (i === j) return [];
+              const coin = other
+                .querySelector(".token")!
+                .getBoundingClientRect();
+              const x = coin.left + coin.width / 2,
+                y = coin.top + coin.height / 2;
+              const dx = Math.max(tag.left - x, x - tag.right, 0),
+                dy = Math.max(tag.top - y, y - tag.bottom, 0);
+              return Math.hypot(dx, dy) < coin.width / 2 - 1
+                ? [i + 1 + "→" + (j + 1)]
+                : [];
+            });
+          });
+        });
+        expect(collisions, [n, width, phase].join(" / ")).toEqual([]);
+        if (n === 10 && width !== 768)
+          await page.screenshot({
+            path: "../.local/atlas/" + phase + width + ".png",
+          });
+      }
+    }
+  }
+  state.Config.N = 8;
+  state.Phase = "vote";
+  await page.goto(origin);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("身份").tap();
+  await expect(page.locator(".card b")).toHaveText("梅林");
+  await expect(page.getByText("内容已盖上")).toBeVisible({ timeout: 6500 });
+  await expect(page.getByText("梅林", { exact: true })).toHaveCount(0);
+  await button("按住或点击查看").tap();
+  await expect(page.locator(".card b")).toHaveText("梅林");
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(page.locator(".card b")).toHaveCount(0);
+  slow = true;
+  const peek = page.waitForRequest("**/api/v1/peek");
+  await button("身份").tap();
+  await peek;
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.waitForTimeout(950);
+  await expect(page.locator("[data-private]")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

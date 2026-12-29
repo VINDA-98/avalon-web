@@ -26,11 +26,11 @@ test("field validation, private values, switching tabs and flexible room codes",
   await expect(key).toHaveAttribute("type", "password");
   await p.getByRole("button", { name: "创建房间" }).tap();
   await expect(p.getByText("请使用与建房口令不同的密码")).toBeVisible();
-  await p.getByRole("tab", { name: "加入房间" }).tap();
+  await p.getByRole("button", { name: "加入房间" }).tap();
   await expect(p.getByPlaceholder("由房主提供")).toHaveValue("");
   await p.getByPlaceholder("8 位房间号").fill("ab-cd 1234");
   await expect(p.getByPlaceholder("8 位房间号")).toHaveValue("ABCD1234");
-  await p.getByRole("tab", { name: "创建房间" }).tap();
+  await p.getByRole("button", { name: "创建房间" }).tap();
   await expect(key).toHaveValue("");
   await expect(p.getByPlaceholder("怎么称呼你")).toHaveValue("圆桌");
   await expect

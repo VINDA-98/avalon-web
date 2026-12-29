@@ -135,11 +135,14 @@ let generation = 0,
 export function toast(s: string) {
   showToast({ message: s, position: "top", duration: 2500 });
 }
-export function cover() {
+export function shield() {
   generation++;
   privateCard.value = null;
   clearTimeout(cardTimer);
-  if (["identity", "mission", "early", "read", "confirm"].includes(panel.value))
+}
+export function cover() {
+  shield();
+  if (["identity", "mission", "read", "confirm"].includes(panel.value))
     panel.value = "";
 }
 export function hide() {
@@ -169,17 +172,18 @@ function openWS() {
   socket = ws;
   wsTime = Date.now();
   ws.onopen = () => {
+    if (socket !== ws) return;
     wait = 1000;
     void sync();
   };
-  ws.onmessage = () => {
+  ws.onmessage = (event) => {
+    if (socket !== ws) return;
     wsTime = Date.now();
-    void sync();
+    if (event.data !== "heartbeat" || wsTime - last >= 24000) void sync();
   };
   ws.onclose = () => {
     if (socket === ws) {
       socket = null;
-      cover();
       retryAt = Date.now() + wait + Math.random() * 400;
       wait = Math.min(15000, wait * 2);
       void sync();
@@ -208,15 +212,30 @@ async function request(path: string, body?: unknown) {
     clearTimeout(timeout);
   }
 }
-let reading = false,
-  dirty = false;
+// A command can finish while a WebSocket-triggered view is still in flight.
+// Coalesce invalidations, but resolve callers only after reading a fresh snapshot.
+let reading: Promise<void> | undefined;
+let dirty = false;
 export async function sync() {
   if (document.hidden) return;
   if (reading) {
     dirty = true;
-    return;
+    return reading;
   }
-  reading = true;
+  reading = drain();
+  return reading;
+}
+async function drain() {
+  try {
+    do {
+      dirty = false;
+      await readView();
+    } while (dirty && !document.hidden);
+  } finally {
+    reading = undefined;
+  }
+}
+async function readView() {
   try {
     const data = await request("view");
     const r: Table | null = data.View,
@@ -246,20 +265,6 @@ export async function sync() {
       if (r && old.Stage !== r.Stage)
         document.getElementById("screen")?.scrollTo(0, 0);
     }
-    if (old && r && old.ID === r.ID && old.Game === r.Game) {
-      const latest = r.History?.at(-1);
-      if (latest && old.History?.length !== r.History?.length)
-        toast(
-          (latest.Pass ? "组队通过" : "组队被否决") +
-            " · " +
-            (latest.Yes?.length || 0) +
-            " 赞成，" +
-            (latest.No?.length || 0) +
-            " 反对",
-        );
-      else if (latest?.Result && !old.History?.at(-1)?.Result)
-        toast("任务" + latest.Result + " · " + latest.Fails + " 张失败牌");
-    }
     table.value = r;
     if (r) {
       invite.value = "";
@@ -278,16 +283,11 @@ export async function sync() {
     connected.value = false;
     loaded.value = true;
     last = Date.now();
-  } finally {
-    reading = false;
-    if (dirty) {
-      dirty = false;
-      void sync();
-    }
   }
 }
 export async function act(kind: string, args: object = {}) {
   if (busy.value || !connected.value) return false;
+  if (["mission", "early", "read", "deal"].includes(kind)) cover();
   const t = table.value;
   busy.value = true;
   acting = Date.now();
@@ -326,7 +326,8 @@ export async function act(kind: string, args: object = {}) {
 export async function peek(p = "identity") {
   const r = table.value;
   if (!r || !r.Control || !connected.value || document.hidden) return;
-  cover();
+  if (r.Paused || busy.value) return;
+  shield();
   const id = generation;
   try {
     const card: Secret = await request("peek", { Room: r.ID, Stage: r.Stage });
@@ -334,15 +335,18 @@ export async function peek(p = "identity") {
       id !== generation ||
       document.hidden ||
       !connected.value ||
-      table.value?.Stage !== r.Stage ||
+      table.value?.ID !== r.ID ||
+      table.value.Stage !== r.Stage ||
+      table.value.Done !== r.Done ||
       !table.value?.Control
     )
       return;
     closeToast();
     privateCard.value = card;
     panel.value = p;
-    cardTimer = window.setTimeout(cover, p === "identity" ? 5000 : 14000);
+    cardTimer = window.setTimeout(shield, p === "identity" ? 5000 : 14000);
   } catch {
+    if (id !== generation) return;
     toast("暂时无法查看，请刷新桌面");
     void sync();
   }
@@ -364,20 +368,24 @@ window.addEventListener("pageshow", () => {
   if (loaded.value) void sync();
 });
 window.addEventListener("blur", cover);
-window.addEventListener("focus", () => void sync());
+window.addEventListener("focus", () => {
+  if (!connected.value || Date.now() - last > 6000) void sync();
+});
 window.addEventListener("offline", background);
 window.addEventListener("online", () => void sync());
 window.setInterval(() => {
   if (document.hidden) return;
-  if (socket && Date.now() - wsTime > 34000) socket.close();
+  if (socket && Date.now() - wsTime > 42000) socket.close();
   if (connected.value && table.value) openWS();
   if (
     Date.now() - last >
     (socket?.readyState === 1
-      ? 12000
-      : table.value || recovery.value || !connected.value
-        ? 2900
-        : 30000)
+      ? 32000
+      : recovery.value
+        ? 3000
+        : table.value || !connected.value
+          ? 6000
+          : Infinity)
   )
     void sync();
   if (recovery.value && Date.now() > until.value * 1000) {
@@ -385,5 +393,5 @@ window.setInterval(() => {
     toast("展示码已过期，请重新申请");
   }
   if (busy.value && Date.now() - acting > 10000) cover();
-}, 500);
+}, 1500);
 void sync();
