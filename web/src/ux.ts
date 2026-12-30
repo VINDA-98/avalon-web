@@ -1,5 +1,5 @@
 import { ref, watch } from "vue";
-export const dark = ref(matchMedia("(prefers-color-scheme:dark)").matches);
+export const dark = ref(true);
 export const less = ref(matchMedia("(prefers-reduced-motion:reduce)").matches);
 
 for (const [key, flag] of [

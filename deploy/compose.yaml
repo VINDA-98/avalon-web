@@ -55,7 +55,7 @@ services:
       - "127.0.0.1:18081:8080"
       - "127.0.0.1:18082:8082"
     networks: [entry, private]
-    secrets: [db_url, create_hash, admin_hash, admin_otp, session_key, audio_key]
+    secrets: [db_url, invite_hash, create_hash, admin_hash, admin_otp, session_key, audio_key]
     healthcheck:
       test: ["CMD","/avalon","health"]
       interval: 15s
@@ -70,6 +70,7 @@ volumes:
   data: {}
 secrets:
   db_url: {file: /etc/avalon/secrets/db_url}
+  invite_hash: {file: /etc/avalon/secrets/invite_hash}
   create_hash: {file: /etc/avalon/secrets/create_hash}
   admin_hash: {file: /etc/avalon/secrets/admin_hash}
   admin_otp: {file: /etc/avalon/secrets/admin_otp}

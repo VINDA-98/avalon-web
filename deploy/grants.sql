@@ -8,3 +8,5 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON rooms,members TO table_app;
 GRANT SELECT,UPDATE ON settings TO table_app;
 GRANT INSERT ON issued TO table_app;
 GRANT INSERT,DELETE,SELECT ON audit TO table_app;
+GRANT SELECT,INSERT ON accounts TO table_app;
+GRANT SELECT,INSERT,UPDATE,DELETE ON sessions TO table_app;

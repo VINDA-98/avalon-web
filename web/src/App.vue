@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch, nextTick, onUnmounted } from "vue";
-import { X, History as Clock, ChevronLeft, WifiOff } from "lucide-vue-next";
+import { X, ChevronLeft, WifiOff } from "lucide-vue-next";
 import "./night.css";
+import "./citadel.css";
+import "./court.css";
 import Spectators from "./Spectators.vue";
 import Entry from "./Entry.vue";
 import Board from "./Board.vue";
@@ -33,8 +35,6 @@ import { less, dark as night } from "./ux";
 import { hostRound } from "./round";
 import {
   sound,
-  replay,
-  stop,
   canListen,
   startReady,
   preparingOpening,
@@ -42,11 +42,10 @@ import {
   retryAudio,
   mute,
 } from "./audio";
-import { AudioLines, Pause, Play } from "lucide-vue-next";
+
 hostRound();
 const cfg = ref<Config>({ ...preset });
-const wide = media("(min-width: 900px)"),
-  desktop = media("(min-width: 730px)");
+const desktop = media("(min-width: 730px)");
 const title: Record<string, string> = {
   roster: "身份与阵营",
   vote: "组队表决",
@@ -261,82 +260,32 @@ watch(
     :theme-vars-dark="dark"
     theme-vars-scope="global"
   >
-    <main class="page-shell text-ink dark:text-[#edf4ff]">
-      <div
-        class="flex items-stretch w-full min-w-0 justify-center md:px-5 gap-5"
-        :inert="!!panel"
-      >
-        <section
-          class="page-panel min-h-[min(570px,100dvh)] md:max-w-[450px] max-[767px]:max-w-[500px] md:h-[min(880px,calc(100dvh-40px))] h-[100dvh]"
+    <main class="court" :class="{ still: less }">
+      <div :inert="!!panel">
+        <van-button
+          v-if="offline === 2"
+          class="!absolute !z-10 !top-14 !left-1/2 !-translate-x-1/2 !w-auto"
+          type="warning"
+          block
+          @click="sync()"
+          ><span class="row"
+            ><WifiOff :size="18" />连接中断 · 点此重新同步</span
+          ></van-button
         >
-          <van-button
-            v-if="offline === 2"
-            class="!absolute !z-10 !top-14 !left-1/2 !-translate-x-1/2 !w-auto"
-            type="warning"
-            block
-            @click="sync()"
-            ><span class="row"
-              ><WifiOff :size="18" />连接中断 · 点此重新同步</span
-            ></van-button
-          >
-          <div
-            v-else-if="offline || verifying"
-            role="status"
-            class="absolute z-10 top-14 left-1/2 -translate-x-1/2 bg-[#152442] text-white rounded-full text-xs py-1 px-3 whitespace-nowrap pointer-events-none"
-          >
-            {{ offline ? "正在恢复连接…" : "正在核对你的选择…" }}
-          </div>
-          <div
-            id="screen"
-            class="flex flex-col min-h-0 flex-1 overscroll-contain"
-          >
-            <div v-if="!loaded" class="m-auto">
-              <van-loading vertical>正在同步桌面</van-loading>
-            </div>
-            <Entry v-else-if="!t" :cfg="cfg" />
-
-            <Board v-else :key="t.ID" @ask="ask" @player="showPlayer" />
-          </div>
-        </section>
-        <aside
-          v-if="wide && t"
-          class="page-panel min-h-[570px] max-w-[406px] h-[min(880px,calc(100dvh-40px))] p-5"
+        <div
+          v-else-if="offline || verifying"
+          role="status"
+          class="absolute z-10 top-14 left-1/2 -translate-x-1/2 bg-[#152442] text-white rounded-full text-xs py-1 px-3 whitespace-nowrap pointer-events-none"
         >
-          <h2 class="row text-[21px] book-title mb-3">
-            <Clock :size="21" />公开记录
-          </h2>
-          <div class="flex-1 overflow-y-auto rounded-4 nw ledgerSide">
-            <History />
+          {{ offline ? "正在恢复连接…" : "正在核对你的选择…" }}
+        </div>
+        <div id="screen">
+          <div v-if="!loaded" class="loadingNight">
+            <van-loading vertical>正在同步圆桌</van-loading>
           </div>
-          <div v-if="canListen" class="mt-4 border-t hair pt-2">
-            <div class="apart">
-              <b class="row"><AudioLines class="ocean" :size="19" />圆桌主持</b
-              ><button
-                class="tap"
-                @click="
-                  sound.playing
-                    ? stop()
-                    : sound.enabled
-                      ? replay()
-                      : show('audio')
-                "
-              >
-                <component :is="sound.playing ? Pause : Play" :size="15" />{{
-                  sound.playing
-                    ? "停止"
-                    : !sound.enabled
-                      ? "已静音"
-                      : sound.line
-                        ? "重播"
-                        : "试听"
-                }}
-              </button>
-            </div>
-            <p class="sidenote">
-              {{ sound.line || "发牌后，主持会在公共节点开口提醒。" }}
-            </p>
-          </div>
-        </aside>
+          <Entry v-else-if="!t" :cfg="cfg" />
+          <Board v-else :key="t.ID" @ask="ask" @player="showPlayer" />
+        </div>
       </div>
       <van-popup
         :overlay-class="styled.includes(panel) ? 'night-overlay' : ''"
@@ -359,6 +308,7 @@ watch(
         <section
           v-if="styled.includes(panel)"
           class="nw sheet nightSheet"
+          :data-panel="panel"
           :class="{ still: less }"
           :key="panel"
           tabindex="-1"

@@ -15,7 +15,21 @@ import {
 } from "./client";
 import { draw } from "./ux";
 import { publicBoard, recap, advance, swapEvent, swapID } from "./round";
-import Piece from "./Piece.vue";
+import {
+  Flag,
+  Waves,
+  Plus,
+  Trophy,
+  ArrowLeftRight,
+  KeyRound,
+  LockKeyhole,
+  ScrollText,
+  Crosshair,
+} from "lucide-vue-next";
+import { dark } from "./ux";
+import { portraits } from "./artwork";
+import preview from "./table-preview.webp";
+
 import Relic from "./Relic.vue";
 import { roundArt } from "./artwork";
 import {
@@ -34,7 +48,6 @@ import {
   ChevronsRight,
   Eye,
   BookOpen,
-  Compass,
   RotateCcw,
   AudioLines,
 } from "lucide-vue-next";
@@ -55,7 +68,6 @@ import {
   ShieldHalf,
   Mic,
   UsersRound,
-  Repeat2,
 } from "lucide-vue-next";
 const emit = defineEmits<{
   ask: [question: string, detail: string, kind: string, data?: object];
@@ -87,7 +99,7 @@ const holder = computed(() => t.value.Lady);
 
 const role = (n: number) => t.value.Members[n - 1]?.Role || "";
 const red = (n: number) => t.value.Members[n - 1]?.Color === "红";
-const labels = ["一", "二", "三", "四", "五"];
+
 const list = (team: number[]) => team.join("、") + " 号";
 const extensions = computed(() => {
   const c = t.value.Config;
@@ -480,11 +492,26 @@ const icon = computed(
 const ritual = computed(
   () => !guest.value && !blocked.value && k.value === "deal" && !waiting.value,
 );
+function thread(n: number) {
+  const t = ((n - 1) * 2 * Math.PI) / seats.value,
+    x = Math.sin(t),
+    y = -Math.cos(t);
+  return (
+    "M" +
+    (50 + 38 * x) +
+    " " +
+    (49 + 37 * y) +
+    " L" +
+    (50 + 23 * x) +
+    " " +
+    (49 + 23 * y)
+  );
+}
 function position(n: number) {
   const a = ((n - 1) * 2 * Math.PI) / seats.value;
   return {
-    left: 50 + Math.sin(a) * 41.3 + "%",
-    top: 50 - Math.cos(a) * 40.7 + "%",
+    left: 50 + Math.sin(a) * 42 + "%",
+    top: 49 - Math.cos(a) * 40 + "%",
   };
 }
 function confirmPick() {
@@ -542,472 +569,660 @@ onUnmounted(() => {
   clearTimeout(swapTimer);
   draft.value = [];
 });
+const journeyTitle = computed(
+  () =>
+    (
+      ({
+        lobby: "等待入座",
+        deal: "确认身份",
+        early: "回合确认",
+        vote: "组队表决",
+        mission: "执行任务",
+        propose: "队长组队",
+        read: "女神传递",
+        lady: "女神查验",
+        kill: t.value.EarlyUsed ? "提前刺杀" : "终局刺杀",
+        result: "本局结算",
+        swap: "双兰换阵",
+        ballot: "表决结果",
+        quest: "任务结果",
+      }) as Record<string, string>
+    )[k.value],
+);
+const portraitsSrc = portraits.src;
 </script>
 <template>
-  <div class="nw boardWrap" :class="{ still: less }">
-    <section
-      class="phone"
-      :class="['p-' + now, { 'p-end': finished, dense: seats >= 9 }]"
-      :style="{ '--count': seats }"
-    >
-      <div class="backdrop"></div>
-      <header :inert="ritual">
+  <div
+    id="citadel"
+    class="game boardWrap"
+    :class="['p-' + now, { still: less, day: !dark, dense: seats >= 9 }]"
+  >
+    <header :inert="ritual">
+      <div class="wrap bar">
+        <button class="brand" @click="show('rules')" aria-label="圆桌规则">
+          <svg
+            viewBox="0 0 54 58"
+            class="logo"
+            fill="none"
+            stroke="currentColor"
+            stroke-linejoin="round"
+          >
+            <path
+              d="M27 2 32 13 48 8 46 24 40 41 27 54 14 41 8 24 6 8 22 13Z"
+              stroke-width="1.5"
+            />
+            <path d="M12 15 19 19 27 10 35 19 42 15 40 24 27 45 14 24Z" />
+            <path d="M17 34 27 12 37 34 27 27Z" fill="currentColor" />
+            <path d="m24 34 3 7 3-7-3-3Z" fill="currentColor" /></svg
+          ><span>阿瓦隆<small>AVALON</small></span>
+        </button>
+        <span class="spacer"></span>
+        <button
+          class="tool"
+          v-if="guest"
+          aria-label="上帝"
+          :disabled="blocked"
+          @click="show('roster')"
+        >
+          <ShieldHalf :size="19" />
+        </button>
+        <button
+          v-if="canListen"
+          class="tool"
+          aria-label="语音主持"
+          @click="show('audio')"
+        >
+          <component :is="sound.enabled ? Volume2 : VolumeX" :size="20" />
+        </button>
+        <button aria-label="投票记录" class="tool" @click="show('history')">
+          <Clock :size="20" />
+        </button>
         <button
           v-if="guest"
-          class="inline"
-          @click="show('roster')"
-          :disabled="blocked"
+          class="tool"
+          aria-label="圆桌手册"
+          @click="show('rules')"
         >
-          <Eye :size="19" />上帝
+          <BookOpen :size="20" />
         </button>
-        <button v-else-if="lobby" class="inline" @click="show('rules')">
-          <BookOpen :size="19" />规则
+        <button v-else class="tool" aria-label="房间管理" @click="show('menu')">
+          <Ellipsis :size="22" />
+        </button>
+      </div>
+    </header>
+    <main class="wrap gamewrap enter" :inert="ritual">
+      <div class="gamehead">
+        <button
+          class="text room-code"
+          @click="
+            guest
+              ? show('rules')
+              : host && lobby
+                ? show('invite')
+                : show('menu')
+          "
+        >
+          <LockKeyhole :size="14" /><span>{{ t.Title || "圆桌" }}</span
+          ><small v-if="!guest"> · {{ t.Code }}</small
+          ><ChevronRight :size="14" />
         </button>
         <button
-          v-else
-          class="inline"
-          :disabled="blocked"
-          @pointerdown="hold"
-          @click.prevent="peek"
-          @contextmenu.prevent
+          class="eye"
+          @click="show('spectators')"
+          :aria-label="'观战 ' + (t.Spectators?.length || 0) + ' 人'"
         >
-          <ShieldHalf :size="19" />身份
+          <Eye :size="16" />{{
+            t.WatchEnabled
+              ? "观战 " + (t.Spectators?.length || 0) + "/2"
+              : "观战关闭"
+          }}
         </button>
-        <button class="brand" @click="show('rules')">
-          <i>✦</i> 阿瓦隆 <i>✦</i>
-        </button>
-        <div class="inline tools">
-          <button v-if="canListen" aria-label="语音主持" @click="show('audio')">
-            <component
-              :is="sound.enabled ? Volume2 : VolumeX"
-              :size="19"
-            /></button
-          ><button aria-label="投票记录" @click="show('history')">
-            <Clock :size="19" /></button
-          ><button v-if="guest" aria-label="圆桌手册" @click="show('rules')">
-            <BookOpen :size="20" />
+      </div>
+      <div class="gamegrid">
+        <section class="rail">
+          <div class="eyebrow">
+            {{ guest ? "只读观战 · " : ""
+            }}{{ lobby ? "等待开局" : !q ? "发牌中" : "任务 " + q + " / 5"
+            }}<span v-if="q">蓝 {{ s.blue }} · 红 {{ s.red }}</span>
+          </div>
+          <h2 :key="now">{{ t.Paused ? "对局暂停" : journeyTitle }}</h2>
+          <p v-if="!lobby" class="phaseHelp">
+            {{
+              guest
+                ? "只读观战"
+                : k === "propose" || k === "vote"
+                  ? lead + " 号队长 · 第 " + attempt + " 次提案"
+                  : k === "kill"
+                    ? (t.EarlyUsed ? "一击定胜负" : "最后一击") +
+                      " · " +
+                      t.Assailant +
+                      " 号执行"
+                    : heading
+            }}<span v-if="holder && q"> · {{ holder }} 号女神</span>
+          </p>
+          <div class="journey" v-if="!lobby && k !== 'deal'">
+            <div
+              v-for="(cnt, i) in sizes"
+              :class="{ current: i === q - 1 && !finished }"
+            >
+              <b
+                :class="
+                  resultAt(i + 1) === undefined
+                    ? ''
+                    : resultAt(i + 1)
+                      ? 'won'
+                      : 'lost'
+                "
+                >{{
+                  resultAt(i + 1) === undefined
+                    ? i + 1
+                    : resultAt(i + 1)
+                      ? "✓"
+                      : "×"
+                }}</b
+              ><small>{{ cnt }} 人</small
+              ><small
+                v-if="t.Config.Twins && s.plan.length"
+                :class="{ gold: s.plan[i] }"
+                >{{ s.plan[i] ? "转换" : "不变" }}</small
+              >
+            </div>
+          </div>
+          <div v-else-if="lobby" class="waitnote">
+            {{ seats }} 人局 · {{ extensions }}<br />已入座
+            {{ t.Members.length }} 人 · {{ doneCount }} 人准备
+          </div>
+          <div class="deskinfo">
+            <button
+              class="outline"
+              v-if="!guest && !lobby && !finished"
+              :disabled="blocked"
+              @pointerdown="hold"
+              @click.prevent="peek"
+              @contextmenu.prevent
+            >
+              <ShieldHalf :size="19" />我的身份
+            </button>
+            <button class="text" @click="show('rules')">
+              <BookOpen :size="17" />手册
+            </button>
+          </div>
+        </section>
+        <section class="tablecol">
+          <button
+            class="mobile identity"
+            v-if="!guest && !lobby && !finished"
+            :disabled="blocked"
+            @pointerdown="hold"
+            @click.prevent="peek"
+            @contextmenu.prevent
+          >
+            <ShieldHalf :size="17" />身份
           </button>
-          <button v-else aria-label="房间管理" @click="show('menu')">
-            <Ellipsis :size="20" />
-          </button>
-        </div>
-      </header>
-      <div class="mast" :inert="ritual">
-        <div>
-          <h2>
+          <div
+            v-if="finished && (!guest || (t.Control && !t.Paused))"
+            class="special endgame"
+          >
+            <div class="victorylight"></div>
+            <Trophy class="ico" :size="48" />
+            <h2>{{ heading }}</h2>
+            <p>{{ t.Reason }} · {{ line }}</p>
+            <div class="reveal">
+              <button
+                v-for="(m, i) in t.Members"
+                :style="{ '--i': i }"
+                :disabled="guest"
+                @click="emit('player', i + 1)"
+              >
+                <b>{{ i + 1 }} · {{ m.Name }}</b
+                ><small :class="red(i + 1) ? 'red' : 'blue'"
+                  >{{ role(i + 1) }} · {{ m.Color }}方</small
+                >
+              </button>
+            </div>
+          </div>
+          <div v-else-if="k === 'swap'" class="special">
+            <div class="twins" :class="{ queued: swapCue === 'queued' }">
+              <span
+                v-for="j in [0, 1]"
+                class="portrait"
+                :style="{
+                  backgroundImage: 'url(' + portraitsSrc + ')',
+                  backgroundSize: '200% 400%',
+                  backgroundPosition: j ? '0% 100%' : '0% 66.6667%',
+                }"
+                ><ArrowLeftRight v-if="!j" :size="26"
+              /></span>
+            </div>
+            <h2>双兰转换阵营</h2>
+            <p>身份牌不变，当前阵营已更新。</p>
+          </div>
+          <div
+            v-else
+            ref="grid"
+            class="roundtable seats"
+            :class="{ targeting: k === 'kill' }"
+          >
+            <div
+              class="wheel"
+              :data-loaded="!!dialSrc"
+              :style="{ '--dial': 'url(' + (dialSrc || preview) + ')' }"
+            ></div>
+            <svg
+              v-if="['propose', 'vote', 'ballot', 'mission'].includes(k)"
+              viewBox="0 0 100 100"
+              class="threads"
+              aria-hidden="true"
+            >
+              <path
+                v-for="n in active"
+                :key="n"
+                :d="thread(n)"
+                pathLength="100"
+              />
+            </svg>
+            <div class="orbit" aria-hidden="true"><b></b><b></b></div>
+            <div class="middle spell" :key="k + t.Stage">
+              <span v-if="recap" class="burst"></span>
+              <ScrollText v-if="k === 'vote'" :size="33" /><KeyRound
+                v-else-if="k === 'mission'"
+                :size="34"
+              /><Relic v-else :kind="icon" :size="39" />
+              <h2>{{ heading }}</h2>
+              <small>{{ line }}</small>
+            </div>
+            <button
+              v-for="n in seats"
+              :key="n"
+              class="seat chair"
+              :class="{
+                vacant: !t.Members[n - 1],
+                pick: active.includes(n),
+                captain: lead === n,
+                own: n === me,
+                deny: k === 'ballot' && last?.no.includes(n),
+                excluded: k === 'lady' && forbidden(n),
+              }"
+              :style="position(n)"
+              :disabled="
+                guest ||
+                busy ||
+                blocked ||
+                changing ||
+                (picking && forbidden(n))
+              "
+              @click="choose(n)"
+              :aria-label="label(n)"
+              :aria-description="description(n)"
+              :aria-pressed="picking ? active.includes(n) : undefined"
+            >
+              <span class="num token"
+                ><Plus v-if="!t.Members[n - 1]" :size="18" /><template v-else>{{
+                  n
+                }}</template>
+                <Crown
+                  v-if="lead === n"
+                  class="coronet"
+                  fill="#b27d30"
+                  :size="22"
+                />
+                <Flag
+                  v-if="active.includes(n) && !['lady', 'kill'].includes(k)"
+                  class="flag"
+                  fill="#bd8136"
+                  :size="16"
+                />
+                <Crosshair
+                  v-if="k === 'kill' && active.includes(n)"
+                  class="sight"
+                  :stroke-width="1"
+                />
+                <Waves v-if="holder === n" class="drop" :size="17" />
+                <span v-if="lobby && t.Members[n - 1]?.Ready" class="insignia"
+                  ><Check :size="13"
+                /></span>
+                <span
+                  class="insignia token-vote"
+                  v-if="k === 'ballot'"
+                  :class="{ nay: last?.no.includes(n) }"
+                  ><component :is="last?.no.includes(n) ? X : Check" :size="13"
+                /></span> </span
+              ><span class="name"
+                >{{ t.Members[n - 1]?.Name || "空位"
+                }}<b
+                  v-if="
+                    n === me && [...(t.Members[n - 1]?.Name || '')].length <= 2
+                  "
+                >
+                  · 我</b
+                ></span
+              >
+            </button>
+          </div>
+          <footer :inert="busy || !connected">
+            <p class="helper" aria-live="polite">
+              <button
+                v-if="
+                  lobby &&
+                  host &&
+                  !seatAlert &&
+                  audioStatus &&
+                  (!startReady || doneCount === seats)
+                "
+                @click="sound.failure ? retryAudio() : show('audio')"
+              >
+                {{ audioStatus }}
+              </button>
+              <template v-else>{{ helper }}</template>
+            </p>
+            <div class="controls actionzone" :class="{ needsAction }">
+              <button
+                class="primary goldBtn"
+                v-if="!t.Control"
+                @click="act('claim')"
+              >
+                在此页接管
+              </button>
+              <button
+                v-else-if="guest"
+                class="primary goldBtn"
+                :disabled="blocked"
+                @click="show('roster')"
+              >
+                <Eye :size="16" />只读 · 身份与进度
+              </button>
+              <button
+                class="primary goldBtn"
+                v-else-if="t.Paused"
+                :disabled="!host"
+                @click="act('pause', { Value: false })"
+              >
+                {{ host ? "恢复对局" : "已暂停" }}
+              </button>
+              <button
+                v-else-if="waiting || observer"
+                class="outline mutedAction"
+                @click="show('history')"
+              >
+                查看记录
+              </button>
+              <template v-else-if="lobby">
+                <button
+                  v-if="host"
+                  class="outline mutedAction"
+                  :disabled="s.people.length < 2"
+                  @click="show('swap')"
+                >
+                  调整座次
+                </button>
+                <button
+                  v-if="host && s.people.length < seats"
+                  class="primary goldBtn"
+                  @click="
+                    s.locked ? act('lock', { Value: false }) : show('invite')
+                  "
+                >
+                  {{ s.locked ? "解除锁定" : "邀请好友" }}
+                </button>
+                <button
+                  v-else-if="host && doneCount === seats"
+                  :disabled="t.Members.some((m) => !m.Online)"
+                  class="primary goldBtn"
+                  @click="
+                    emit(
+                      'ask',
+                      '开始发牌？',
+                      '全员已准备。本局角色、规则和座次将锁定。',
+                      'start',
+                    )
+                  "
+                >
+                  开始发牌
+                </button>
+                <button
+                  v-else
+                  class="primary goldBtn"
+                  :disabled="s.people.length < seats"
+                  @click="act('ready', { Value: !ready })"
+                >
+                  {{ ready ? "取消准备" : "准备" }}
+                </button>
+              </template>
+              <template v-else-if="picking">
+                <button
+                  class="outline mutedAction"
+                  v-if="k === 'propose'"
+                  @click="picks = []"
+                  :disabled="!picks.length"
+                >
+                  <RotateCcw :size="14" />清空
+                </button>
+                <button
+                  class="primary goldBtn"
+                  :class="{ danger: k === 'kill' }"
+                  :disabled="picks.length !== capacity"
+                  @click="confirmPick"
+                >
+                  <Relic v-if="k === 'kill'" kind="blade" :size="22" /><Flag
+                    v-else-if="k === 'propose'"
+                    :size="16"
+                  /><Waves v-else :size="16" />{{
+                    k === "kill"
+                      ? "刺杀！梅林！"
+                      : k === "lady"
+                        ? "湖中女神 · 查验"
+                        : picks.length === need
+                          ? "举旗组队"
+                          : "还差 " + (need - picks.length) + " 人"
+                  }}<ChevronRight :size="15" />
+                </button>
+              </template>
+              <button
+                class="primary goldBtn"
+                v-else-if="k === 'vote'"
+                @click="show('vote')"
+              >
+                <Relic kind="flag" :size="23" />继续表决
+              </button>
+              <template v-else-if="recap">
+                <button class="outline mutedAction" @click="show('history')">
+                  看记录
+                </button>
+                <button class="primary goldBtn" @click="advance">
+                  {{
+                    k === "ballot"
+                      ? last?.pass
+                        ? "进入任务"
+                        : "重新组队"
+                      : afterText
+                  }}<ChevronRight :size="15" />
+                </button>
+              </template>
+              <button
+                class="primary goldBtn"
+                v-else-if="k === 'mission'"
+                @click="privateView('mission')"
+              >
+                <Relic kind="ok" :size="23" />秘密出牌
+              </button>
+              <button
+                class="primary goldBtn"
+                v-else-if="k === 'read'"
+                @click="show('read')"
+              >
+                私下看结果
+              </button>
+              <button
+                class="primary goldBtn"
+                v-else-if="k === 'early'"
+                @click="show('identity')"
+              >
+                查看身份并确认
+              </button>
+              <template v-else-if="k === 'swap'"
+                ><button class="outline mutedAction" @click="show('identity')">
+                  看身份</button
+                ><button class="primary goldBtn" @click="changing = false">
+                  开始组队
+                </button></template
+              >
+              <template v-else-if="finished"
+                ><button
+                  class="outline"
+                  v-if="!host"
+                  @click="
+                    emit(
+                      'ask',
+                      '回到大厅？',
+                      '重新进房需要验证房间密码。',
+                      'leave',
+                    )
+                  "
+                >
+                  回到大厅</button
+                ><button
+                  class="outline mutedAction"
+                  v-if="host"
+                  @click="
+                    emit(
+                      'ask',
+                      '原房再来一局？',
+                      '保留座次和规则，清空本局记录。',
+                      'again',
+                    )
+                  "
+                >
+                  再来一局</button
+                ><button class="primary goldBtn" @click="show('history')">
+                  查看复盘
+                </button></template
+              >
+            </div>
+            <nav v-if="guest">
+              <button @click="show('rules')"><BookOpen />手册</button
+              ><button @click="show('history')"><Clock />公开记录</button
+              ><button
+                v-if="t.Control"
+                @click="
+                  emit(
+                    'ask',
+                    '退出观战？',
+                    '重新加入需要房主提供新的观战码。',
+                    'leave',
+                  )
+                "
+              >
+                <LogOut />退出观战
+              </button>
+            </nav>
+            <nav v-else>
+              <button v-if="lobby && host" @click="show('invite')">
+                <Link2 />邀请玩家</button
+              ><button v-else @click="emit('player', me)">
+                <UsersRound />{{ me }} 号{{ host ? " · 房主" : "" }}
+              </button>
+              <button @click="show('rules')"><BookOpen />手册</button>
+              <button v-if="canListen" @click="replayHost">
+                <component :is="sound.playing ? AudioLines : Mic" />{{
+                  sound.playing ? "停止" : "主持"
+                }}
+              </button>
+              <button v-if="t.Control && t.Offer === me" @click="act('accept')">
+                <Crown />接受房主
+              </button>
+              <button
+                v-else-if="t.Control && t.CanInherit"
+                @click="act('inherit')"
+              >
+                <Crown />接管房间
+              </button>
+            </nav>
+          </footer>
+        </section>
+        <aside class="history panel">
+          <div class="row between">
+            <h3>圆桌动态</h3>
+            <button class="text" @click="show('history')">全部记录</button>
+          </div>
+          <div v-for="h in s.history.slice().reverse().slice(0, 4)" class="log">
+            <small>任务 {{ h.quest }} · 第 {{ h.attempt }} 次提案</small>
+            <div>赞成 {{ h.yes.length }}　反对 {{ h.no.length }}</div>
+            <small>{{
+              !h.pass
+                ? "组队未通过"
+                : h.success === undefined
+                  ? "任务中"
+                  : h.success
+                    ? "任务成功"
+                    : "任务失败"
+            }}</small>
+          </div>
+          <p v-if="!s.history.length">
             {{
               lobby
-                ? "静候开局"
-                : k === "deal"
-                  ? "确认身份"
-                  : finished
-                    ? "本局结算"
-                    : "任务" + labels[q - 1]
-            }}<span v-if="q && !finished" class="miniCount"
-              >第{{ labels[attempt - 1] }}次组队</span
+                ? "准备完成后，由房主开局。"
+                : "首轮表决结束后显示公开票型。"
+            }}
+          </p>
+          <div class="sideinfo">
+            <span>{{ lobby ? "房主" : "当前队长" }}</span
+            ><b>{{ lead }} 号</b
+            ><template v-if="holder"
+              ><span>持有女神</span><b>{{ holder }} 号</b></template
             >
-          </h2>
-          <div class="inline score" v-if="q">
-            <b>{{ s.blue }}</b><strong>:</strong><b>{{ s.red }}</b
-            ><span v-if="!finished">第{{ labels[attempt - 1] }}次组队</span>
           </div>
-          <p v-else-if="guest">只读观战</p>
-          <button
-            v-else
-            class="room-code"
-            @click="host ? show('invite') : show('rules')"
-          >
-            房号 {{ t.Code }}
-          </button>
-        </div>
-        <button class="watchBtn" @click="show('spectators')">
-          <Eye :size="15" />观战 {{ t.Spectators?.length || 0 }} 人<ChevronRight
-            :size="12"
-          />
+          <p v-if="canListen && sound.line">{{ sound.line }}</p>
+        </aside>
+      </div>
+    </main>
+  </div>
+  <div v-if="ritual" class="nw openingStage" :class="{ still: less }">
+    <section v-if="ritual" class="ritual" :class="{ dawn: now === 'deal' }">
+      <div class="between">
+        <button @click="show('menu')"><ChevronLeft :size="17" />房间</button
+        ><button @click="show('spectators')">
+          <Eye :size="16" />观战 {{ t.Spectators?.length || 0 }} 人</button
+        ><button v-if="canListen" @click="mute">
+          <component :is="sound.enabled ? Volume2 : VolumeX" :size="18" />{{
+            sound.enabled ? "有声" : "静音"
+          }}
         </button>
       </div>
-      <div class="progressRoute">
-        <div
-          v-for="(cnt, i) in sizes"
-          :class="{
-            at: i + 1 === q && !finished && resultAt(i + 1) === undefined,
-          }"
-        >
-          <Repeat2
-            v-if="s.plan[i]"
-            :size="14"
-            class="swapdot"
-            :aria-label="'任务' + (i + 1) + '前双兰换阵'"
-          />
-          <span
-            ><template v-if="resultAt(i + 1) !== undefined"
-              ><X
-                v-if="!resultAt(i + 1)"
-                :size="16"
-                color="#9d2837"
-                :stroke-width="3" /><Check
-                v-else
-                :size="16"
-                color="#144579"
-                :stroke-width="3" /></template
-            ><template v-else>{{ i + 1 }}</template></span
-          >
-          <b>{{ cnt }} 人</b>
-        </div>
+      <div class="nightArt">
+        <div class="orbit"></div>
+        <div class="orbit second"></div>
+        <div class="stars"></div>
+        <template v-if="now === 'night'"
+          ><div class="moon"></div>
+          <Relic kind="blade" :size="136"
+        /></template>
+        <button v-else class="cardBack" @click="show('identity')">
+          <b>✦</b><Relic kind="mask" :size="72" /><span>阿 瓦 隆</span><b>✦</b>
+        </button>
       </div>
-      <div class="badges">
-        <span
-          ><Relic kind="crown" :size="19" />{{ lead }} 号{{
-            lobby ? "房主" : "队长"
-          }}</span
-        >
-        <span v-if="lobby">{{ extensions }}</span>
-        <span v-if="holder"
-          ><Relic kind="lady" :size="19" />{{ holder }} 号女神</span
-        >
-        <span v-if="s.plan[q - 1]"><Repeat2 :size="14" />双兰已换阵</span
-        ><span v-else-if="threshold === 2">两败判负</span>
-      </div>
-      <section class="well" :inert="ritual">
-        <div ref="grid" class="round seats">
-          <div
-            v-if="!dialSrc"
-            class="face dialFallback"
-            aria-hidden="true"
-          ></div>
-          <img v-else :src="dialSrc" class="face" draggable="false" alt="" />
-          <div class="spell" :key="k + t.Stage">
-            <div
-              v-if="k === 'swap'"
-              class="twins"
-              :class="{ queued: swapCue === 'queued' }"
-            >
-              <Relic kind="ok" :size="45" /><Relic
-                kind="bad"
-                :size="45"
-              /><Repeat2 :size="22" />
-            </div>
-            <Relic v-else :kind="icon" :size="51" />
-            <h2>{{ heading }}</h2>
-            <div class="hair"></div>
-            <strong>{{ line }}</strong>
-          </div>
-          <button
-            v-for="n in seats"
-            class="chair"
-            :style="position(n)"
-            :class="{
-              captain: lead === n,
-              marked: active.includes(n),
-              excluded: k === 'lady' && forbidden(n),
+      <div class="ritualText">
+        <p>✦　{{ now === "night" ? "夜 幕 降 临" : "身 份 识 别" }}　✦</p>
+        <h2 :key="opening + now">
+          {{ now === "night" ? openingLabels[opening] : "你的身份牌已送达" }}
+        </h2>
+        <div class="bars" v-if="now === 'night'">
+          <i
+            v-for="n in 27"
+            :style="{
+              animationDelay: -n * 0.132 + 's',
+              height: 4 + Math.abs(Math.sin(n * 7.9)) * 18 + 'px',
             }"
-            :disabled="
-              guest || busy || blocked || changing || (picking && forbidden(n))
-            "
-            @click="choose(n)"
-            :aria-label="label(n)"
-            :aria-description="description(n)"
-            :aria-pressed="picking ? active.includes(n) : undefined"
-          >
-            <Piece
-              class="token"
-              :n="n"
-              size="100%"
-              :empty="!t.Members[n - 1]"
-              :selected="active.includes(n)"
-            >
-              <Relic v-if="lead === n" kind="crown" :size="30" class="topper" />
-              <Relic v-if="holder === n" kind="lady" :size="27" class="water" />
-              <span
-                v-if="k === 'ballot'"
-                class="seal token-vote"
-                :class="{ nay: last!.no.includes(n) }"
-                ><component
-                  :is="last!.no.includes(n) ? X : Check"
-                  :size="13"
-                  :stroke-width="3"
-              /></span>
-              <span
-                class="seal"
-                v-else-if="
-                  active.includes(n) || (lobby && t.Members[n - 1]?.Ready)
-                "
-                ><Check :size="13" :stroke-width="3"
-              /></span>
-            </Piece>
-            <span
-              v-if="!finished || seats < 9"
-              class="name"
-              :class="{ self: n === me }"
-              >{{ t.Members[n - 1]?.Name || "空位" }}</span
-            >
-            <span v-if="finished" class="endlabel" :class="{ red: red(n) }">{{
-              role(n).replace("斯洛特", "")
-            }}</span>
-          </button>
+          ></i>
         </div>
-      </section>
-      <footer :inert="ritual || busy || !connected">
-        <p class="helper" aria-live="polite">
-          <button
-            v-if="
-              lobby &&
-              host &&
-              !seatAlert &&
-              audioStatus &&
-              (!startReady || doneCount === seats)
-            "
-            @click="sound.failure ? retryAudio() : show('audio')"
-          >
-            {{ audioStatus }}
-          </button>
-          <template v-else>{{ helper }}</template>
-        </p>
-        <div class="controls" :class="{ needsAction }">
-          <button class="goldBtn" v-if="!t.Control" @click="act('claim')">
-            在此页接管
-          </button>
-          <button
-            v-else-if="guest"
-            class="goldBtn"
-            :disabled="blocked"
-            @click="show('roster')"
-          >
-            <Eye :size="16" />只读 · 身份与进度
-          </button>
-          <button
-            class="goldBtn"
-            v-else-if="t.Paused"
-            :disabled="!host"
-            @click="act('pause', { Value: false })"
-          >
-            {{ host ? "恢复对局" : "已暂停" }}
-          </button>
-          <button
-            v-else-if="waiting || observer"
-            class="mutedAction"
-            @click="show('history')"
-          >
-            查看记录
-          </button>
-          <template v-else-if="lobby">
-            <button
-              v-if="host"
-              class="mutedAction"
-              :disabled="s.people.length < 2"
-              @click="show('swap')"
-            >
-              调整座次
-            </button>
-            <button
-              v-if="host && s.people.length < seats"
-              class="goldBtn"
-              @click="s.locked ? act('lock', { Value: false }) : show('invite')"
-            >
-              {{ s.locked ? "解除锁定" : "邀请好友" }}
-            </button>
-            <button
-              v-else-if="host && doneCount === seats"
-              :disabled="t.Members.some((m) => !m.Online)"
-              class="goldBtn"
-              @click="
-                emit(
-                  'ask',
-                  '开始发牌？',
-                  '全员已准备。本局角色、规则和座次将锁定。',
-                  'start',
-                )
-              "
-            >
-              开始发牌
-            </button>
-            <button
-              v-else
-              class="goldBtn"
-              :disabled="s.people.length < seats"
-              @click="act('ready', { Value: !ready })"
-            >
-              {{ ready ? "取消准备" : "准备" }}
-            </button>
-          </template>
-          <template v-else-if="picking">
-            <button
-              class="mutedAction"
-              v-if="k === 'propose'"
-              @click="picks = []"
-              :disabled="!picks.length"
-            >
-              <RotateCcw :size="14" />清空
-            </button>
-            <button
-              class="goldBtn"
-              :class="{ ruby: k === 'kill' }"
-              :disabled="picks.length !== capacity"
-              @click="confirmPick"
-            >
-              <Relic v-if="k === 'kill'" kind="blade" :size="22" />{{
-                k === "kill"
-                  ? "核对目标"
-                  : k === "lady"
-                    ? "查验并传递"
-                    : picks.length === need
-                      ? "核对名单"
-                      : "还差 " + (need - picks.length) + " 人"
-              }}<ChevronRight :size="15" />
-            </button>
-          </template>
-          <button
-            class="goldBtn"
-            v-else-if="k === 'vote'"
-            @click="show('vote')"
-          >
-            <Relic kind="flag" :size="23" />继续表决
-          </button>
-          <template v-else-if="recap">
-            <button class="mutedAction" @click="show('history')">看记录</button>
-            <button class="goldBtn" @click="advance">
-              {{
-                k === "ballot"
-                  ? last?.pass
-                    ? "进入任务"
-                    : "重新组队"
-                  : afterText
-              }}<ChevronRight :size="15" />
-            </button>
-          </template>
-          <button
-            class="goldBtn"
-            v-else-if="k === 'mission'"
-            @click="privateView('mission')"
-          >
-            <Relic kind="ok" :size="23" />秘密出牌
-          </button>
-          <button
-            class="goldBtn"
-            v-else-if="k === 'read'"
-            @click="show('read')"
-          >
-            私下看结果
-          </button>
-          <button
-            class="goldBtn"
-            v-else-if="k === 'early'"
-            @click="show('identity')"
-          >
-            查看身份并确认
-          </button>
-          <template v-else-if="k === 'swap'"
-            ><button class="mutedAction" @click="show('identity')">
-              看身份</button
-            ><button class="goldBtn" @click="changing = false">
-              开始组队
-            </button></template
-          >
-          <template v-else-if="finished"
-            ><button
-              class="mutedAction"
-              v-if="host"
-              @click="
-                emit(
-                  'ask',
-                  '原房再来一局？',
-                  '保留座次和规则，清空本局记录。',
-                  'again',
-                )
-              "
-            >
-              再来一局</button
-            ><button class="goldBtn" @click="show('history')">
-              查看复盘
-            </button></template
-          >
-        </div>
-        <nav v-if="guest">
-          <button @click="show('rules')"><BookOpen />手册</button
-          ><button @click="show('history')"><Clock />公开记录</button
-          ><button
-            v-if="t.Control"
-            @click="
-              emit(
-                'ask',
-                '退出观战？',
-                '重新加入需要房主提供新的观战码。',
-                'leave',
-              )
-            "
-          >
-            <LogOut />退出观战
-          </button>
-        </nav>
-        <nav v-else>
-          <button v-if="lobby && host" @click="show('invite')">
-            <Link2 />邀请玩家</button
-          ><button v-else @click="emit('player', me)">
-            <UsersRound />{{ me }} 号{{ host ? " · 房主" : "" }}
-          </button>
-          <button @click="show('rules')"><BookOpen />手册</button>
-          <button v-if="canListen" @click="replayHost">
-            <component :is="sound.playing ? AudioLines : Mic" />{{
-              sound.playing ? "停止" : "主持"
-            }}
-          </button>
-          <button v-if="t.Control && t.Offer === me" @click="act('accept')">
-            <Crown />接受房主
-          </button>
-          <button v-else-if="t.Control && t.CanInherit" @click="act('inherit')">
-            <Crown />接管房间
-          </button>
-          <button v-else @click="show('menu')"><Compass />房间</button>
-        </nav>
-      </footer>
-      <section v-if="ritual" class="ritual" :class="{ dawn: now === 'deal' }">
-        <div class="between">
-          <button @click="show('menu')"><ChevronLeft :size="17" />房间</button
-          ><button @click="show('spectators')">
-            <Eye :size="16" />观战 {{ t.Spectators?.length || 0 }} 人</button
-          ><button v-if="canListen" @click="mute">
-            <component :is="sound.enabled ? Volume2 : VolumeX" :size="18" />{{
-              sound.enabled ? "有声" : "静音"
-            }}
-          </button>
-        </div>
-        <div class="nightArt">
-          <div class="orbit"></div>
-          <div class="orbit second"></div>
-          <div class="stars"></div>
-          <template v-if="now === 'night'"
-            ><div class="moon"></div>
-            <Relic kind="blade" :size="136"
-          /></template>
-          <button v-else class="cardBack" @click="show('identity')">
-            <b>✦</b><Relic kind="mask" :size="72" /><span>阿 瓦 隆</span
-            ><b>✦</b>
-          </button>
-        </div>
-        <div class="ritualText">
-          <p>✦　{{ now === "night" ? "夜 幕 降 临" : "身 份 识 别" }}　✦</p>
-          <h2 :key="opening + now">
-            {{ now === "night" ? openingLabels[opening] : "你的身份牌已送达" }}
-          </h2>
-          <div class="bars" v-if="now === 'night'">
-            <i
-              v-for="n in 27"
-              :style="{
-                animationDelay: -n * 0.132 + 's',
-                height: 4 + Math.abs(Math.sin(n * 7.9)) * 18 + 'px',
-              }"
-            ></i>
-          </div>
-          <p v-else>请遮住屏幕，独自查看</p>
-        </div>
-        <div class="controls">
-          <button v-if="now === 'night'" class="mutedAction" @click="stop()">
-            跳过开场 <ChevronsRight :size="17" /></button
-          ><button v-else class="goldBtn" @click="show('identity')">
-            查看身份牌 <ChevronRight :size="16" />
-          </button>
-        </div>
-      </section>
+        <p v-else>请遮住屏幕，独自查看</p>
+      </div>
+      <div class="controls">
+        <button v-if="now === 'night'" class="mutedAction" @click="stop()">
+          跳过开场 <ChevronsRight :size="17" /></button
+        ><button v-else class="goldBtn" @click="show('identity')">
+          查看身份牌 <ChevronRight :size="16" />
+        </button>
+      </div>
     </section>
   </div>
 </template>

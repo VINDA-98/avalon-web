@@ -44,6 +44,7 @@ func TestVacateOrRecoverExpiresOffer(t *testing.T) {
 		r.Members[1] = Member{Session: "old", Tab: "b"}
 		a := newApp(nil, "", "", "")
 		if leave {
+			r.finish("蓝", "end")
 			if err := a.manage(&r, 2, Command{Kind: "leave", Stage: r.Stage}, "b", ""); err != nil || r.Offer != 0 || r.Deputy != 0 {
 				t.Fatal("vacated seat kept authority")
 			}
@@ -54,6 +55,31 @@ func TestVacateOrRecoverExpiresOffer(t *testing.T) {
 		}
 		if r.Offer != 0 || r.NoticeRev == 0 || a.manage(&r, 2, Command{Kind: "accept", Stage: r.Stage}, "c", "") == nil {
 			t.Fatal("expired offer accepted")
+		}
+	}
+}
+func TestFourCharacterPlayerName(t *testing.T) {
+	for _, test := range []struct{ input, want string }{
+		{"  月下骑士  ", "月下骑士"}, {"ABCD", "ABCD"}, {"ＡＢ１２", "AB12"}, {"12345", ""}, {"月下骑士长", ""}, {"风\u200b月", ""}, {"A😀BC", "A😀BC"},
+	} {
+		if got := cleanName(test.input); got != test.want {
+			t.Errorf("cleanName(%q)=%q", test.input, got)
+		}
+	}
+	if cleanLabel("四个字的房间", 12) == "" {
+		t.Fatal("room title incorrectly capped")
+	}
+}
+func TestPlayerCannotLeaveLiveGame(t *testing.T) {
+	a := newApp(nil, "", "", "")
+	r := sample()
+	r.Host = 1
+	for _, p := range []string{"deal", "propose", "vote", "mission", "lady", "read", "early", "kill"} {
+		r.Phase = p
+		for i, kind := range []string{"close", "leave"} {
+			if err := a.manage(&r, i+1, Command{Kind: kind, Code: "AB", Stage: r.Stage, Rev: r.Rev}, r.Members[i].Tab, ""); err == nil {
+				t.Fatal(p, kind)
+			}
 		}
 	}
 }

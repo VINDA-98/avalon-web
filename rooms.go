@@ -17,6 +17,7 @@ type MemberView struct {
 	Color         string `json:",omitempty"`
 }
 type View struct {
+	Title                                                                                                                            string
 	NoticeRev                                                                                                                        int    `json:",omitempty"`
 	Recording                                                                                                                        string `json:",omitempty"`
 	Spectating                                                                                                                       bool
@@ -43,7 +44,7 @@ func (a *App) project(r *Room, me int, tab string) View {
 }
 func (a *App) view(r *Room, me int, control bool) View {
 	_, done := r.Votes[me]
-	v := View{ID: r.ID, Code: r.Code, Phase: r.Phase, Rev: r.Rev, Stage: r.Stage, Me: me, Host: r.Host, Offer: r.Offer, Deputy: r.Deputy, Game: r.Game, Leader: r.Leader, Quest: r.Quest, Blue: r.Blue, Red: r.Red, Rejected: r.Rejected, Lady: r.Lady, Holders: r.Holders, Assailant: r.Assailant, Target: r.Target, Count: len(r.Votes), Threshold: r.threshold(), Control: control, Spectating: me == 0, Done: done, Locked: r.Locked, Paused: r.Paused, EarlyUsed: r.EarlyUsed, Flipped: r.Flipped, Config: r.Config, Sizes: sizes[r.Config.N-5], Team: r.Team, History: r.History, Winner: r.Winner, Reason: r.Reason, Notice: r.Notice}
+	v := View{Title: r.Title, ID: r.ID, Code: r.Code, Phase: r.Phase, Rev: r.Rev, Stage: r.Stage, Me: me, Host: r.Host, Offer: r.Offer, Deputy: r.Deputy, Game: r.Game, Leader: r.Leader, Quest: r.Quest, Blue: r.Blue, Red: r.Red, Rejected: r.Rejected, Lady: r.Lady, Holders: r.Holders, Assailant: r.Assailant, Target: r.Target, Count: len(r.Votes), Threshold: r.threshold(), Control: control, Spectating: me == 0, Done: done, Locked: r.Locked, Paused: r.Paused, EarlyUsed: r.EarlyUsed, Flipped: r.Flipped, Config: r.Config, Sizes: sizes[r.Config.N-5], Team: r.Team, History: r.History, Winner: r.Winner, Reason: r.Reason, Notice: r.Notice}
 	v.WatchEnabled = r.watchEnabled()
 	if !v.Spectating {
 		v.NoticeRev = r.NoticeRev
@@ -100,7 +101,7 @@ func (r *Room) join(name, sid, tab string) error {
 		return errors.New("房间已锁定或满员，可申请找回原座")
 	}
 	if name == "" || r.named(name) > 0 || r.watchingName(name) {
-		return errors.New("请输入 1–12 个字符且不重复的昵称")
+		return errors.New("请输入 1–4 个字符且不重复的昵称")
 	}
 	av := 1
 	for slices.ContainsFunc(r.Members, func(m Member) bool { return m.Avatar == av }) {
@@ -145,6 +146,9 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		return illegal
 	}
 	owner := me == r.Host
+	if r.inGame() && (c.Kind == "leave" || c.Kind == "close") {
+		return errors.New("对局中保留座位，结算后才能离开或解散")
+	}
 	if c.Kind == "claim" {
 		if r.Rev != c.Rev {
 			return illegal
@@ -267,7 +271,7 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		r.rotate()
 	case "approve":
 		for _, req := range r.Recoveries {
-			if req.Seat == c.Seat && req.Code == c.Code && req.Until > time.Now().Unix() && c.Seat != me && r.has(c.Seat) {
+			if req.Seat == c.Seat && req.Code == c.Code && req.Until > time.Now().Unix() && r.has(c.Seat) {
 				if r.spectator(req.SID) >= 0 || slices.Contains(r.Observed, req.SID) {
 					return illegal
 				}

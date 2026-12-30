@@ -1,3 +1,4 @@
+import { register, button } from "./accounts";
 import { test, expect, type Page } from "@playwright/test";
 import { recording, cues, ballots, ballotID, partOf } from "../src/cues";
 import { randomUUID } from "node:crypto";
@@ -50,18 +51,16 @@ test("only seated players load the recording, and each track can play alone", as
   });
   const tracks = () => page.evaluate(() => (window as any).tracks);
   await page.goto(home);
-  await expect(page.locator(".arrival")).toBeVisible();
+  await expect(page.locator(".authpanel")).toBeVisible();
   for (const s of ["语音主持", "试听主持", "主持设置"])
     await expect(page.getByRole("button", { name: s })).toHaveCount(0);
-  await page.getByRole("button", { name: "加入房间" }).tap();
-  await expect(page.getByText("上帝观战")).toBeVisible();
+  await register(page, randomUUID().slice(0, 4));
   await expect(page.getByText("试听主持")).toHaveCount(0);
-  await page.goto(home);
-  await page.getByPlaceholder("怎么称呼你").fill("试听");
-  const key = page.getByPlaceholder("输入建房口令");
+  await button(page, "创建房间").tap();
+  const key = page.getByPlaceholder("房主专用");
   await key.fill("invalid-local-key");
-  await page.getByPlaceholder("单独设置密码").fill(randomUUID().slice(0, 12));
-  const submit = page.locator(".arrival button[type=submit]");
+  await page.getByPlaceholder("单独设置").fill(randomUUID().slice(0, 12));
+  const submit = page.locator(".sheet .primary");
   const invalid = page.waitForResponse(
     (r) => r.url().endsWith("/action") && r.status() === 403,
   );
@@ -147,7 +146,7 @@ test("only seated players load the recording, and each track can play alone", as
     expect((await tracks()).at(-1)).toBe(cues.swap[3]);
     await expect.poll(() => downloads).toBe(5);
     await expect.poll(() => images).toBe(2);
-    await expect(page.locator("img.face")).toBeVisible();
+    await expect(page.locator(".wheel[data-loaded=true]")).toBeVisible();
     await sample.tap();
     await toggle("场景音效");
     // A ballot supersedes the invitation. A quick inspection and handoff
@@ -373,7 +372,7 @@ test("only seated players load the recording, and each track can play alone", as
         });
     }, room);
   }
-  await expect(page.locator(".arrival")).toBeVisible();
+  await expect(page.locator(".hallbody")).toBeVisible();
   await expect(page.getByRole("button", { name: "语音主持" })).toHaveCount(0);
   expect(await mediaStatus(page, room)).toBe(403);
 });
@@ -381,7 +380,7 @@ test("public cues only use the first tied re-proposal and a public assassination
   page,
 }) => {
   await page.goto(home);
-  await expect(page.locator(".arrival")).toBeVisible();
+  await expect(page.locator(".authpanel")).toBeVisible();
   const actual = await page.evaluate(async () => {
     const { phaseCues } = await import("/src/round.ts");
     const tie = { Pass: false, Yes: [1, 2, 3, 4] };

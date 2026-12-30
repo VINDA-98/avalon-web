@@ -6,6 +6,8 @@ import { primary } from "./ui";
 type Preferences = Pick<Config, "Twins" | "Lady" | "Mordred" | "Oberon">;
 const props = defineProps<{
   initial: Config;
+  compact?: boolean;
+  message?: string;
   seated: number;
   pending?: Partial<Preferences>;
 }>();
@@ -148,7 +150,77 @@ function setFirst(i: number) {
 }
 </script>
 <template>
-  <div class="stack">
+  <div v-if="compact">
+    <div class="row between line">
+      <b>玩家人数</b>
+      <div class="stepper">
+        <button
+          :disabled="cfg.N <= 5"
+          aria-label="减少人数"
+          @click="resize(cfg.N - 1)"
+        >
+          −</button
+        ><b>{{ cfg.N }}</b
+        ><button
+          :disabled="cfg.N === 10"
+          aria-label="增加人数"
+          @click="resize(cfg.N + 1)"
+        >
+          +
+        </button>
+      </div>
+    </div>
+    <div class="row between">
+      <h4>本桌扩展</h4>
+      <button class="text" @click="applyPreset(true)">标准局</button
+      ><button class="text" @click="applyPreset()">恢复推荐</button>
+    </div>
+    <div class="pills">
+      <button
+        v-for="k in groups[0].keys"
+        :disabled="locked(k)"
+        :aria-pressed="cfg[k]"
+        :class="{ on: cfg[k] }"
+        @click="toggle(k)"
+      >
+        {{ options[k] }}
+      </button>
+    </div>
+    <small v-if="small">双兰和湖中女神需 7 人以上</small>
+    <details>
+      <summary>首任队长与角色 · 蓝 {{ cfg.N - red }} / 红 {{ red }}</summary>
+      <label
+        >首任队长<select v-model.number="cfg.First">
+          <option :value="0">随机</option>
+          <option v-for="i in cfg.N" :value="i">{{ i }} 号</option>
+        </select></label
+      >
+      <div class="pills">
+        <button
+          v-for="k in groups[1].keys"
+          :class="{ on: cfg[k] }"
+          @click="toggle(k)"
+        >
+          {{ options[k] }}
+        </button>
+      </div>
+      <p v-for="row in lineup" class="small">{{ row }}</p>
+    </details>
+    <p class="small" v-if="note">{{ note }}</p>
+    <p class="error" role="alert" v-if="issue || message">
+      {{ issue || message }}
+    </p>
+    <div class="end">
+      <button
+        class="primary"
+        :disabled="busy || !!issue"
+        @click="emit('save', { ...cfg }, { ...pending })"
+      >
+        创建房间
+      </button>
+    </div>
+  </div>
+  <div v-else class="stack">
     <div class="surface p-4">
       <div class="apart mb-3 small-text">
         <b class="text-ink dark:text-white text-base"

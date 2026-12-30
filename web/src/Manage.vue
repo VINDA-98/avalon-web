@@ -82,7 +82,7 @@ const canSubmit = computed(
 );
 function inactive(i: number) {
   if (!t.value) return true;
-  if (panel.value === "swap") return false;
+  if (["swap", "approve"].includes(panel.value)) return false;
   return (
     t.value.Me === i ||
     (["transfer", "deputy"].includes(panel.value) &&
@@ -229,6 +229,7 @@ async function copy(s: string) {
                   :size="19" /></template
             ></van-cell>
             <van-cell
+              v-if="t.Paused"
               title="中止本局"
               is-link
               @click="
@@ -258,6 +259,7 @@ async function copy(s: string) {
           ></van-cell>
         </van-cell-group>
         <van-button
+          v-if="lobby || t.Phase === 'result'"
           type="danger"
           plain
           class="subaction self-center"
@@ -266,17 +268,12 @@ async function copy(s: string) {
         >
       </template>
       <van-button
-        v-else
+        v-else-if="lobby || t.Phase === 'result'"
         type="danger"
         plain
         class="subaction self-center"
         @click="
-          emit(
-            'ask',
-            '确认退出房间？',
-            '重进要填写昵称和密码。局中原席冻结，须请房主核对身份后找回。',
-            'leave',
-          )
+          emit('ask', '确认退出房间？', '再次入座需重新验证房间密码。', 'leave')
         "
         >退出房间</van-button
       >
@@ -309,7 +306,7 @@ async function copy(s: string) {
               ? "房间已锁定，仅支持原座找回"
               : t.Members.length === t.Config.N
                 ? "全员已入座，请关闭二维码并准备"
-                : "扫码后填写昵称和房间密码"
+                : "扫码登录后验证房间密码"
           }}
         </p>
       </div>
@@ -436,9 +433,9 @@ async function copy(s: string) {
           v-else
           v-model="text"
           label="新昵称"
-          maxlength="12"
+          maxlength="4"
           show-word-limit
-          placeholder="输入昵称"
+          placeholder="输入 1–4 个字符"
         />
       </van-cell-group>
       <van-button

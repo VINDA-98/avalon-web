@@ -33,7 +33,7 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
   };
   const members = () =>
     Array.from({ length: state.Config.N }, (_, i) => ({
-      Name: "超长昵称用来验证截断" + i,
+      Name: "月下骑" + "一二三四五六七八九十"[i],
       Avatar: i + 1,
       Online: true,
       Role: state.Phase === "result" ? "派西维尔" : undefined,
@@ -62,7 +62,9 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
     for (const phase of ["vote", "result"]) {
       state.Phase = phase;
       await page.goto(origin);
-      await expect(page.locator(".seats button")).toHaveCount(n);
+      await expect(
+        page.locator(phase === "vote" ? ".seats button" : ".reveal button"),
+      ).toHaveCount(n);
       for (const [width, height] of [
         [320, 620],
         [390, 844],
@@ -89,6 +91,7 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
             44,
           );
         }
+        if (phase === "result") continue;
         const collisions = await page.locator(".seats").evaluate((el) => {
           const buttons = [...el.querySelectorAll("button")];
           return buttons.flatMap((b, i) => {
@@ -111,7 +114,7 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
         expect(collisions, [n, width, phase].join(" / ")).toEqual([]);
         if (n === 10 && width !== 768)
           await page.screenshot({
-            path: "../.local/atlas/" + phase + width + ".png",
+            path: "../.local/citadel/qa/" + phase + width + ".png",
           });
       }
     }
@@ -227,7 +230,7 @@ test("a delayed proposal response cannot swallow the captain's vote", async ({
   await page.locator(".seats button").first().click();
   await page.locator(".seats button").nth(1).click();
   await expect.poll(() => !!notify).toBe(true);
-  await button("核对名单").click();
+  await button("举旗组队").click();
   await button("提交名单").click();
   try {
     await button("反对").click();

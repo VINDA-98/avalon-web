@@ -33,18 +33,18 @@ type limit struct {
 	n  int
 }
 type App struct {
-	tracks              map[string]track
-	audioKey            []byte
-	db                  *pgxpool.Pool
-	origin, key, pepper string
-	slots               chan struct{}
-	started             time.Time
-	mu                  sync.Mutex
-	seen                map[string]time.Time
-	limits              map[string]limit
-	streams             map[chan bool]string
-	offline             map[string]time.Time
-	admin               adminState
+	tracks                          map[string]track
+	audioKey                        []byte
+	db                              *pgxpool.Pool
+	origin, key, pepper, inviteHash string
+	slots                           chan struct{}
+	started                         time.Time
+	mu                              sync.Mutex
+	seen                            map[string]time.Time
+	limits                          map[string]limit
+	streams                         map[chan bool]string
+	offline                         map[string]time.Time
+	admin                           adminState
 }
 
 func env(k, def string) string {
@@ -196,12 +196,7 @@ func dbfail(w http.ResponseWriter, e error) {
 	fail(w, 503, "服务暂时繁忙，请重新同步")
 }
 func (a *App) cookie(w http.ResponseWriter, q *http.Request, issue bool) string {
-	secure := strings.HasPrefix(a.origin, "https://")
-	name := "avalon"
-	if secure {
-		name = "__Host-avalon"
-	}
-	c, e := q.Cookie(name)
+	c, e := q.Cookie(a.cookieName())
 	var raw string
 	if e == nil {
 		v, s, _ := strings.Cut(c.Value, ".")
@@ -214,9 +209,32 @@ func (a *App) cookie(w http.ResponseWriter, q *http.Request, issue bool) string 
 			return ""
 		}
 		raw = token(32)
-		http.SetCookie(w, &http.Cookie{Name: name, Value: raw + "." + sign(a.pepper, "cookie"+raw), HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, Path: "/", MaxAge: 86400 * 7})
+		a.setBrowser(w, raw)
 	}
 	return sign(a.pepper, "sid"+raw)
+}
+
+// The signed browser identifier is not the login lifetime. PostgreSQL
+// checks the rolling deadline and active seat on every protected request.
+func (a *App) refreshBrowser(w http.ResponseWriter, q *http.Request, sid string) {
+	c, e := q.Cookie(a.cookieName())
+	if e != nil {
+		return
+	}
+	raw, _, ok := strings.Cut(c.Value, ".")
+	if ok && sign(a.pepper, "sid"+raw) == sid {
+		a.setBrowser(w, raw)
+	}
+}
+func (a *App) cookieName() string {
+	if strings.HasPrefix(a.origin, "https://") {
+		return "__Host-avalon"
+	}
+	return "avalon"
+}
+func (a *App) setBrowser(w http.ResponseWriter, raw string) {
+	secure := strings.HasPrefix(a.origin, "https://")
+	http.SetCookie(w, &http.Cookie{Name: a.cookieName(), Value: raw + "." + sign(a.pepper, "cookie"+raw), HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, Path: "/", MaxAge: 86400 * 90})
 }
 func (a *App) api(w http.ResponseWriter, q *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -226,6 +244,21 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 	if path == "view" && q.Method == "GET" {
 		sid := a.cookie(w, q, true)
 		tab := q.Header.Get("X-Tab")
+		response := map[string]any{"CSRF": sign(a.pepper, "csrf"+sid), "View": nil, "Account": nil}
+		u, err := a.account(ctx, sid, true, q.Header.Get("X-Resume") == "1" && len(tab) >= 12)
+		if errors.Is(err, pgx.ErrNoRows) {
+			reply(w, response)
+			return
+		}
+		if err != nil {
+			dbfail(w, err)
+			return
+		}
+		if q.Header.Get("X-Resume") == "1" {
+			// Only refresh the already validated browser token on a foreground renewal.
+			a.refreshBrowser(w, q, sid)
+		}
+		response["Account"] = u
 		var room Room
 		e := a.db.QueryRow(ctx, "SELECT doc FROM rooms r JOIN members m ON m.room=r.id WHERE m.sid=$1", sid).Scan(&room)
 		var v *View
@@ -250,7 +283,16 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			dbfail(w, e)
 			return
 		}
-		reply(w, map[string]any{"View": v, "CSRF": sign(a.pepper, "csrf"+sid)})
+		response["View"] = v
+		if v == nil {
+			h, err := a.lobby(ctx, u)
+			if err != nil {
+				dbfail(w, err)
+				return
+			}
+			response["Hall"] = h
+		}
+		reply(w, response)
 		return
 	}
 	sid := a.cookie(w, q, false)
@@ -258,9 +300,14 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		fail(w, 403, "请从本站重新进入")
 		return
 	}
+	u, err := a.account(ctx, sid, false, false)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		dbfail(w, err)
+		return
+	}
 	if path == "events" && q.Method == "GET" {
 		var active bool
-		if a.db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM members WHERE sid=$1)", sid).Scan(&active) != nil || !active {
+		if u.ID == "" || a.db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM members WHERE sid=$1)", sid).Scan(&active) != nil || !active {
 			fail(w, 403, "会话已过期")
 			return
 		}
@@ -277,6 +324,14 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&c) != nil || decoder.Decode(&struct{}{}) != io.EOF {
 		fail(w, 400, "请求格式有误")
+		return
+	}
+	if path == "action" && (c.Kind == "login" || c.Kind == "register" || c.Kind == "logout") {
+		a.authenticate(ctx, w, q, c, sid, u)
+		return
+	}
+	if u.ID == "" {
+		fail(w, 401, "请重新登录")
 		return
 	}
 	if path == "peek" {
@@ -302,10 +357,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		fail(w, 400, "操作已失效")
 		return
 	}
-	ip := q.Header.Get("X-Real-IP")
-	if ip == "" {
-		ip = q.RemoteAddr
-	}
+	ip := source(q)
 	if !a.permit("ops"+sid, 120) {
 		fail(w, 429, "请稍后重试")
 		return
@@ -360,22 +412,32 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 	defer tx.Rollback(context.Background())
 	op := sign(sid, c.Op)
 	var r Room
+	var boundSID, boundRoom string
 	if entry {
-		if _, e = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", sid); e != nil {
+		var accountID string
+		if e = tx.QueryRow(ctx, "SELECT account FROM sessions WHERE sid=$1 FOR UPDATE", sid).Scan(&accountID); e != nil || accountID != u.ID {
+			fail(w, 401, "请重新登录")
+			return
+		}
+		if _, e = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", u.ID); e != nil {
 			dbfail(w, e)
 			return
 		}
-		var already bool
-		if e = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM members WHERE sid=$1)", sid).Scan(&already); e != nil {
+		e = tx.QueryRow(ctx, "SELECT sid,room FROM members WHERE account=$1", u.ID).Scan(&boundSID, &boundRoom)
+		if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 			dbfail(w, e)
 			return
 		}
-		if already {
+		if boundSID == sid {
 			reply(w, true)
 			return
 		}
+		if boundSID != "" && (c.Kind != "recover" || boundRoom != roomID) {
+			fail(w, 409, "该账号已入座，请在原设备继续或申请换机")
+			return
+		}
 	}
-	name := cleanName(c.Name)
+	name := u.Name
 	old := map[string]bool{}
 	oldCode := ""
 	var result any = true
@@ -397,7 +459,15 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			fail(w, 409, "暂时无法新建房间，请稍后再试")
 			return
 		}
-		r = Room{ID: token(18), Host: 1, Config: c.Config, Phase: "lobby", Hash: newHash}
+		title := cleanLabel(c.Title, 12)
+		if title == "" && c.Title != "" {
+			fail(w, 400, "房间名限 1–12 个可见字符")
+			return
+		}
+		if title == "" {
+			title = name + "的圆桌"
+		}
+		r = Room{Title: title, ID: token(18), Host: 1, Config: c.Config, Phase: "lobby", Hash: newHash}
 		r.rotate()
 		e = r.join(name, sid, tab)
 	} else {
@@ -431,9 +501,15 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			} else if c.Kind == "join" {
 				e = r.join(name, sid, tab)
 			} else {
-				target := r.named(name)
-				if target == 0 || target == r.Host {
-					fail(w, 409, "无法找回该席位，房主请先移交管理权")
+				target := r.seat(boundSID)
+				if target == 0 && !r.inGame() && boundSID == "" {
+					// Legacy rematches may retain a deliberately vacated seat.
+					if n := r.named(name); n > 0 && r.Members[n-1].Session == "" {
+						target = n
+					}
+				}
+				if target == 0 {
+					fail(w, 409, "此账号没有可找回的玩家席位")
 					return
 				}
 				until := time.Now().Add(2 * time.Minute).Unix()
@@ -457,6 +533,20 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			if c.Kind == "approve" && !a.permit("approve"+sid, 6) {
 				fail(w, 429, "请稍后再试")
 				return
+			}
+			if c.Kind == "approve" && me > 0 {
+				for _, req := range r.Recoveries {
+					if req.Seat != c.Seat || req.Code != c.Code || !r.has(c.Seat) {
+						continue
+					}
+					var valid bool
+					err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sessions s WHERE s.sid=$1 AND s.expires>now() AND NOT EXISTS (SELECT FROM members WHERE sid=s.sid)
+ AND ($2='' OR EXISTS (SELECT FROM members WHERE sid=$2 AND account=s.account)))`, req.SID, r.Members[c.Seat-1].Session).Scan(&valid)
+					if err != nil || !valid {
+						fail(w, 409, "换机申请已失效")
+						return
+					}
+				}
 			}
 			if me == 0 {
 				e = r.spectatorAction(sid, tab, c)
@@ -521,7 +611,7 @@ func save(ctx context.Context, tx pgx.Tx, r *Room, old map[string]bool, code str
 	}
 	for sid := range now {
 		if !old[sid] {
-			if _, e = tx.Exec(ctx, "INSERT INTO members VALUES ($1,$2)", sid, r.ID); e != nil {
+			if _, e = tx.Exec(ctx, "INSERT INTO members(sid,room,account) VALUES ($1,$2,(SELECT account FROM sessions WHERE sid=$1))", sid, r.ID); e != nil {
 				return e
 			}
 			old[sid] = true

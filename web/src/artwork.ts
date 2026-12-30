@@ -1,5 +1,5 @@
 import { ref } from "vue";
-import lake from "./lake.webp";
+
 import roles from "./roles.webp";
 import dial from "./dial.webp";
 
@@ -119,4 +119,3 @@ function artwork(name: string, url: string) {
 }
 export const portraits = artwork("roles", roles);
 export const roundArt = artwork("dial", dial);
-void artwork("lake", lake).load();

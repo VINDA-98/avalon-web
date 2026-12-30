@@ -25,6 +25,14 @@ func TestLastBallotRetry(t *testing.T) {
 	app := newApp(db, "http://127.0.0.1:5197", "unused", token(32))
 	raw := token(32)
 	sid := sign(app.pepper, "sid"+raw)
+	uid := token(16)
+	if _, err := db.Exec(ctx, "INSERT INTO accounts(id,name,handle,verifier) VALUES($1,$1,$1,'unused')", uid); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec(ctx, "DELETE FROM accounts WHERE id=$1", uid)
+	if _, err := db.Exec(ctx, "INSERT INTO sessions(sid,account) VALUES($1,$2)", sid, uid); err != nil {
+		t.Fatal(err)
+	}
 	tab := token(14)
 	r := sample()
 	r.ID = token(18)

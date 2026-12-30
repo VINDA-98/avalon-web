@@ -54,7 +54,26 @@ export type RecordItem = {
   Result: string;
   Fails: number;
 };
+export type HallRoom = {
+  Title: string;
+  Code: string;
+  Owner: string;
+  Phase: string;
+  Seats: number;
+  N: number;
+  Spectators: number;
+  Locked: boolean;
+  WatchEnabled: boolean;
+  Twins: boolean;
+  Lady: boolean;
+  Early: boolean;
+  Mine: boolean;
+};
+type Hall = { Rooms: HallRoom[]; People: { Name: string; Status: string }[] };
+export const account = shallowRef<{ Name: string; Until: number } | null>(null);
+export const hall = shallowRef<Hall>({ Rooms: [], People: [] });
 export type Table = {
+  Title: string;
   Spectating?: boolean;
   Spectators?: { Name: string; Online: boolean }[] | null;
   WatchEnabled?: boolean;
@@ -127,7 +146,7 @@ export const invite = ref("");
 export const invitationChange = ref(0);
 function readInvitation() {
   if (!location.hash.startsWith("#join=")) return;
-  const token = location.hash.slice(6);
+  const token = location.hash.slice(6, 86);
   history.replaceState(null, "", location.pathname + location.search);
   if (!token || table.value || busy.value) return;
   hide();
@@ -257,6 +276,14 @@ export async function readRecording(
     onProgress,
   );
 }
+let returning = true;
+let lastResume = 0;
+export const rejection = ref("");
+export const retrySeconds = ref(0);
+let coolUntil = 0;
+function retryTick() {
+  retrySeconds.value = Math.max(0, Math.ceil((coolUntil - Date.now()) / 1000));
+}
 async function request(
   path: string,
   body?: unknown,
@@ -272,6 +299,7 @@ async function request(
       method: body ? "POST" : "GET",
       headers: {
         "X-Tab": tab,
+        ...(path === "view" && returning ? { "X-Resume": "1" } : {}),
         "X-CSRF": csrf,
         "Content-Type": "application/json",
       },
@@ -318,6 +346,12 @@ async function request(
       return recording.buffer;
     }
     const data = await r.json();
+    if (r.status === 429 && !account.value) {
+      coolUntil =
+        Date.now() + Number(r.headers.get("Retry-After") || 60) * 1000;
+      retryTick();
+    }
+
     if (!r.ok) throw new Error(data.Error || "操作失败");
     return data;
   } finally {
@@ -350,11 +384,24 @@ async function drain() {
 }
 async function readView() {
   try {
+    const resumeRequest = returning;
     const data = await request("view");
     const r: Table | null = data.View,
       old = table.value;
     if (document.hidden) return;
     csrf = data.CSRF;
+    if (resumeRequest) {
+      lastResume = Date.now();
+      returning = false;
+    }
+    if (account.value && !data.Account) {
+      hide();
+      recovery.value = "";
+      if (!busy.value) toast("登录已到期，请重新登录");
+    }
+    account.value = data.Account;
+    hall.value = data.Hall || { Rooms: [], People: [] };
+
     if (
       old &&
       (old.ID !== r?.ID ||
@@ -413,9 +460,14 @@ async function readView() {
     last = Date.now();
   }
 }
-export async function act(kind: string, args: object = {}) {
+export async function act(
+  kind: string,
+  args: object = {},
+  onSuccess?: () => Promise<void>,
+) {
   if (busy.value || !connected.value) return false;
   if (["mission", "early", "read", "deal"].includes(kind)) cover();
+  rejection.value = "";
   const t = table.value;
   // A socket update can open the next ballot before this HTTP request settles.
   const sourcePanel = panel.value;
@@ -440,6 +492,7 @@ export async function act(kind: string, args: object = {}) {
       Op: crypto.randomUUID(),
       ...args,
     });
+    if (onSuccess) await onSuccess();
     if (res?.Recovery) {
       recovery.value = res.Recovery;
       until.value = res.Until;
@@ -457,11 +510,16 @@ export async function act(kind: string, args: object = {}) {
     return true;
   } catch (e) {
     if (stillAtSource()) cover();
-    toast(
+    rejection.value =
       e instanceof Error && e.name === "Error"
         ? e.message
-        : "正在核对提交结果，请查看最新桌面",
-    );
+        : "连接中断，请稍后再试";
+    if (t)
+      toast(
+        e instanceof Error && e.name === "Error"
+          ? e.message
+          : "正在核对提交结果，请查看最新桌面",
+      );
     await sync();
     return false;
   } finally {
@@ -507,21 +565,27 @@ function background() {
     s.close();
   }
 }
+function resume() {
+  if (document.hidden) return;
+  if (!connected.value || Date.now() - lastResume > 1200) returning = true;
+  void sync();
+}
 document.addEventListener("visibilitychange", () =>
-  document.hidden ? background() : void sync(),
+  document.hidden ? background() : resume(),
 );
 window.addEventListener("pagehide", background);
 window.addEventListener("pageshow", () => {
-  if (loaded.value) void sync();
+  if (loaded.value) resume();
 });
 window.addEventListener("blur", cover);
 window.addEventListener("focus", () => {
-  if (!connected.value || Date.now() - last > 6000) void sync();
+  if (!connected.value || Date.now() - lastResume > 1200) resume();
 });
 window.addEventListener("offline", background);
 window.addEventListener("online", () => void sync());
 window.setInterval(() => {
   if (document.hidden) return;
+  if (retrySeconds.value) retryTick();
   if (socket && Date.now() - wsTime > 42000) socket.close();
   if (connected.value && table.value) openWS();
   if (
@@ -532,7 +596,9 @@ window.setInterval(() => {
         ? 3000
         : table.value || !connected.value
           ? 6000
-          : Infinity)
+          : account.value
+            ? 12000
+            : Infinity)
   )
     void sync();
   if (recovery.value && Date.now() > until.value * 1000) {

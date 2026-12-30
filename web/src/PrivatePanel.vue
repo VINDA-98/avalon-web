@@ -190,7 +190,7 @@ function endPeek() {
       </div>
     </div>
     <template v-if="panel === 'line'">
-      <h3 class="centered">确定由这 {{ need }} 人上车？</h3>
+      <h3 class="centered">由这 {{ need }} 人出征？</h3>
       <p class="centered small">提交后全员表决，队长也要投票。</p>
       <div class="actions">
         <button class="plain" @click="hide">返回换人</button
@@ -201,7 +201,7 @@ function endPeek() {
     </template>
     <template v-else>
       <h3 class="centered">
-        {{ panel === "vote" ? "你赞成这支队伍吗？" : "你要交出哪张任务牌？" }}
+        {{ panel === "vote" ? "你赞成这支队伍吗？" : "秘密选择你的任务牌" }}
       </h3>
       <p class="centered small">
         {{
@@ -415,7 +415,7 @@ function endPeek() {
           ? "全局仅一次。确认后无法返回，选定目标后立即结算。"
           : panel === "confirmLady"
             ? "查验当时阵营，并将女神传给对方。"
-            : "确认后立即结算。刺中梅林红方胜，否则蓝方胜。"
+            : "落刀即终局。刺中梅林红方胜，否则蓝方胜。"
       }}
     </p>
     <div class="actions">

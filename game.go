@@ -90,9 +90,10 @@ func shuffle[T any](xs []T) {
 		xs[i], xs[j] = xs[j], xs[i]
 	}
 }
-func cleanName(s string) string {
+func cleanName(s string) string { return cleanLabel(s, 4) }
+func cleanLabel(s string, max int) string {
 	s = strings.TrimSpace(norm.NFKC.String(s))
-	if len(s) == 0 || utf8.RuneCountInString(s) > 12 || strings.IndexFunc(s, func(c rune) bool { return !unicode.IsPrint(c) || unicode.Is(unicode.Cf, c) }) >= 0 {
+	if len(s) == 0 || utf8.RuneCountInString(s) > max || strings.IndexFunc(s, func(c rune) bool { return !unicode.IsPrint(c) || unicode.Is(unicode.Cf, c) }) >= 0 {
 		return ""
 	}
 	return s
@@ -120,6 +121,7 @@ type Recovery struct {
 	Until          int64
 }
 type Room struct {
+	Title                                    string
 	ID, Code, Invite, Hash                   string
 	Rev, Stage, Game                         int
 	Host, Deputy, Offer                      int
@@ -150,13 +152,13 @@ type Room struct {
 	Winner, Reason                           string
 }
 type Command struct {
-	CacheID                               string `json:",omitempty"`
-	Kind, Name, Pass, Key, Code, Op, Room string
-	Seat, Other, Stage, Rev               int
-	ReleaseLeft, Unlock                   bool
-	Team                                  []int
-	Value                                 bool
-	Config                                Config
+	CacheID                                      string `json:",omitempty"`
+	Kind, Name, Pass, Key, Code, Op, Room, Title string
+	Seat, Other, Stage, Rev                      int
+	ReleaseLeft, Unlock                          bool
+	Team                                         []int
+	Value                                        bool
+	Config                                       Config
 }
 
 func (r *Room) seat(sid string) int {
@@ -180,7 +182,7 @@ func (r *Room) resetReady() {
 }
 func (r *Room) next(s string) { r.Phase = s; r.Stage++; r.Votes = map[int]bool{} }
 func (r *Room) lobby() {
-	*r = Room{ID: r.ID, Rev: r.Rev, Code: r.Code, Hash: r.Hash, Invite: r.Invite, Config: r.Config, Members: r.Members, Spectators: r.Spectators, WatchEnabled: r.WatchEnabled, Host: r.Host, Deputy: r.Deputy, Locked: r.Locked, Stage: r.Stage, Game: r.Game, Phase: "lobby", Ops: r.Ops}
+	*r = Room{Title: r.Title, ID: r.ID, Rev: r.Rev, Code: r.Code, Hash: r.Hash, Invite: r.Invite, Config: r.Config, Members: r.Members, Spectators: r.Spectators, WatchEnabled: r.WatchEnabled, Host: r.Host, Deputy: r.Deputy, Locked: r.Locked, Stage: r.Stage, Game: r.Game, Phase: "lobby", Ops: r.Ops}
 	r.resetReady()
 }
 func initialRed(role string) bool {

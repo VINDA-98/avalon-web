@@ -52,6 +52,7 @@ func (a *App) cleanup() {
 		a.mu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		_, _ = a.db.Exec(ctx, "DELETE FROM audit WHERE created < now()-interval '30 days'")
+		_, _ = a.db.Exec(ctx, "DELETE FROM sessions s WHERE expires < now()-interval '1 day' AND NOT EXISTS (SELECT FROM members m WHERE m.sid=s.sid)")
 		rows, e := a.db.Query(ctx, "SELECT id FROM rooms")
 		valid := map[string]bool{}
 		if e == nil {
@@ -71,6 +72,10 @@ func (a *App) cleanup() {
 		for id := range valid {
 			var r Room
 			if a.db.QueryRow(ctx, "SELECT doc FROM rooms WHERE id=$1", id).Scan(&r) != nil {
+				delete(a.offline, id)
+				continue
+			}
+			if r.inGame() {
 				delete(a.offline, id)
 				continue
 			}
@@ -273,7 +278,12 @@ func main() {
 	if !strings.HasPrefix(origin, "https://") && !strings.HasPrefix(origin, "http://127.0.0.1:") {
 		log.Fatal("invalid origin")
 	}
+	// Fail the new container before readiness if the account migration is missing.
+	if _, e = db.Exec(ctx, "SELECT s.expires, a.verifier, m.account FROM sessions s, accounts a, members m LIMIT 0"); e != nil {
+		log.Fatal("account schema or grants missing")
+	}
 	a := newApp(db, origin, secret("create_hash"), secret("session_key"))
+	a.inviteHash = secret("invite_hash")
 	a.tracks = loadTracks()
 	if len(a.tracks) > 0 {
 		a.audioKey = []byte(secret("audio_key"))

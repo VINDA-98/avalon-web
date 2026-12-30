@@ -4,12 +4,16 @@ import re
 recording=re.search(r'export const recording = "([\w-]+)"', (Path(__file__).parents[1]/'src/cues.ts').read_text()).group(1)
 origin='http://127.0.0.1:5197'
 def uid():return uuid.uuid4().hex
+logins={}
 class Player:
  def __init__(self,name):
-  self.name=name
+  known=name in logins
+  self.name,secret=logins.setdefault(name,(uid()[:4],uid()))
   self.tab=uid()
   self.csrf=''
   self.client=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+  self.sync()
+  self.act('login' if known else 'register',Name=self.name,Pass=secret,Key='invite-fixture-only')
   self.sync()
  def req(self,path,data=None,exp=200):
   q=urllib.request.Request('http://127.0.0.1:18181/api/v1/'+path, None if data is None else json.dumps(data).encode(),{'Origin':origin,'Content-Type':'application/json','X-CSRF':self.csrf,'X-Tab':self.tab})
@@ -58,6 +62,9 @@ for mode in ['early','normal']:
  assert all(not m.get("Role") for m in host.sync()["Members"])
  assert sum(r["Assassin"] for r in roles)==1
  assert not host.sync()['Plan']
+ host.act('close',exp=409,Code=code[-2:])
+ players[1].act('leave',exp=409)
+ players[1].act('logout',exp=409)
  many(players,'deal')
  q=0
  while (r:=host.sync())['Phase']!='result':
@@ -75,13 +82,14 @@ for mode in ['early','normal']:
    players[-1].act('vote',Value=True)
    if q==1:
     old=players[2]
-    second=Player(old.name)
+    second=Player(next(k for k,v in logins.items() if v[0]==old.name))
     recovery=second.act('recover',Code=code,Pass=pw,Name=old.name)
     host.act('approve',Code=recovery['Recovery'],Seat=3)
     assert old.sync() is None
     old.req('peek',dict(Room=r['ID'],Kind=recording,CacheID='a'*32),403)
     assert second.peek()['Role']==roles[2]['Role']
     players[2]=second
+   players[team[0]-1].act("mission",exp=409,Value=False)
    many([players[n-1] for n in team],'mission',Value=True)
   elif phase=='lady':
    lady=players[r['Lady']-1]

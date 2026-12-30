@@ -1,0 +1,644 @@
+html,
+body,
+#app,
+.court {
+  margin: 0;
+  min-height: 100dvh;
+  background: #07111e;
+  color: #eef3fb;
+  font:
+    15px/1.35 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    "Microsoft Yahei",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+body:has(#citadel .backdrop),
+body:has(.openingStage) {
+  overflow: hidden;
+}
+.loadingNight,
+.openingStage {
+  position: fixed;
+  display: grid;
+  place-items: center;
+  inset: 0;
+  z-index: 8;
+  container-type: size;
+  background: #071526;
+}
+.openingStage .ritual {
+  background:
+    linear-gradient(#0309177a, #030a1edb),
+    url("./avalon.webp") center/cover;
+}
+#citadel {
+  color-scheme: dark;
+  line-height: normal;
+}
+#citadel.day :is(.sheet, .side, .history, .authpanel, .rooms) {
+  color: #173451;
+  color-scheme: light;
+}
+#citadel .seat {
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+}
+#citadel .seat:not(.excluded):disabled {
+  opacity: 1;
+}
+#citadel .excluded {
+  opacity: 0.47;
+}
+#citadel .num {
+  flex-shrink: 0;
+}
+#citadel .num .insignia {
+  position: absolute;
+  right: -4px;
+  bottom: 0;
+  background: #145674;
+  border: 1px solid #a2e5ff;
+  color: white;
+  border-radius: 50%;
+  padding: 2px;
+}
+#citadel .insignia.nay {
+  background: #912e46;
+  border-color: #fda;
+}
+#citadel .wheel {
+  background-size: contain;
+}
+#citadel .targeting .pick .num {
+  background: radial-gradient(#a43b45, #490e24);
+  color: #fff0cd;
+  box-shadow: 0 0 17px #fc4c45;
+}
+#citadel .sight {
+  position: absolute;
+  width: 152%;
+  height: 152%;
+  color: #ffa177;
+  animation: lockOn 0.38s ease-out;
+}
+@keyframes lockOn {
+  from {
+    transform: scale(1.4) rotate(60deg);
+    opacity: 0.2;
+  }
+}
+#citadel .spell {
+  text-align: center;
+  pointer-events: none;
+}
+#citadel .spell small {
+  max-width: 94%;
+  text-wrap: balance;
+}
+#citadel .spell h2 {
+  font: 700 clamp(17px, 4.8vw, 25px)/1.15 var(--font);
+  letter-spacing: 0.035em;
+}
+#citadel .seat .name {
+  flex-shrink: 0;
+}
+#citadel .phaseHelp {
+  font-size: 14px;
+}
+#citadel .room-code {
+  max-width: 70%;
+  white-space: nowrap;
+  gap: 4px;
+}
+#citadel .room-code span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  max-width: 13em;
+}
+#citadel .room-code small {
+  font-size: 12px;
+  color: var(--dim);
+  letter-spacing: 0.045em;
+}
+#citadel .gamewrap footer {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  width: 100%;
+  margin: 14px 0 4px;
+}
+#citadel footer .helper {
+  line-height: 1.55;
+  font-size: 13px;
+  color: #d0def0;
+  max-width: 100%;
+}
+#citadel footer .helper button {
+  color: var(--gold);
+}
+#citadel footer .actionzone {
+  margin: 0;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+#citadel footer nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+#citadel footer nav button {
+  color: #b1c6dc;
+  font-size: 13px;
+  gap: 5px;
+  min-height: 44px;
+}
+#citadel footer nav svg {
+  width: 17px;
+}
+#citadel footer .primary,
+#citadel footer .outline {
+  padding-inline: 17px;
+  min-height: 42px;
+}
+#citadel footer .primary.danger {
+  color: #ffebd7;
+  border: 1px solid #d78974;
+  background: linear-gradient(#963d42, #5b192a);
+  box-shadow:
+    0 3px 18px #c61b3033,
+    inset 0 0 0 3px #631d2a,
+    inset 0 0 0 4px #efb39665;
+  letter-spacing: 0.07em;
+}
+#citadel .gamehead .eye,
+#citadel .tool,
+#citadel .mobile.identity {
+  min-height: 44px;
+}
+#citadel .tool {
+  min-width: 44px;
+}
+#citadel.game .bar {
+  gap: 6px;
+}
+#citadel .reveal button {
+  justify-items: start;
+  align-items: center;
+  white-space: normal;
+  opacity: 1;
+}
+#citadel .reveal button b {
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#citadel .reveal small.red {
+  color: #ff9b9a;
+}
+#citadel .reveal small.blue {
+  color: #96caff;
+}
+#citadel .twins .portrait {
+  position: relative;
+}
+#citadel .twins {
+  gap: 45px;
+}
+#citadel .twins svg {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 42%;
+  color: var(--gold);
+}
+#citadel .history p {
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+#citadel .journey small.gold {
+  color: #ffda90;
+}
+#citadel .sheet .tabs button {
+  white-space: nowrap;
+}
+#citadel .searchbar {
+  position: relative;
+}
+#citadel .searchbar .refresh {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+#citadel .searchbar {
+  padding-right: 48px;
+}
+#citadel .sheet {
+  background:
+    linear-gradient(160deg, #0d233af5, #0a182bed),
+    var(--art) center/cover;
+}
+#citadel .sheet h4 {
+  margin-top: 10px;
+}
+#citadel .room .desc b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#citadel .room .sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#citadel .sheet .end button {
+  padding-inline: 20px;
+}
+#citadel .sheet .joinhead h3 {
+  overflow-wrap: anywhere;
+}
+#citadel .sbody {
+  overflow-wrap: anywhere;
+}
+#citadel .identity {
+  white-space: nowrap;
+}
+@media (max-width: 740px) {
+  #citadel .searchbar {
+    padding-right: 0;
+  }
+  #citadel .gamewrap footer {
+    gap: 6px;
+    margin-top: 9px;
+  }
+  #citadel .roundtable {
+    width: min(100%, 46svh, 440px);
+    min-width: min(100%, 288px);
+    margin-top: 14px;
+  }
+  #citadel .gamehead {
+    padding: 0;
+  }
+  #citadel .tablecol {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  #citadel .gamehead .room-code {
+    max-width: 68%;
+  }
+  #citadel .gamehead .room-code span {
+    max-width: 24vw;
+  }
+  #citadel .gamegrid {
+    padding-bottom: 4px;
+  }
+  #citadel .rail .eyebrow {
+    font-size: 11px;
+  }
+  #citadel .rail h2 {
+    font-size: 25px;
+  }
+  #citadel .special {
+    min-height: 280px;
+    padding: 12px 0;
+  }
+  #citadel .seat .name {
+    line-height: 1.13;
+  }
+  #citadel .identity {
+    top: 0;
+    left: 0;
+  }
+}
+@media (max-width: 370px), (max-height: 700px) {
+  #citadel .roundtable .num {
+    width: 38px;
+    font-size: 18px;
+  }
+  #citadel .seat .name {
+    font-size: 10px;
+  }
+  #citadel .spell {
+    gap: 3px;
+  }
+  #citadel .spell .relic {
+    height: 28px;
+  }
+  #citadel .rail .journey {
+    margin-top: 7px;
+  }
+  #citadel .gamewrap footer {
+    margin-top: 6px;
+  }
+  #citadel .gamewrap .helper {
+    font-size: 12px;
+  }
+  #citadel.game .bar {
+    height: 48px;
+  }
+  #citadel .gamewrap footer nav {
+    gap: 13px;
+  }
+}
+.van-overlay {
+  backdrop-filter: blur(7px);
+  background: #030a16a8;
+}
+.van-theme-dark .court :is(.van-popup, .sheet-head, .van-dialog) {
+  background:
+    linear-gradient(145deg, #10243af5, #08182cfa),
+    url("./avalon.webp") center/cover;
+}
+.van-theme-dark .court .van-dialog .van-button {
+  background: #152941;
+  color: #fae1aa !important;
+}
+.van-theme-dark .court .van-dialog .van-dialog__cancel {
+  color: #c2d2e4 !important;
+}
+.van-theme-dark .court .van-cell-group,
+.van-theme-dark .court .surface {
+  border: 1px solid #a6c7f424;
+  background: #13273e;
+}
+.van-theme-dark .court .van-cell-group .van-cell {
+  background: transparent;
+}
+.van-theme-dark .court .sheet-head h2,
+.van-theme-dark .nw .bar h2 {
+  color: #ffe2ac;
+}
+.van-theme-dark .nw .panel:not(.secret-panel),
+.nw .panel.secret-panel {
+  background:
+    linear-gradient(152deg, #132b46f8, #09162df2),
+    url("./avalon.webp") center/cover;
+  color: #f4f6fb;
+}
+.nw .panel .options button {
+  border-radius: 15px;
+  overflow: hidden;
+  isolation: isolate;
+  animation: dealIn 0.28s ease-out both;
+}
+.nw .panel .options button.yes,
+.nw .panel .options button.ok {
+  color: #d8eeff;
+  background:
+    radial-gradient(ellipse at center top, #245a88ba, #0c243fff),
+    url("./avalon.webp") 42% 40% / cover;
+  box-shadow:
+    inset 0 0 0 3px #0b223e,
+    inset 0 0 0 4px #9bcdf575,
+    0 8px 22px #0003;
+  border: 1px solid #7eb0da;
+}
+.nw .panel .options button:is(.no, .bad) {
+  background:
+    radial-gradient(ellipse at center top, #a53f50b0, #38142eff),
+    url("./avalon.webp") 75% 40% / cover;
+  color: #ffe4d6;
+  border-color: #d18387;
+  box-shadow:
+    inset 0 0 0 3px #361428,
+    inset 0 0 0 4px #ffb2ab70,
+    0 8px 22px #0003;
+}
+.nw .panel .options button.chosen {
+  outline: 2px solid #ffdc9b;
+  outline-offset: 3px;
+  box-shadow:
+    inset 0 0 0 3px #13283a,
+    inset 0 0 0 4px #ffdf9dda,
+    0 0 22px #ffcb6a47;
+}
+.nw .panel .options:not(.cards) button:before,
+.nw .panel .options:not(.cards) button:after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  transform: rotate(45deg);
+  background: #ffe4a3;
+  box-shadow: 0 0 9px #ffce83;
+}
+.nw .panel .options:not(.cards) button:after {
+  inset: auto 12px 12px auto;
+}
+.nw .panel .options button span {
+  font-family: var(--serif);
+  color: inherit;
+  letter-spacing: 0.12em;
+}
+.nw .panel :is(.actions .primary, .actions .plain, .assassin),
+.court .van-button.action {
+  border-radius: 12px;
+  min-height: 40px;
+  min-width: 90px;
+  max-width: fit-content;
+  padding: 0 18px;
+}
+.nw .panel .actions .primary:enabled,
+.nw .panel .primary:enabled,
+.court .van-button.action:enabled {
+  color: #142438 !important;
+  border: 1px solid #ffe9bc !important;
+  background: linear-gradient(#ffebc3, #e0b372) !important;
+  box-shadow:
+    inset 0 0 0 2px #c39047,
+    inset 0 0 0 3px #fae8b9;
+}
+.nw .panel .primary:disabled {
+  background: #31475f;
+  color: #ccdaed;
+}
+.van-theme-dark .nw .panel .actions .plain {
+  background: #0c1d2dab;
+  border: 1px solid #98acc079;
+  color: #cbd7e9;
+}
+.nw .panel .assassin {
+  margin-inline: auto;
+  border: 1px solid #f6a488;
+  box-shadow:
+    inset 0 0 0 3px #5a2036,
+    inset 0 0 0 4px #f7c58c66;
+}
+@keyframes dealIn {
+  from {
+    transform: perspective(500px) rotateY(32deg) translateY(6px);
+    opacity: 0.25;
+  }
+}
+.court.still *,
+.court.still *:after,
+.court.still *:before {
+  animation: none !important;
+  transition: none !important;
+}
+
+.nw .panel .actions .primary.danger:enabled {
+  color: #ffe1c9 !important;
+  background: linear-gradient(#a6454a, #591628) !important;
+  border-color: #e3a58f !important;
+  box-shadow:
+    inset 0 0 0 3px #741f36,
+    inset 0 0 0 4px #fcc8936b;
+}
+#citadel .phaseHelp {
+  max-width: 100%;
+}
+#citadel .gamewrap .endgame button {
+  overflow: hidden;
+}
+#citadel .endgame .reveal {
+  align-items: stretch;
+}
+#citadel .eye {
+  white-space: nowrap;
+}
+@media (max-width: 740px) and (max-height: 720px) {
+  #citadel.game .roundtable {
+    margin-top: 7px;
+    width: min(100%, 43svh);
+    min-width: min(100%, 260px);
+  }
+  #citadel.game .gamewrap footer {
+    gap: 2px;
+  }
+  #citadel.game .gamewrap footer nav {
+    min-height: 38px;
+  }
+  #citadel.game .rail h2 {
+    font-size: 22px;
+  }
+  #citadel.game .endgame {
+    gap: 8px;
+    padding: 5px 0;
+  }
+  #citadel.game .reveal button {
+    padding: 5px 9px;
+  }
+  #citadel.game .endgame .ico {
+    height: 26px;
+  }
+}
+#citadel .own .num {
+  outline: 1px solid #fedda3;
+  outline-offset: 3px;
+}
+#citadel .seat .name {
+  max-width: calc(100% + 8px);
+  letter-spacing: 0;
+  padding-inline: 3px;
+}
+@media (max-width: 370px) {
+  #citadel .seat .name {
+    font-size: 10px;
+  }
+}
+@media (max-width: 740px) and (max-height: 720px) {
+  #citadel .gamewrap .rail .journey {
+    margin: 4px auto 0;
+  }
+  #citadel.game .bar {
+    height: 44px;
+  }
+  #citadel .gamehead .eye {
+    min-height: 38px;
+  }
+  #citadel.game .endgame .reveal {
+    gap: 4px;
+  }
+  #citadel .gamewrap .endgame .reveal b {
+    font-size: 13px;
+  }
+  #citadel .gamewrap footer nav button {
+    min-height: 36px;
+  }
+}
+@media (max-width: 740px) {
+  #citadel.p-result .rail :is(.phaseHelp, h2) {
+    display: none;
+  }
+  #citadel.p-result .journey small.gold {
+    color: #ffda90;
+  }
+  #citadel.p-result .special {
+    gap: 9px;
+  }
+}
+@media (max-width: 740px) and (max-height: 720px) {
+  #citadel.p-result .journey small {
+    display: none;
+  }
+  #citadel.p-result .special > .ico {
+    display: none;
+  }
+  #citadel.p-result .special {
+    padding: 8px 0 0;
+    min-height: 0;
+  }
+  #citadel.p-result .reveal button {
+    padding: 6px;
+  }
+  #citadel.p-result footer .helper {
+    display: none;
+  }
+}
+
+.nw .panel .strip {
+  gap: clamp(4px, 1.6cqw, 10px);
+}
+.nw .panel .strip > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 0 1 18%;
+  max-width: 19%;
+  min-width: 0;
+}
+.nw .panel .strip p {
+  font-size: clamp(11px, 3.35cqw, 13px);
+  white-space: nowrap;
+  overflow: visible;
+}
+#citadel.game .seat.captain .num {
+  border-color: #f6d69e;
+}
+#citadel.game .roundtable .coronet {
+  top: -13px;
+}
+#citadel .roundtable .drop {
+  left: -8px;
+  bottom: 0;
+}
+#citadel .dense .name {
+  padding-inline: 2px;
+}
+@media (max-width: 740px) and (max-height: 720px) {
+  #citadel.game .roundtable {
+    margin-top: 18px;
+  }
+  #citadel.game .roundtable .coronet {
+    top: -12px;
+    height: 18px;
+  }
+  #citadel.game .journey div {
+    gap: 1px;
+  }
+  #citadel.game .roundtable .drop {
+    left: -6px;
+    bottom: -3px;
+  }
+  #citadel.game .middle h2 {
+    font-size: 16px;
+  }
+}
