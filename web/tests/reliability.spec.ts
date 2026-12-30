@@ -5,6 +5,17 @@ test.use({
   hasTouch: true,
   viewport: { width: 390, height: 844 },
 });
+// Vite can append a timestamp after a hot reload. Read the same module
+// instance as the running page, including its query string.
+async function moduleURL(page: Page, path: string) {
+  return page.evaluate((path) => {
+    const entry = performance
+      .getEntriesByType("resource")
+      .find((e) => new URL(e.name).pathname === path);
+    if (!entry) throw Error("module not loaded: " + path);
+    return entry.name;
+  }, path);
+}
 async function fixture(page: Page, opts: object = {}) {
   const view = {
     ID: "demo",
@@ -56,9 +67,10 @@ async function fixture(page: Page, opts: object = {}) {
     btn: (name: string) => page.getByRole("button", { name, exact: true }),
     update: async (changes: object) => {
       Object.assign(view, changes);
-      await page.evaluate(async () => {
-        await (await import("/src/client.ts")).sync();
-      });
+      await page.evaluate(
+        async (url) => (await import(url)).sync(),
+        await moduleURL(page, "/src/client.ts"),
+      );
     },
   };
 }
@@ -99,9 +111,10 @@ test("a new swap is handled once even when stages coalesce or resume", async ({
   await expect(
     page.getByText("本轮双兰已换阵，请先确认当前阵营"),
   ).toBeVisible();
+  const url = await moduleURL(page, "/src/audio.ts");
   expect(
-    await page.evaluate(async () => (await import("/src/audio.ts")).sound.line),
-  ).toContain("转换阵营");
+    await page.evaluate(async (url) => (await import(url)).sound.line, url),
+  ).toBe("兰斯洛特，本轮转换阵营。确认组队信息，请投票。");
 });
 test("standard rules and a rejected proposal do not imply play", async ({
   page,
@@ -126,9 +139,10 @@ test("standard rules and a rejected proposal do not imply play", async ({
   await btn("手册").tap();
   await btn("基础规则").tap();
   await expect(page.getByRole("dialog")).not.toContainText("女神查验完毕");
-  await page.evaluate(async () => {
-    (await import("/src/client.ts")).hide();
-  });
+  await page.evaluate(
+    async (url) => (await import(url)).hide(),
+    await moduleURL(page, "/src/client.ts"),
+  );
   await btn("投票记录").tap();
   await btn("按玩家").tap();
   await expect(page.getByText(/入选提案 · 未出征/)).toBeVisible();
