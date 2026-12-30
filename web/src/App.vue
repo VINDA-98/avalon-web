@@ -19,6 +19,7 @@ import {
   table as t,
   connected,
   verifying,
+  confirmingLeave,
   initialFailure,
   restoring,
   parked,
@@ -152,6 +153,7 @@ function ask(
   if (!state || busy.value) return;
   releaseLeft.value = true;
   keepLocked.value = true;
+  confirmingLeave.value = kind === "leave" && state.Phase === "lobby";
   pending.value = {
     question,
     detail,
@@ -166,7 +168,11 @@ async function submit() {
   const action = pending.value;
   if (!action || panel.value !== "confirm" || !connected.value || busy.value)
     return;
-  if (action.id !== t.value?.ID || action.stage !== t.value.Stage) {
+  if (
+    action.id !== t.value?.ID ||
+    (action.stage !== t.value.Stage &&
+      !(confirmingLeave.value && t.value.Phase === "lobby"))
+  ) {
     hide();
     toast("桌面已变化，请重新选择");
     return;
@@ -274,7 +280,10 @@ watch(panel, async (key, old) => {
     (old === "depart" && ["transfer", "close"].includes(key))
       ? old
       : "";
-  if (key !== "confirm") pending.value = undefined;
+  if (key !== "confirm") {
+    pending.value = undefined;
+    confirmingLeave.value = false;
+  }
   await nextTick();
   const sheet = document.querySelector<HTMLElement>(".sheet");
   if (key) {

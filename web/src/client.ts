@@ -144,6 +144,7 @@ export const busy = ref(false),
   recovery = ref(""),
   until = ref(0);
 export const verifying = ref(false);
+export const confirmingLeave = ref(false);
 export const initialFailure = ref(false);
 export const restoring = ref(false);
 export const parked = computed(() => !!table.value?.Parked);
@@ -461,26 +462,31 @@ async function readView() {
         old.Done !== r?.Done ||
         r.Paused !== old.Paused)
     ) {
-      // Keep the host's QR code up as guests arrive. Only public views
-      // can follow stage changes without closing.
+      // Arrivals and departures reset ready status and bump Stage. Seats can
+      // renumber, so compare ownership rather than just the host's old index.
+      const isOwner = !!r && r.Host === r.Me;
+      const wasOwner = old.Host === old.Me;
       const sameTable =
         r &&
         r.ID === old.ID &&
         r.Control === old.Control &&
-        r.Host === old.Host &&
+        isOwner === wasOwner &&
         r.Parked === old.Parked &&
         r.Game === old.Game &&
         r.Paused === old.Paused;
-      const receivingGuests =
-        panel.value === "invite" && r?.Invite && r.Phase === "lobby";
+      const rosterChange =
+        old.Phase === "lobby" &&
+        r?.Phase === "lobby" &&
+        ((panel.value === "invite" && !!r.Invite) ||
+          (panel.value === "depart" && isOwner) ||
+          (panel.value === "confirm" && confirmingLeave.value));
       if (
         !sameTable ||
-        (!receivingGuests && !["history", "latest"].includes(panel.value))
+        (!rosterChange && !["history", "latest"].includes(panel.value))
       )
         hide();
       if (!r && !busy.value) toast("本桌已结束或座位已变更，已返回大厅");
-      if (r && old.Host === old.Me && r.Host !== old.Host)
-        toast("管理权已移交，可从左上角返回大厅");
+      if (r && wasOwner && !isOwner) toast("管理权已移交，可从左上角返回大厅");
       if (r && old.Stage !== r.Stage)
         document.getElementById("screen")?.scrollTo(0, 0);
     }

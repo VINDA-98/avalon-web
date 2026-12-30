@@ -81,6 +81,18 @@ test("invites require control, survive QR errors and close on transfer", async (
   view.Invite = "fixture";
   view.Rev++;
   await update();
+  await button(page, "返回大厅").tap();
+  await expect(button(page, "保留房间并返回")).toBeVisible();
+  const second = view.Members.pop()!;
+  view.Rev++;
+  view.Stage++;
+  await update();
+  await expect(page.locator(".departure")).toContainText("1 / 8");
+  await button(page, "留在圆桌").tap();
+  view.Members.push(second);
+  view.Rev++;
+  view.Stage++;
+  await update();
   await button(page, "邀请玩家").tap();
   await expect(button(page, "重试二维码")).toBeVisible();
   await expect(button(page, "复制邀请链接")).toBeEnabled();
