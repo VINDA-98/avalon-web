@@ -126,6 +126,7 @@ type Room struct {
 	Rev, Stage, Game                         int
 	Host, Deputy, Offer                      int
 	Locked, Paused                           bool
+	HostAway                                 bool
 	Notice                                   string
 	NoticeRev                                int
 	Config                                   Config

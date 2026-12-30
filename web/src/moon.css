@@ -1,0 +1,405 @@
+/* Shared hand controls across the hall, Vant sheets and the round table. */
+.court {
+  --moon-line: #afcbea42;
+  --moon-gold: #ffe5ae;
+  --moon-edge:
+    inset 0 0 0 1px #fff0c9, inset 0 0 0 3px #af7b3e66, 0 4px 14px #0208154d;
+  --moon-btn: linear-gradient(166deg, #fff0c9 2%, #f5d69c 49%, #e5b672);
+}
+.court :is(button, .van-cell--clickable) {
+  touch-action: manipulation;
+}
+.court button:focus-visible {
+  outline: 2px solid #81c8ff;
+  outline-offset: 3px;
+}
+#citadel :is(.primary, .outline, .danger),
+.nw .panel .actions :is(.primary, .plain),
+.nw .panel .assassin,
+.court .van-button:is(.action, .subaction),
+.court .van-dialog .van-button,
+.moon-actions button,
+.moon-plain,
+.returning button {
+  border-radius: 999px;
+  transition:
+    scale 0.16s ease,
+    box-shadow 0.2s ease,
+    background-color 0.2s;
+}
+.court button:enabled:active:not(.chair, .room, .seat) {
+  scale: 0.967;
+}
+#citadel .primary:enabled:not(.danger),
+.moon-gold,
+.returning button,
+.van-theme-dark .court .van-dialog .van-dialog__confirm {
+  background: var(--moon-btn);
+  color: #17283a !important;
+  box-shadow: var(--moon-edge);
+  font-weight: 650;
+}
+.court .van-dialog .van-dialog__footer {
+  gap: 12px;
+  padding: 4px 18px 18px;
+  justify-content: center;
+}
+.court .van-dialog .van-dialog__footer:after,
+.court .van-dialog .van-button:after {
+  display: none;
+}
+.court .van-dialog .van-button {
+  height: 44px;
+  flex: 0 1 auto;
+  min-width: 92px;
+  padding-inline: 16px;
+}
+.court .van-dialog__header {
+  font:
+    bold 19px/1.5 "Songti SC",
+    serif;
+  letter-spacing: 0.05em;
+}
+.van-theme-dark .court .van-dialog .van-dialog__confirm[style*="danger"] {
+  color: #ffe8dd !important;
+  background: linear-gradient(#953e4c, #59192c);
+  box-shadow: inset 0 0 0 1px #cd947e;
+}
+.court .van-dialog__message {
+  line-height: 1.65;
+}
+.court .van-cell-group--inset {
+  border-radius: 22px;
+}
+.court .van-cell-group .van-cell {
+  align-items: center;
+  min-height: 48px;
+}
+.court .van-button:is(.action, .subaction) {
+  min-height: 42px;
+}
+.court .van-popup--bottom.van-popup--round {
+  border-radius: 30px 30px 0 0;
+}
+.court .van-popup--bottom .sheet-head {
+  height: 60px;
+  padding-top: 10px;
+}
+.court .van-popup--bottom .sheet-head:before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 4px;
+  border-radius: 9px;
+  background: #98b3d64d;
+}
+.court .sheet-head h2 {
+  letter-spacing: 0.12em;
+}
+.court .nw .panel .options button {
+  border-radius: 22px 22px 26px 26px;
+}
+.court .nw .actions button {
+  min-height: 44px;
+}
+#citadel .bar .tool {
+  position: relative;
+  flex-shrink: 0;
+}
+#citadel .bar .tool:before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: #91b5d80b;
+  box-shadow: inset 0 0 0 1px #9fbfe21a;
+}
+#citadel .backHall {
+  font-size: 14px;
+  min-height: 44px;
+  gap: 2px;
+  color: var(--gold);
+  white-space: nowrap;
+}
+#citadel .backHall + .brand {
+  margin-left: 12px;
+}
+#citadel .room {
+  border-radius: 22px;
+}
+#citadel .reserved {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--moon-gold);
+  background: linear-gradient(120deg, #162e49ed, #091a2bde);
+  box-shadow:
+    inset 0 0 0 1px #e7c47b77,
+    0 8px 24px #020a1666;
+  backdrop-filter: blur(12px);
+  padding: 10px 14px;
+  border-radius: 24px;
+  max-width: 100%;
+  width: min(440px, 100%);
+  flex-wrap: wrap;
+}
+#citadel .reserved > div {
+  flex: 1;
+  min-width: 0;
+}
+#citadel .reserved strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  font-family: var(--serif, serif);
+}
+#citadel .reserved small {
+  display: block;
+  color: #d2deeb;
+  font-size: 12px;
+  margin-top: 3px;
+}
+#citadel .reserved > small {
+  width: 100%;
+}
+#citadel .reserved .primary {
+  padding-inline: 14px;
+}
+#citadel .token {
+  animation: seatEnter 0.36s cubic-bezier(0.2, 0.76, 0.26, 1.3);
+}
+#citadel .own:not(.pick, .deny) .token {
+  outline: 1px solid #ecc778;
+  outline-offset: 2px;
+  filter: drop-shadow(0 0 5px #f7c46355);
+}
+#citadel .vacant .token {
+  border-style: dashed;
+  color: #95afc7;
+}
+#citadel .coronet,
+#citadel .drop {
+  animation:
+    crestIn 0.42s ease-out,
+    crestFloat 4.4s 0.42s ease-in-out infinite;
+}
+#citadel .insignia {
+  animation: seatEnter 0.27s ease-out;
+}
+#citadel .away-mark {
+  position: absolute;
+  left: -5px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  background: #293747;
+  color: #edf2fe;
+  border: 1px solid #8898af;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+}
+#citadel .away:not(.pick) .token {
+  filter: saturate(0.28);
+}
+#citadel footer .handoffHint {
+  font-size: 12px;
+  color: var(--gold);
+  text-align: center;
+}
+#citadel footer nav {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.returning,
+.departure,
+.invitation-card {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 0 0;
+  animation: crestIn 0.28s ease-out;
+}
+.returning {
+  padding: 24px;
+  max-width: 360px;
+  color: var(--moon-gold);
+}
+.returning h2 {
+  font:
+    bold 24px "Songti SC",
+    serif;
+  letter-spacing: 0.1em;
+}
+.returning p {
+  font-size: 14px;
+  color: #ccd6e4;
+  line-height: 1.6;
+}
+.departure {
+  gap: 15px;
+  padding: 10px 4px;
+}
+.departure > svg,
+.invitation-card > svg {
+  color: #d4a865;
+}
+:is(.departure, .invitation-card) h3 {
+  font:
+    bold 19px/1.4 "Songti SC",
+    serif;
+  letter-spacing: 0.05em;
+}
+:is(.departure, .invitation-card) p,
+.invitation-card summary {
+  font-size: 13px;
+  line-height: 1.6;
+  opacity: 0.84;
+}
+.invitation-card details {
+  max-width: 100%;
+  padding: 0 9px;
+}
+.invitation-card summary {
+  cursor: pointer;
+}
+.invitation-card details p {
+  margin: 8px 0;
+  user-select: all;
+}
+.invitation-card .codeCopy {
+  font:
+    600 17px/1.5 ui-monospace,
+    monospace;
+  letter-spacing: 0.07em;
+  gap: 8px;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  user-select: all;
+}
+.invitation-card .qrMedallion {
+  width: clamp(140px, 29svh, 210px);
+  aspect-ratio: 1;
+  border-radius: 19px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  color: #14273d;
+  box-shadow:
+    0 0 0 3px #10243c,
+    0 0 0 4px #d5b273,
+    0 0 0 8px #c8995521;
+  margin: 7px;
+}
+.qrMedallion img {
+  width: 100%;
+  height: 100%;
+  animation: crestIn 0.2s ease;
+}
+.qrMedallion button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.moon-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 3px auto;
+}
+.moon-actions button,
+.moon-plain,
+.returning button,
+.invitation-card .changeInvite {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  min-height: 44px;
+  padding: 0 17px;
+}
+.moon-plain {
+  border: 1px solid #809ab95c;
+  background: #7495b814;
+}
+.moon-actions.alternatives button,
+.invitation-card .changeInvite {
+  font-size: 13px;
+  opacity: 0.82;
+}
+@keyframes seatEnter {
+  from {
+    opacity: 0.34;
+    scale: 0.8;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@keyframes crestIn {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes crestFloat {
+  50% {
+    translate: 0 -2px;
+  }
+}
+@media (max-width: 600px) {
+  #citadel.game .bar {
+    gap: 4px;
+  }
+  #citadel .backHall + .brand {
+    margin-left: 6px;
+  }
+  #citadel .backHall + .brand .logo {
+    display: none;
+  }
+  #citadel .backHall + .brand span {
+    font-size: 16px;
+  }
+  #citadel .reserved {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  #citadel .reserved .primary {
+    font-size: 13px;
+    padding-inline: 13px;
+  }
+  #citadel .actionzone button {
+    font-size: 14px;
+  }
+}
+@media (max-width: 380px) {
+  #citadel .reserved > svg {
+    display: none;
+  }
+  #citadel .backHall + .brand span {
+    font-size: 15px;
+  }
+  #citadel .backHall + .brand small {
+    font-size: 7px;
+  }
+  .moon-actions {
+    gap: 7px;
+  }
+  .moon-actions button {
+    padding-inline: 12px;
+  }
+}

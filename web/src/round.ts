@@ -202,11 +202,12 @@ export function hostRound() {
         t.ID !== old?.ID
       )
         swapAfterRecap = false;
-      if (!t || t.Spectating || !t.Control || t.Paused) {
+      if (!t || t.Parked || t.Spectating || !t.Control || t.Paused) {
         advance();
         stop();
         if (
           !t ||
+          t.Parked ||
           t.Spectating ||
           !t.Control ||
           t.ID !== old?.ID ||

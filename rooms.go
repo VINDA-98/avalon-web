@@ -27,6 +27,7 @@ type View struct {
 	WatchUntil                                                                                                                       int64
 	ID, Code, Invite, Phase, Winner, Reason, Notice                                                                                  string
 	Rev, Stage, Game, Me, Host, Deputy, Offer, Leader, Quest, Blue, Red, Rejected, Lady, Reader, Assailant, Target, Count, Threshold int
+	Parked                                                                                                                           bool
 	Control, Done, Locked, Paused, EarlyUsed, Flipped, CanInherit                                                                    bool
 	Config                                                                                                                           Config
 	Sizes, Team, Holders                                                                                                             []int
@@ -49,7 +50,8 @@ func (a *App) view(r *Room, me int, control bool) View {
 	if !v.Spectating {
 		v.NoticeRev = r.NoticeRev
 	}
-	if v.Control && me == r.Host {
+	v.Parked = me == r.Host && r.HostAway
+	if v.Control && me == r.Host && !v.Parked {
 		v.Invite = r.Invite
 		if r.WatchUntil > time.Now().Unix() {
 			v.WatchCode = r.WatchCode
@@ -126,6 +128,7 @@ func (r *Room) remove(i int) {
 func (r *Room) transfer(i int) {
 	r.revokeCode()
 	r.Host = i
+	r.HostAway = false
 	r.Deputy = 0
 	r.Offer = 0
 	r.Recoveries = nil
@@ -159,7 +162,20 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 	if r.Members[me-1].Tab != tab || r.Stage != c.Stage {
 		return illegal
 	}
+	// A parked owner retains the seat, but cannot manage or start from the hall.
+	if owner && r.HostAway && c.Kind != "return" {
+		return errors.New("请先回到圆桌")
+	}
 	switch c.Kind {
+	case "park", "return":
+		if !owner || (r.Phase != "lobby" && r.Phase != "result") || r.HostAway != (c.Kind == "return") {
+			return illegal
+		}
+		r.HostAway = c.Kind == "park"
+		if r.HostAway {
+			r.Offer = 0
+		}
+		return nil
 	case "ready":
 		if r.Phase != "lobby" {
 			return illegal
@@ -306,7 +322,7 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		r.Paused = c.Value
 		r.Stage++
 	case "abort":
-		if r.Phase == "lobby" || r.Phase == "result" {
+		if !r.Paused || !r.inGame() {
 			return illegal
 		}
 		r.lobby()

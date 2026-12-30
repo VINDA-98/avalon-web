@@ -214,7 +214,7 @@ func (a *App) lobby(ctx context.Context, u account) (hall, error) {
 	if e = rows.Err(); e != nil {
 		return h, e
 	}
-	rows, e = a.db.Query(ctx, `SELECT a.name,CASE WHEN r.id IS NULL THEN '在大厅' WHEN r.doc->>'Phase' IN ('lobby','result') THEN '房间中' ELSE '游戏中' END
+	rows, e = a.db.Query(ctx, `SELECT a.name,CASE WHEN r.id IS NULL OR (r.doc->>'HostAway'='true' AND r.doc->'Members'->((r.doc->>'Host')::int - 1)->>'Session'=m.sid) THEN '在大厅' WHEN r.doc->>'Phase' IN ('lobby','result') THEN '房间中' ELSE '游戏中' END
  FROM accounts a LEFT JOIN members m ON m.account=a.id LEFT JOIN rooms r ON m.room=r.id
  WHERE EXISTS (SELECT FROM sessions s WHERE s.account=a.id AND s.expires>now() AND s.seen>now()-interval '50 seconds')
  ORDER BY (a.id=$1) DESC,a.name`, u.ID)

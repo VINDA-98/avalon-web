@@ -2,6 +2,9 @@
 import { ref, computed, watch } from "vue";
 import {
   Eye,
+  Share2,
+  Castle,
+  RefreshCw,
   Copy,
   UserRound,
   ScrollText,
@@ -20,9 +23,12 @@ import {
   Check,
   ArrowLeftRight,
 } from "lucide-vue-next";
-import QRCode from "qrcode";
+
 import {
   act,
+  canInvite,
+  connected,
+  hide,
   table as t,
   host,
   busy,
@@ -37,6 +43,7 @@ import { sound, canListen } from "./audio";
 import { primary } from "./ui";
 import SecretField from "./SecretField.vue";
 const emit = defineEmits<{
+  leave: [];
   ask: [question: string, detail: string, kind: string, data?: object];
 }>();
 const text = ref(""),
@@ -45,21 +52,63 @@ const text = ref(""),
 const url = computed(
   () => location.origin + "/#join=" + (t.value?.Invite || ""),
 );
+const lobby = computed(() => t.value?.Phase === "lobby");
+const canJoin = computed(
+  () =>
+    lobby.value &&
+    canInvite.value &&
+    !t.value?.Locked &&
+    (t.value?.Members.length ?? 0) < (t.value?.Config.N ?? 0),
+);
+const failed = ref(false),
+  retry = ref(0),
+  copied = ref("");
+const shareAvailable = typeof navigator.share === "function";
+async function share() {
+  if (!canJoin.value) return;
+  try {
+    await navigator.share({
+      title: "阿瓦隆 · " + t.value!.Title,
+      url: url.value,
+    });
+  } catch (e) {
+    if ((e as Error).name !== "AbortError") await copy(url.value);
+  }
+}
 watch(
-  [panel, url],
-  async ([p, link]) => {
-    if (p === "invite" && t.value?.Invite) {
+  [panel, url, canJoin, retry],
+  async ([p, link, allowed], _, cleanup) => {
+    qr.value = "";
+    failed.value = false;
+    copied.value = "";
+    if (p !== "invite" || !allowed) return;
+    let valid = true;
+    const timeout = setTimeout(() => {
+      if (valid) failed.value = true;
+    }, 4800);
+    cleanup(() => {
+      valid = false;
+      clearTimeout(timeout);
+    });
+    try {
+      const { default: QRCode } = await import("qrcode");
       const img = await QRCode.toDataURL(link, {
-        width: 360,
-        margin: 2,
-        color: { dark: "#18294d" },
+        width: 400,
+        margin: 4,
+        color: { dark: "#0d213b" },
       });
-      if (link === url.value && panel.value === p) qr.value = img;
+      if (valid) {
+        failed.value = false;
+        qr.value = img;
+      }
+    } catch {
+      if (valid) failed.value = true;
+    } finally {
+      clearTimeout(timeout);
     }
   },
   { immediate: true },
 );
-const lobby = computed(() => t.value?.Phase === "lobby");
 const keys = {
   pass: "修改房间密码",
   approve: "当面找回原座",
@@ -70,7 +119,7 @@ const keys = {
 };
 const instructions: Record<string, string> = {
   swap: "点选两名玩家。交换后所有人需要重新准备。",
-  transfer: "选择一名在线玩家，对方接受后成为新房主。",
+  transfer: "选择一名在线玩家。对方接受后，你可从左上角返回大厅。",
   deputy: "房主离线满两分钟后，副房主可以接管房间。",
   kick: "选中要移除的玩家。其他人需要重新准备。",
   approve: "当面核对玩家身份与座号，再输入新设备上的展示码。",
@@ -115,6 +164,7 @@ function confirmSeat(clear = false) {
 async function copy(s: string) {
   try {
     await navigator.clipboard.writeText(s);
+    copied.value = s;
     toast("已复制");
   } catch {
     toast("请长按文字复制");
@@ -123,7 +173,39 @@ async function copy(s: string) {
 </script>
 <template>
   <div class="stack" v-if="t">
-    <template v-if="panel === 'menu'">
+    <section v-if="panel === 'depart' && host && t.Control" class="departure">
+      <Crown :size="30" />
+      <h3>{{ t.Title }} · {{ t.Members.length }} / {{ t.Config.N }} 人</h3>
+      <p>
+        {{
+          lobby
+            ? t.Locked
+              ? "房间保持锁定，回桌后可解锁。"
+              : t.Members.length === t.Config.N
+                ? "座位已满，回桌后可发牌。"
+                : "朋友仍可凭密码入座，回桌后才能发牌。"
+            : "本局复盘会保留，可随时回桌再战。"
+        }}
+      </p>
+      <p v-if="t.Offer">离开将取消待接受的房主移交。</p>
+      <div class="moon-actions">
+        <button class="moon-plain" @click="hide">留在圆桌</button>
+        <button
+          class="moon-gold"
+          :disabled="busy || !connected"
+          @click="act('park')"
+        >
+          <Castle :size="16" />保留房间并返回
+        </button>
+      </div>
+      <div class="moon-actions alternatives">
+        <button v-if="t.Members.length > 1" @click="show('transfer')">
+          移交房主
+        </button>
+        <button class="rose" @click="show('close')">解散房间</button>
+      </div>
+    </section>
+    <template v-else-if="panel === 'menu'">
       <van-cell-group inset>
         <van-cell
           v-if="canListen"
@@ -182,11 +264,15 @@ async function copy(s: string) {
       </van-cell-group>
       <p class="small-text px-2" v-if="t.Notice">{{ t.Notice }}</p>
       <p v-if="!t.Control" class="small-text">
-        请先在桌面接管本页，再进行管理。
+        请先在此页接管圆桌，再进行管理。
       </p>
       <template v-else-if="host">
         <van-cell-group inset>
-          <van-cell title="邀请与二维码" is-link @click="show('invite')"
+          <van-cell
+            v-if="canInvite"
+            title="邀请与二维码"
+            is-link
+            @click="show('invite')"
             ><template #icon><Link2 :size="19" class="ocean mr-3" /></template
           ></van-cell>
           <template v-if="lobby">
@@ -269,67 +355,101 @@ async function copy(s: string) {
       </template>
       <van-button
         v-else-if="lobby || t.Phase === 'result'"
-        type="danger"
         plain
         class="subaction self-center"
-        @click="
-          emit('ask', '确认退出房间？', '再次入座需重新验证房间密码。', 'leave')
-        "
-        >退出房间</van-button
+        @click="emit('leave')"
+        >返回大厅</van-button
       >
     </template>
-    <template v-else-if="panel === 'invite' && host && t.Control">
-      <div class="surface py-5 text-center">
-        <div
-          v-if="lobby"
-          class="ocean text-sm font-medium mb-2"
-          aria-live="polite"
-        >
+    <section v-else-if="panel === 'invite'" class="invitation-card">
+      <template v-if="canInvite">
+        <h3>{{ t.Title }}</h3>
+        <p v-if="lobby" aria-live="polite">
           已入座 {{ t.Members.length }} / {{ t.Config.N }}
-        </div>
-        <img
-          v-if="qr"
-          class="mx-auto w-52 rounded-xl"
-          :src="qr"
-          alt="房间邀请二维码"
-        />
-        <van-loading v-else class="py-18" />
-        <button
-          class="row mx-auto text-xl font-bold tracking-wide py-2 select-all"
-          @click="copy(t.Code)"
-        >
-          {{ t.Code }}<Copy :size="17" class="ocean" />
-        </button>
-        <p class="small-text">
-          {{
-            t.Locked
-              ? "房间已锁定，仅支持原座找回"
-              : t.Members.length === t.Config.N
-                ? "全员已入座，请关闭二维码并准备"
-                : "扫码登录后验证房间密码"
-          }}
         </p>
-      </div>
-      <div class="surface p-4">
-        <p class="text-sm">房间密码请单独告知。</p>
-        <p class="small-text mt-2 readable select-all">{{ url }}</p>
-      </div>
-      <van-button :color="primary" class="commit" @click="copy(url)"
-        >复制邀请链接</van-button
-      >
-      <van-button
-        class="subaction self-center"
-        @click="
-          emit(
-            'ask',
-            '更换房号与邀请？',
-            '旧链接和房号立即失效，已入座玩家保留。',
-            'rotate',
-          )
-        "
-        >更换邀请</van-button
-      >
-    </template>
+        <template v-if="canJoin">
+          <div class="qrMedallion">
+            <img
+              v-if="qr && !failed"
+              :src="qr"
+              alt="房间邀请二维码"
+              @error="failed = true"
+            />
+            <button v-else-if="failed" @click="retry++">
+              <RefreshCw :size="18" />重试二维码
+            </button>
+            <van-loading v-else color="#183251">正在制卡</van-loading>
+          </div>
+          <button class="codeCopy" @click="copy(t.Code)">
+            房号 {{ t.Code }}
+            <component :is="copied === t.Code ? Check : Copy" :size="16" />
+          </button>
+          <p>扫码后验证房间密码，密码请单独告知。</p>
+          <div class="moon-actions">
+            <button class="moon-gold" @click="copy(url)">
+              <component :is="copied === url ? Check : Link2" :size="16" />{{
+                copied === url ? "链接已复制" : "复制邀请链接"
+              }}
+            </button>
+            <button class="moon-plain" v-if="shareAvailable" @click="share">
+              <Share2 :size="16" />分享
+            </button>
+          </div>
+          <details>
+            <summary>查看链接 · 可长按复制</summary>
+            <p class="readable select-all">{{ url }}</p>
+          </details>
+        </template>
+        <template v-else>
+          <LockKeyhole :size="32" class="mx-auto" />
+          <h3>
+            {{
+              !lobby
+                ? t.Phase === "result"
+                  ? "本局已结算"
+                  : "对局进行中"
+                : t.Locked
+                  ? "房间已锁定"
+                  : "座位已满"
+            }}
+          </h3>
+          <p>当前不能加入新玩家，已有席位可找回。</p>
+          <div class="moon-actions">
+            <button
+              v-if="lobby && t.Locked"
+              class="moon-gold"
+              :disabled="busy"
+              @click="act('lock', { Value: false })"
+            >
+              解除锁定
+            </button>
+            <button class="moon-plain" @click="show('spectators')">
+              <Eye :size="16" />上帝观战
+            </button>
+            <button class="moon-plain" @click="show('approve')">
+              找回原座
+            </button>
+          </div>
+        </template>
+        <button
+          class="changeInvite"
+          @click="
+            emit(
+              'ask',
+              '更换房号与邀请？',
+              '旧链接和房号立即失效，已入座玩家保留。',
+              'rotate',
+            )
+          "
+        >
+          更换邀请
+        </button>
+      </template>
+      <template v-else>
+        <p>房间权限已变化，请返回圆桌核对。</p>
+        <button class="moon-plain" @click="hide">回到圆桌</button>
+      </template>
+    </section>
     <template v-else-if="panel in instructions">
       <p class="small-text">{{ instructions[panel] }}</p>
       <div class="surface p-3">

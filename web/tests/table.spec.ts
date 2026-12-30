@@ -101,7 +101,10 @@ for (const early of [true, false])
         const host = pages[0];
         const advance = async (label: string) =>
           Promise.all(pages.map((p) => click(p, label)));
-        await host.screenshot({ path: "../.local/citadel/qa/entry.png" });
+        await host.screenshot({
+          path:
+            (process.env.AVALON_QA_DIR || test.info().outputDir) + "/entry.png",
+        });
         await button(host, "创建房间").click();
         await host.getByPlaceholder("房主专用").fill("local-fixture-only");
         await host.getByPlaceholder("单独设置").fill(roomKey);
@@ -111,7 +114,10 @@ for (const early of [true, false])
           .trim()
           .split(" ")
           .pop()!;
-        await host.screenshot({ path: "../.local/citadel/qa/lobby.png" });
+        await host.screenshot({
+          path:
+            (process.env.AVALON_QA_DIR || test.info().outputDir) + "/lobby.png",
+        });
         await click(host, "邀请玩家");
         await expect(host.getByRole("dialog").locator("img")).toBeVisible();
         await Promise.all(
@@ -196,7 +202,7 @@ for (const early of [true, false])
           await closeSheet(host);
           await expect(select(pages[1], "观战 1 人")).toBeVisible();
         }
-        await Promise.all(pages.map((p) => click(p, "准备")));
+        await Promise.all(pages.map((p) => click(p, "我已就绪")));
         await click(host, "开始发牌");
         await confirm(host, "开始发牌");
         console.log("all seated");
@@ -237,7 +243,11 @@ for (const early of [true, false])
             await expect(p.locator(".card b")).not.toBeEmpty();
             if (p === host) {
               await p.getByRole("dialog").getByLabel("关闭").hover();
-              await p.screenshot({ path: "../.local/citadel/qa/identity.png" });
+              await p.screenshot({
+                path:
+                  (process.env.AVALON_QA_DIR || test.info().outputDir) +
+                  "/identity.png",
+              });
             }
             await confirm(p, "确认身份");
           }),
@@ -286,12 +296,21 @@ for (const early of [true, false])
           await click(p, "举旗组队");
           await confirm(p, "提交名单");
         };
-        await pages[7].screenshot({ path: "../.local/citadel/qa/wide.png" });
-        await host.screenshot({ path: "../.local/citadel/qa/play.png" });
+        await pages[7].screenshot({
+          path:
+            (process.env.AVALON_QA_DIR || test.info().outputDir) + "/wide.png",
+        });
+        await host.screenshot({
+          path:
+            (process.env.AVALON_QA_DIR || test.info().outputDir) + "/play.png",
+        });
         await selectTeam(leader);
         await expect(host.locator(".spell h2")).toHaveText("全员表决");
         await host.waitForTimeout(300);
-        await host.screenshot({ path: "../.local/citadel/qa/vote.png" });
+        await host.screenshot({
+          path:
+            (process.env.AVALON_QA_DIR || test.info().outputDir) + "/vote.png",
+        });
         if (early) {
           await confirm(host, "赞成");
           await Promise.all(
@@ -320,7 +339,10 @@ for (const early of [true, false])
         await expect(host.locator(".spell h2")).toHaveText("组队否决");
         await expect(host.locator(".token-vote")).toHaveCount(8);
         await host.waitForTimeout(350);
-        await host.screenshot({ path: "../.local/citadel/qa/tie.png" });
+        await host.screenshot({
+          path:
+            (process.env.AVALON_QA_DIR || test.info().outputDir) + "/tie.png",
+        });
         await advance("重新组队");
         const vote = await states();
         expect(vote[0].History[0].No.length).toBe(4);
@@ -371,7 +393,11 @@ for (const early of [true, false])
         await expect(history.locator(".seatlist button")).toHaveCount(8);
         await confirm(host, "公开事件");
         await confirm(host, "按任务");
-        await host.screenshot({ path: "../.local/citadel/qa/history.png" });
+        await host.screenshot({
+          path:
+            (process.env.AVALON_QA_DIR || test.info().outputDir) +
+            "/history.png",
+        });
         await host.getByRole("dialog").getByLabel("关闭").click();
         const [second] = await states();
         const observer = second.Leader === second.Me ? pages[1] : host;
@@ -539,7 +565,11 @@ for (const early of [true, false])
           ),
         ).toBe(true);
         await host.waitForTimeout(750);
-        await host.screenshot({ path: "../.local/citadel/qa/settled.png" });
+        await host.screenshot({
+          path:
+            (process.env.AVALON_QA_DIR || test.info().outputDir) +
+            "/settled.png",
+        });
         await observer.locator(".reveal button").first().click();
         await expect(profile.getByText("最终身份")).toBeVisible();
         await profile.getByLabel("关闭").click();
@@ -551,7 +581,7 @@ for (const early of [true, false])
           await closeSheet(host);
           await expect(select(pages[1], "观战 0 人")).toBeVisible();
         }
-        await click(host, "再来一局");
+        await click(host, "再战一局");
         await confirm(host, "再来一局");
         await expect(host.locator(".rail h2")).toHaveText("等待入座");
         await expect(host.locator("#screen")).toContainText("已锁房");

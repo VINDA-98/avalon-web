@@ -2,6 +2,9 @@
 import { computed, ref, watch, nextTick, onUnmounted } from "vue";
 import {
   account,
+  table,
+  parked,
+  toast,
   hall,
   invite,
   invitationChange,
@@ -23,6 +26,7 @@ import Rules from "./Rules.vue";
 import { rules, roles } from "./guide";
 import {
   Castle,
+  Crown,
   BookOpen,
   ChevronRight,
   ChevronDown,
@@ -114,7 +118,9 @@ const available = (r: Room) =>
   r.phase === "lobby" && !r.locked && r.seats < r.n;
 const state = (r: Room) =>
   r.mine
-    ? "已入座"
+    ? parked.value
+      ? "回到圆桌"
+      : "已入座"
     : r.phase === "result"
       ? "已结算"
       : r.phase !== "lobby"
@@ -204,7 +210,35 @@ function dismiss() {
   invite.value = "";
   recovery.value = "";
 }
+let fromNumber = false;
+function back() {
+  if (working.value) return;
+  if (modal.value === "join" && fromNumber) {
+    fromNumber = false;
+    modal.value = "number";
+    err.value = "";
+  } else dismiss();
+}
+defineExpose({ modal, back });
+const handoff = ref(false);
+async function returnSeat() {
+  if (!table.value || !connected.value || working.value) return;
+  if (!table.value.Control) {
+    if (!handoff.value) {
+      handoff.value = true;
+      return;
+    }
+    if (!(await act("claim"))) return;
+  }
+  if (table.value?.Parked && table.value.Control) await act("return");
+}
 function openRoom(r?: Room) {
+  if (parked.value) {
+    if (r?.mine) void returnSeat();
+    else toast("已保留一张圆桌，请先回桌移交或解散房间");
+    return;
+  }
+  fromNumber = modal.value === "number";
   selected.value = r?.id || "";
   mode.value = r?.mine
     ? "recover"
@@ -303,7 +337,7 @@ watch(modal, async (v) => {
         signing: authTab === '注册',
       },
     ]"
-    @keydown.esc="dismiss"
+    @keydown.esc.prevent="back"
   >
     <header :inert="!!modal">
       <div class="wrap bar">
@@ -518,7 +552,28 @@ watch(modal, async (v) => {
               /></button
             ><span class="vline"></span><span>{{ rooms.length }} 个房间</span>
           </div>
-          <div class="row">
+          <div v-if="parked && table" class="reserved">
+            <Crown :size="21" />
+            <div>
+              <strong>{{ table.Title }}</strong><small
+                >我的房间 · {{ table.Members.length }} / {{ table.Config.N }} 人
+                · {{ table.Phase === "lobby" ? "等待开局" : "已结算" }}</small
+              >
+            </div>
+            <button
+              class="primary"
+              :disabled="working || !connected"
+              @click="returnSeat"
+            >
+              {{
+                table.Control ? "回到圆桌" : handoff ? "确认接管" : "在此页继续"
+              }}
+            </button>
+            <small v-if="!table.Control && handoff"
+              >接管后原页面将停止操作</small
+            >
+          </div>
+          <div class="row" v-else>
             <button class="primary" @click="startCreate">
               <Plus
                 class="ico"
@@ -567,7 +622,7 @@ watch(modal, async (v) => {
             </div>
           </div>
           <button
-            v-if="rooms.some((r) => r.mine)"
+            v-if="!parked && rooms.some((r) => r.mine)"
             class="text"
             @click="openRoom(rooms.find((r) => r.mine))"
           >
@@ -584,8 +639,11 @@ watch(modal, async (v) => {
               <emblem :k="r.mark" />
               <div class="desc">
                 <div class="row">
-                  <b>{{ r.name }}</b
-                  ><LockKeyhole class="ico" :size="14" :stroke-width="1.7" />
+                  <b>{{ r.name }}</b><LockKeyhole
+                    class="ico"
+                    :size="14"
+                    :stroke-width="1.7"
+                  />
                 </div>
                 <div class="sub">
                   #{{ r.id }} <span>·</span> <span>{{ r.owner }}</span>
@@ -596,8 +654,7 @@ watch(modal, async (v) => {
                 </div>
               </div>
               <div class="rmodes">
-                <span>{{ r.mode }}</span
-                ><small>{{ r.spec }}</small>
+                <span>{{ r.mode }}</span><small>{{ r.spec }}</small>
               </div>
               <div class="seats">
                 <span
@@ -790,6 +847,14 @@ watch(modal, async (v) => {
                   }}
                 </p>
                 <p v-if="err" class="error" role="alert">{{ err }}</p>
+                <button
+                  v-if="err && invite"
+                  type="button"
+                  class="text"
+                  @click="dismiss"
+                >
+                  返回大厅重新选择
+                </button>
                 <div class="end">
                   <button
                     class="primary"
@@ -806,9 +871,19 @@ watch(modal, async (v) => {
                   </button>
                 </div>
               </template>
-              <p v-else>{{ state(chosen) }} · 暂不能加入</p>
+              <div v-else>
+                <p>{{ state(chosen) }} · 暂不能加入</p>
+                <button type="button" class="outline" @click="dismiss">
+                  返回大厅
+                </button>
+              </div>
             </template>
-            <p v-else>该房间已解散或更换房号，请返回大厅重新选择。</p>
+            <div v-else>
+              <p>该房间已解散或更换房号。</p>
+              <button type="button" class="outline" @click="dismiss">
+                返回大厅
+              </button>
+            </div>
           </form>
           <template v-if="modal === 'recover'"
             ><p>
@@ -869,7 +944,10 @@ watch(modal, async (v) => {
             <div class="line">
               登录有效期<small>{{ expiryText }}</small>
             </div>
-            <button class="line" @click="logout" :disabled="working">
+            <p v-if="parked" class="small">
+              已保留房主座位，移交并退房或解散后可退出登录。
+            </p>
+            <button v-else class="line" @click="logout" :disabled="working">
               退出登录<LogOut :size="17" />
             </button>
             <p class="error" v-if="err">{{ err }}</p></template

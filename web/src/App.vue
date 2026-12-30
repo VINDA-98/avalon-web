@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch, nextTick, onUnmounted } from "vue";
-import { X, ChevronLeft, WifiOff } from "lucide-vue-next";
+import { X, ChevronLeft, WifiOff, Castle, RefreshCw } from "lucide-vue-next";
 import "./night.css";
 import "./citadel.css";
 import "./court.css";
+import "./moon.css";
 import Spectators from "./Spectators.vue";
 import Entry from "./Entry.vue";
 import Board from "./Board.vue";
@@ -18,6 +19,9 @@ import {
   table as t,
   connected,
   verifying,
+  initialFailure,
+  restoring,
+  parked,
   loaded,
   busy,
   panel,
@@ -63,6 +67,7 @@ const title: Record<string, string> = {
   rules: "圆桌手册",
   config: "房间设置",
   invite: "邀请玩家",
+  depart: "返回大厅？",
   mission: "秘密出牌",
 
   read: "查验结果",
@@ -198,15 +203,77 @@ async function saveConfig(config: Config, pending: typeof suspended.value) {
 function dismiss() {
   if (panel.value && !busy.value) hide();
 }
-function esc(e: KeyboardEvent) {
-  if (e.key === "Escape") dismiss();
+const entry = ref<InstanceType<typeof Entry>>();
+const atTable = computed(() => !!t.value && !parked.value);
+function leaveTable() {
+  const r = t.value;
+  if (!r || busy.value || !connected.value || r.Parked) return;
+  if (!r.Control) return toast("此页仅供查看，请在操作页返回大厅");
+  if (r.Spectating)
+    return ask("退出观战？", "重返本桌需要新的观战码。", "leave");
+  if (!["lobby", "result"].includes(r.Phase))
+    return toast("对局进行中，席位已保留，结算后可返回大厅");
+  if (r.Me === r.Host) show("depart");
+  else
+    ask(
+      "离开这张圆桌？",
+      r.Phase === "lobby"
+        ? "你的座位将释放，其他玩家需要重新准备。再次入座需验证房间密码。"
+        : "离开后无法继续查看本局复盘。",
+      "leave",
+    );
 }
+function back() {
+  if (busy.value) return;
+  if (panel.value) {
+    if (previous.value && panel.value !== "confirm") show(previous.value);
+    else dismiss();
+  } else if (entry.value?.modal) entry.value.back();
+  else if (atTable.value) leaveTable();
+}
+function esc(e: KeyboardEvent) {
+  if (e.key === "Escape" && !e.defaultPrevented) back();
+}
+// One history step, with no room identifiers or private choices.
+const guarded = computed(
+  () => atTable.value || !!entry.value?.modal || !!panel.value,
+);
+function armBack() {
+  if (guarded.value && !history.state?.avalonGuard && !location.hash)
+    history.pushState({ avalonGuard: true }, "", location.href);
+}
+function pop(e: PopStateEvent) {
+  if (location.hash || e.state?.avalonGuard || !guarded.value) return;
+  // Never pin a read-only page in the browser, or loop on a network failure.
+  if (
+    !panel.value &&
+    !entry.value?.modal &&
+    (!t.value?.Control || !connected.value)
+  )
+    return;
+  back();
+  void nextTick(armBack);
+}
+watch(
+  guarded,
+  (enabled) => {
+    if (enabled) armBack();
+    else if (loaded.value && history.state?.avalonGuard) history.back();
+  },
+  { flush: "post", immediate: true },
+);
+window.addEventListener("popstate", pop);
+onUnmounted(() => window.removeEventListener("popstate", pop));
 window.addEventListener("keydown", esc);
 onUnmounted(() => window.removeEventListener("keydown", esc));
 let opener: HTMLElement | null = null;
 watch(panel, async (key, old) => {
   if (!old && key) opener = document.activeElement as HTMLElement;
-  previous.value = old === "menu" && key !== "confirm" ? old : "";
+  previous.value =
+    (old === "menu" && key !== "confirm") ||
+    (old === "depart" && ["transfer", "close"].includes(key))
+      ? old
+      : "";
   if (key !== "confirm") pending.value = undefined;
   await nextTick();
   const sheet = document.querySelector<HTMLElement>(".sheet");
@@ -236,10 +303,15 @@ watch(
 // The uplink is shared by the whole room. Show the tiny embedded table
 // immediately and stagger cold guest transfers, even on separate devices.
 watch(
-  [() => t.value?.ID, () => t.value?.Phase === "lobby", preparingOpening],
+  [
+    () => t.value?.ID,
+    () => t.value?.Phase === "lobby",
+    preparingOpening,
+    parked,
+  ],
   ([room, lobby, preparing], _, cleanup) => {
     const seat = t.value;
-    if (!room || !seat || seat.Spectating) return;
+    if (!room || !seat || seat.Spectating || seat.Parked) return;
     const guest = seat.Me !== seat.Host;
     const stagger = guest ? seat.Me * 150 : 0;
     const wait = lobby && (preparing || guest) ? 8500 : 0;
@@ -281,10 +353,34 @@ watch(
         </div>
         <div id="screen">
           <div v-if="!loaded" class="loadingNight">
-            <van-loading vertical>正在同步圆桌</van-loading>
+            <div class="returning" role="status">
+              <Castle :size="40" />
+              <h2>
+                {{
+                  initialFailure
+                    ? "暂时连不上圆桌"
+                    : restoring
+                      ? "圆桌仍在等待"
+                      : "月下圆桌"
+                }}
+              </h2>
+              <template v-if="initialFailure">
+                <p>还未确认登录状态，网络恢复后会自动重试。</p>
+                <button @click="sync"><RefreshCw :size="16" />重新连接</button>
+              </template>
+              <van-loading v-else size="18" color="#f0d4a3">{{
+                restoring ? "正在恢复你的席位" : "正在同步圆桌"
+              }}</van-loading>
+            </div>
           </div>
-          <Entry v-else-if="!t" :cfg="cfg" />
-          <Board v-else :key="t.ID" @ask="ask" @player="showPlayer" />
+          <Entry v-else-if="!t || parked" ref="entry" :cfg="cfg" />
+          <Board
+            v-else
+            :key="t.ID"
+            @ask="ask"
+            @player="showPlayer"
+            @leave="leaveTable"
+          />
         </div>
       </div>
       <van-popup
@@ -351,8 +447,8 @@ watch(
             <button
               v-if="previous"
               class="icon-button ocean"
-              aria-label="返回房间管理"
-              @click="show('menu')"
+              :aria-label="previous === 'menu' ? '返回房间管理' : '返回上一步'"
+              @click="back"
             >
               <ChevronLeft /></button
             ><span v-else />
@@ -376,7 +472,7 @@ watch(
               @save="saveConfig"
             />
             <Player v-else-if="panel === 'player'" :seat="seat" />
-            <Manage v-else @ask="ask" />
+            <Manage v-else @ask="ask" @leave="leaveTable" />
           </div>
         </section>
       </van-popup>
@@ -390,6 +486,8 @@ watch(
           (
             {
               start: '开始发牌',
+              leave: '返回大厅',
+              claim: '在此页继续',
               propose: '提交队伍',
               lady: '确认查验',
               kill: '确认刺杀',

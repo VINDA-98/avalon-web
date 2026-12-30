@@ -1,3 +1,4 @@
+import { reserveSeat, releaseSeat } from "./seatLock";
 import { closeToast, showToast } from "vant";
 import { ref, shallowRef, computed } from "vue";
 export type Config = {
@@ -74,6 +75,7 @@ export const account = shallowRef<{ Name: string; Until: number } | null>(null);
 export const hall = shallowRef<Hall>({ Rooms: [], People: [] });
 export type Table = {
   Title: string;
+  Parked?: boolean;
   Spectating?: boolean;
   Spectators?: { Name: string; Online: boolean }[] | null;
   WatchEnabled?: boolean;
@@ -142,6 +144,20 @@ export const busy = ref(false),
   recovery = ref(""),
   until = ref(0);
 export const verifying = ref(false);
+export const initialFailure = ref(false);
+export const restoring = ref(false);
+export const parked = computed(() => !!table.value?.Parked);
+export const canInvite = computed(() => {
+  const r = table.value;
+  return !!(
+    r &&
+    r.Control &&
+    r.Host === r.Me &&
+    !r.Parked &&
+    r.Invite &&
+    connected.value
+  );
+});
 export const invite = ref("");
 export const invitationChange = ref(0);
 function readInvitation() {
@@ -195,6 +211,9 @@ export function cover() {
       "spectators",
       "vote",
       "earlyConfirm",
+      "confirmKill",
+      "confirmLady",
+      "line",
     ].includes(panel.value)
   )
     panel.value = "";
@@ -204,6 +223,11 @@ export function hide() {
   panel.value = "";
 }
 export function show(s: string) {
+  if (s === "invite" && !canInvite.value) {
+    if (!connected.value) return toast("正在恢复连接，请稍后再试");
+    if (!table.value?.Control) return toast("请先在此页接管圆桌");
+    return toast("邀请信息已更新，请重新同步");
+  }
   cover();
   panel.value = s;
 }
@@ -250,6 +274,7 @@ export const audioRoom = computed(() => {
     t &&
     t.Control &&
     t.Me > 0 &&
+    !t.Parked &&
     !t.Spectating &&
     !t.Paused
     ? t.ID
@@ -385,10 +410,34 @@ async function drain() {
 async function readView() {
   try {
     const resumeRequest = returning;
-    const data = await request("view");
+    let data = await request("view");
+    const first: Table | null = data.View;
+    if (!loaded.value && first && !first.Control && !document.hidden) {
+      restoring.value = true;
+      if (await reserveSeat(first.ID, true)) {
+        try {
+          if (document.hidden) return;
+          csrf = data.CSRF;
+          await request("action", {
+            Kind: "claim",
+            Room: first.ID,
+            Stage: first.Stage,
+            Rev: first.Rev,
+            Op: crypto.randomUUID(),
+          });
+        } catch {
+          // A concurrent controller or revision can win. Re-read, never retry blindly.
+        }
+        data = await request("view");
+      }
+    }
     const r: Table | null = data.View,
       old = table.value;
     if (document.hidden) return;
+    if (r?.Control) await reserveSeat(r.ID);
+    else releaseSeat();
+    if (document.hidden) return;
+    initialFailure.value = false;
     csrf = data.CSRF;
     if (resumeRequest) {
       lastResume = Date.now();
@@ -407,6 +456,8 @@ async function readView() {
       (old.ID !== r?.ID ||
         old.Stage !== r?.Stage ||
         old.Control !== r?.Control ||
+        old.Host !== r?.Host ||
+        old.Parked !== r?.Parked ||
         old.Done !== r?.Done ||
         r.Paused !== old.Paused)
     ) {
@@ -416,6 +467,8 @@ async function readView() {
         r &&
         r.ID === old.ID &&
         r.Control === old.Control &&
+        r.Host === old.Host &&
+        r.Parked === old.Parked &&
         r.Game === old.Game &&
         r.Paused === old.Paused;
       const receivingGuests =
@@ -425,7 +478,9 @@ async function readView() {
         (!receivingGuests && !["history", "latest"].includes(panel.value))
       )
         hide();
-      if (!r) toast("已退出房间或席位已失效");
+      if (!r && !busy.value) toast("本桌已结束或座位已变更，已返回大厅");
+      if (r && old.Host === old.Me && r.Host !== old.Host)
+        toast("管理权已移交，可从左上角返回大厅");
       if (r && old.Stage !== r.Stage)
         document.getElementById("screen")?.scrollTo(0, 0);
     }
@@ -440,6 +495,7 @@ async function readView() {
       !panel.value
     )
       toast(r.Notice);
+    if (panel.value === "invite" && !r?.Invite) hide();
     table.value = r;
     if (r) {
       invite.value = "";
@@ -455,9 +511,12 @@ async function readView() {
     last = Date.now();
   } catch {
     cover();
+    if (["invite", "audio", "depart"].includes(panel.value)) hide();
     connected.value = false;
-    loaded.value = true;
+    if (!loaded.value) initialFailure.value = true;
     last = Date.now();
+  } finally {
+    restoring.value = false;
   }
 }
 export async function act(
@@ -497,8 +556,9 @@ export async function act(
       recovery.value = res.Recovery;
       until.value = res.Until;
     }
-    if (kind === "leave") {
+    if (kind === "leave" || kind === "close") {
       invite.value = "";
+      toast(kind === "close" ? "房间已解散" : "已返回大厅");
     }
     if (
       stillAtSource() &&
@@ -510,17 +570,24 @@ export async function act(
     return true;
   } catch (e) {
     if (stillAtSource()) cover();
+    const ballot = kind === "vote" || kind === "mission";
+    if (ballot) verifying.value = true;
     rejection.value =
       e instanceof Error && e.name === "Error"
         ? e.message
         : "连接中断，请稍后再试";
-    if (t)
+    if (t && !ballot)
       toast(
         e instanceof Error && e.name === "Error"
           ? e.message
           : "正在核对提交结果，请查看最新桌面",
       );
     await sync();
+    if (ballot && t && connected.value && table.value?.ID === t.ID) {
+      if (table.value.Stage === t.Stage)
+        toast(table.value.Done ? "已收到你的选择" : "尚未收到，请重新选择");
+      else toast("本轮已结束，已同步最新进度");
+    }
     return false;
   } finally {
     clearTimeout(verifyTimer);
@@ -531,7 +598,7 @@ export async function act(
 export async function peek(p = "identity") {
   const r = table.value;
   if (!r || !r.Control || !connected.value || document.hidden) return;
-  if (r.Paused || busy.value) return;
+  if (r.Parked || r.Paused || busy.value) return;
   shield();
   const id = generation;
   try {

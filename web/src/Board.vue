@@ -9,6 +9,7 @@ import {
   toast,
   show,
   busy,
+  canInvite,
   connected,
   panel,
   name as label,
@@ -44,6 +45,8 @@ import {
 } from "./audio";
 import {
   LogOut,
+  WifiOff,
+  ShieldCheck,
   ChevronLeft,
   ChevronsRight,
   Eye,
@@ -72,6 +75,7 @@ import {
 const emit = defineEmits<{
   ask: [question: string, detail: string, kind: string, data?: object];
   player: [seat: number];
+  leave: [];
 }>();
 const t = computed(() => table.value!);
 const guest = computed(() => !!t.value.Spectating);
@@ -175,7 +179,7 @@ const needsAction = computed(
     ),
 );
 const heading = computed(() => {
-  if (!t.value.Control) return "另一页操作中";
+  if (!t.value.Control) return "继续这局？";
   if (t.value.Paused) return "对局已暂停";
   if (waiting.value)
     return k.value === "vote"
@@ -226,7 +230,7 @@ const forbidden = (n: number) =>
 function choose(n: number) {
   if (busy.value) return;
   if (!s.value.people[n - 1]) {
-    if (host.value && t.value.Control) show("invite");
+    if (canInvite.value) show("invite");
     return;
   }
   if (!picking.value) {
@@ -335,7 +339,7 @@ const line = computed(() => {
 });
 const helper = computed(() => {
   const r = t.value;
-  if (!r.Control) return "接管后，原页面将自动盖牌";
+  if (!r.Control) return "此页只读 · 继续后，原页面将自动盖牌";
   if (r.Paused) return "暂停期间无法查看身份或提交操作";
   if (guest.value)
     return s.value.team.length
@@ -599,6 +603,14 @@ const portraitsSrc = portraits.src;
   >
     <header :inert="ritual">
       <div class="wrap bar">
+        <button
+          v-if="(lobby || finished || guest) && t.Control"
+          class="backHall"
+          aria-label="返回大厅"
+          @click="emit('leave')"
+        >
+          <ChevronLeft :size="19" />大厅
+        </button>
         <button class="brand" @click="show('rules')" aria-label="圆桌规则">
           <svg
             viewBox="0 0 54 58"
@@ -657,7 +669,7 @@ const portraitsSrc = portraits.src;
           @click="
             guest
               ? show('rules')
-              : host && lobby
+              : canInvite && lobby && !s.locked && s.people.length < seats
                 ? show('invite')
                 : show('menu')
           "
@@ -719,8 +731,7 @@ const portraitsSrc = portraits.src;
                     : resultAt(i + 1)
                       ? "✓"
                       : "×"
-                }}</b
-              ><small>{{ cnt }} 人</small
+                }}</b><small>{{ cnt }} 人</small
               ><small
                 v-if="t.Config.Twins && s.plan.length"
                 :class="{ gold: s.plan[i] }"
@@ -837,6 +848,7 @@ const portraitsSrc = portraits.src;
               class="seat chair"
               :class="{
                 vacant: !t.Members[n - 1],
+                away: t.Members[n - 1]?.Online === false,
                 pick: active.includes(n),
                 captain: lead === n,
                 own: n === me,
@@ -846,6 +858,7 @@ const portraitsSrc = portraits.src;
               :style="position(n)"
               :disabled="
                 guest ||
+                (!t.Members[n - 1] && !canInvite) ||
                 busy ||
                 blocked ||
                 changing ||
@@ -856,7 +869,7 @@ const portraitsSrc = portraits.src;
               :aria-description="description(n)"
               :aria-pressed="picking ? active.includes(n) : undefined"
             >
-              <span class="num token"
+              <span class="num token" :key="t.Members[n - 1]?.Avatar ?? -1"
                 ><Plus v-if="!t.Members[n - 1]" :size="18" /><template v-else>{{
                   n
                 }}</template>
@@ -878,8 +891,16 @@ const portraitsSrc = portraits.src;
                   :stroke-width="1"
                 />
                 <Waves v-if="holder === n" class="drop" :size="17" />
-                <span v-if="lobby && t.Members[n - 1]?.Ready" class="insignia"
-                  ><Check :size="13"
+                <span
+                  v-if="t.Members[n - 1]?.Online === false"
+                  class="away-mark"
+                  :aria-label="t.Members[n - 1]?.Left ? '已退出' : '暂时离线'"
+                  ><WifiOff :size="12"
+                /></span>
+                <span
+                  v-else-if="lobby && t.Members[n - 1]?.Ready"
+                  class="insignia"
+                  ><ShieldCheck :size="13"
                 /></span>
                 <span
                   class="insignia token-vote"
@@ -919,7 +940,14 @@ const portraitsSrc = portraits.src;
               <button
                 class="primary goldBtn"
                 v-if="!t.Control"
-                @click="act('claim')"
+                @click="
+                  emit(
+                    'ask',
+                    '在此页继续？',
+                    '接管后，原页面将停止操作并盖上身份。已提交的选择会保留。',
+                    'claim',
+                  )
+                "
               >
                 在此页接管
               </button>
@@ -953,16 +981,17 @@ const portraitsSrc = portraits.src;
                   :disabled="s.people.length < 2"
                   @click="show('swap')"
                 >
-                  调整座次
+                  <ArrowLeftRight :size="16" />调整座次
                 </button>
                 <button
                   v-if="host && s.people.length < seats"
+                  :disabled="!s.locked && !canInvite"
                   class="primary goldBtn"
                   @click="
                     s.locked ? act('lock', { Value: false }) : show('invite')
                   "
                 >
-                  {{ s.locked ? "解除锁定" : "邀请好友" }}
+                  <Link2 :size="16" />{{ s.locked ? "解除锁定" : "邀请玩家" }}
                 </button>
                 <button
                   v-else-if="host && doneCount === seats"
@@ -985,7 +1014,9 @@ const portraitsSrc = portraits.src;
                   :disabled="s.people.length < seats"
                   @click="act('ready', { Value: !ready })"
                 >
-                  {{ ready ? "取消准备" : "准备" }}
+                  <ShieldCheck :size="16" />{{
+                    ready ? "取消准备" : "我已就绪"
+                  }}
                 </button>
               </template>
               <template v-else-if="picking">
@@ -1067,18 +1098,7 @@ const portraitsSrc = portraits.src;
                 </button></template
               >
               <template v-else-if="finished"
-                ><button
-                  class="outline"
-                  v-if="!host"
-                  @click="
-                    emit(
-                      'ask',
-                      '回到大厅？',
-                      '重新进房需要验证房间密码。',
-                      'leave',
-                    )
-                  "
-                >
+                ><button class="outline" v-if="!host" @click="emit('leave')">
                   回到大厅</button
                 ><button
                   class="outline mutedAction"
@@ -1092,7 +1112,7 @@ const portraitsSrc = portraits.src;
                     )
                   "
                 >
-                  再来一局</button
+                  再战一局</button
                 ><button class="primary goldBtn" @click="show('history')">
                   查看复盘
                 </button></template
@@ -1115,10 +1135,11 @@ const portraitsSrc = portraits.src;
                 <LogOut />退出观战
               </button>
             </nav>
-            <nav v-else>
-              <button v-if="lobby && host" @click="show('invite')">
-                <Link2 />邀请玩家</button
-              ><button v-else @click="emit('player', me)">
+            <p class="handoffHint" v-if="!guest && t.CanInherit && t.Control">
+              房主已离线，可接管房间或继续等待
+            </p>
+            <nav v-if="!guest">
+              <button @click="emit('player', me)">
                 <UsersRound />{{ me }} 号{{ host ? " · 房主" : "" }}
               </button>
               <button @click="show('rules')"><BookOpen />手册</button>
@@ -1165,8 +1186,7 @@ const portraitsSrc = portraits.src;
             }}
           </p>
           <div class="sideinfo">
-            <span>{{ lobby ? "房主" : "当前队长" }}</span
-            ><b>{{ lead }} 号</b
+            <span>{{ lobby ? "房主" : "当前队长" }}</span><b>{{ lead }} 号</b
             ><template v-if="holder"
               ><span>持有女神</span><b>{{ holder }} 号</b></template
             >

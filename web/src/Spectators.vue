@@ -81,7 +81,7 @@ async function copy() {
     <template v-else>
       <p class="small">
         房号 {{ t.Code }} ·
-        在「加入房间」选择「上帝观战」，输入昵称、房号、房间密码和一次性观战码。
+        在「加入房间」选择「上帝观战」，输入房间密码和一次性观战码。
       </p>
       <template v-if="t.WatchCode && !expired">
         <button class="centered code mx-auto text-2xl font-bold" @click="copy">

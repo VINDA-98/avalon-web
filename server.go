@@ -268,7 +268,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 				a.touch(sid)
 			}
 			view := a.project(&room, seat, tab)
-			if view.Control && !view.Paused && len(a.tracks) > 0 {
+			if view.Control && !view.Parked && !view.Paused && len(a.tracks) > 0 {
 				view.Recording = recordingProtocol
 			}
 			v = &view
@@ -284,7 +284,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			return
 		}
 		response["View"] = v
-		if v == nil {
+		if v == nil || v.Parked {
 			h, err := a.lobby(ctx, u)
 			if err != nil {
 				dbfail(w, err)
@@ -338,7 +338,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		var room Room
 		e := a.db.QueryRow(ctx, "SELECT doc FROM rooms r JOIN members m ON m.room=r.id WHERE m.sid=$1 AND r.id=$2", sid, c.Room).Scan(&room)
 		i := room.seat(sid)
-		if e != nil || i == 0 || room.Members[i-1].Tab != tab || room.Paused {
+		if e != nil || i == 0 || room.Members[i-1].Tab != tab || room.Paused || (room.HostAway && i == room.Host) {
 			fail(w, 403, "请重新核对当前席位")
 			return
 		}

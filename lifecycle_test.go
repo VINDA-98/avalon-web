@@ -83,3 +83,30 @@ func TestPlayerCannotLeaveLiveGame(t *testing.T) {
 		}
 	}
 }
+
+func TestReservedHost(t *testing.T) {
+	a := newApp(nil, "", "", "")
+	r := sample()
+	r.Host, r.Phase, r.Invite = 1, "lobby", "fixture"
+	r.Members[0].Tab, r.Members[1].Tab = "host", "guest"
+	run := func(kind string, n int) error {
+		return a.manage(&r, n, Command{Kind: kind, Stage: r.Stage, Rev: r.Rev}, r.Members[n-1].Tab, "")
+	}
+	if run("park", 2) == nil || run("park", 1) != nil {
+		t.Fatal("reservation owner")
+	}
+	v := a.project(&r, 1, "host")
+	if !v.Parked || v.Invite != "" || a.project(&r, 2, "guest").Parked || run("lock", 1) == nil || run("ready", 2) != nil {
+		t.Fatal("reserved permissions")
+	}
+	if run("return", 1) != nil || r.HostAway || a.project(&r, 1, "host").Invite == "" {
+		t.Fatal("return")
+	}
+	r.Phase = "vote"
+	if run("park", 1) == nil || run("abort", 1) == nil || run("pause", 2) == nil {
+		t.Fatal("protected game")
+	}
+	if e := a.manage(&r, 1, Command{Kind: "pause", Value: true, Stage: r.Stage, Rev: r.Rev}, "host", ""); e != nil || run("abort", 1) != nil || !r.Locked || r.Phase != "lobby" {
+		t.Fatal("paused abort", e)
+	}
+}
