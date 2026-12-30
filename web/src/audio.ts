@@ -1,5 +1,5 @@
 import { reactive, ref, computed, watch } from "vue";
-import { audioRoom, readRecording, table } from "./client";
+import { audioRoom, readRecording, RecordingDenied, table } from "./client";
 import { cues, recording } from "./cues";
 export const canListen = computed(
   () => !!audioRoom.value && table.value?.Recording === recording,
@@ -102,79 +102,128 @@ export function describe(ids: string[]) {
 let ctx: AudioContext | undefined,
   voice: GainNode | undefined,
   fx: GainNode | undefined;
-let loading: Promise<AudioBuffer> | undefined,
-  request: AbortController | undefined;
+let buffer: AudioBuffer | undefined, request: AbortController | undefined;
+let loading: Promise<AudioBuffer> | undefined;
 let epoch = 0,
   queue: string[] = [],
   last: string[] = [],
-  speaking = false;
+  active = "",
+  speaking = false,
+  fading = false;
 const running = new Set<AudioBufferSourceNode>(),
   timers = new Set<number>();
 const tts = window.speechSynthesis;
+const decoded = ref(false),
+  unlocked = ref(false);
+export const startReady = computed(
+  () => !audible.value || (decoded.value && unlocked.value),
+);
+export const swapCue = ref<"queued" | "playing" | "">("");
+export const audioStatus = computed(() => {
+  if (!audible.value) return "";
+  if (sound.failure) return "主持加载失败，点此重试";
+  if (!decoded.value) return "正在加载逐风主持…";
+  return unlocked.value ? "逐风主持已就绪" : "轻点启用本机声音";
+});
 function gains() {
   if (!ctx || !voice || !fx) return;
-  voice.gain.setTargetAtTime(
-    voiceOn.value ? sound.volume / 100 : 0,
-    ctx.currentTime,
-    0.006,
-  );
-  fx.gain.setTargetAtTime(
-    effectsOn.value ? sound.fxVolume / 100 : 0,
-    ctx.currentTime,
-    0.006,
-  );
+  for (const [out, level] of [
+    [voice, voiceOn.value ? sound.volume : 0],
+    [fx, effectsOn.value ? sound.fxVolume : 0],
+  ] as const) {
+    out.gain.cancelScheduledValues(ctx.currentTime);
+    out.gain.setTargetAtTime(level / 100, ctx.currentTime, 0.006);
+  }
 }
-function prepare() {
+function context() {
+  if (!ctx) {
+    const ac = new AudioContext();
+    ctx = ac;
+    voice = ac.createGain();
+    fx = ac.createGain();
+    voice.connect(ac.destination);
+    fx.connect(ac.destination);
+    gains();
+    ac.onstatechange = () => {
+      if (ac === ctx) unlocked.value = ac.state === "running";
+    };
+  }
+  unlocked.value = ctx.state === "running";
+  return ctx;
+}
+// Fetch only in the controlling seat. Decode while guests join, even if the
+// browser still needs a gesture to resume its audio device.
+function prepare(gesture = false) {
   if (!audible.value || document.hidden) return;
   try {
-    if (!ctx) {
-      ctx = new AudioContext();
-      voice = ctx.createGain();
-      fx = ctx.createGain();
-      voice.connect(ctx.destination);
-      fx.connect(ctx.destination);
-      gains();
-    }
-    const audio = ctx;
-    if (audio.state !== "running") void audio.resume().catch(() => {});
-    if (!loading) {
-      const controller = new AbortController();
-      request = controller;
-      sound.buffering = true;
-      sound.failure = false;
-      loading = readRecording(recording, controller.signal).then((b) =>
-        audio.decodeAudioData(b),
-      );
-      loading.then(
-        () => {
-          if (request === controller) {
-            sound.buffering = false;
-            sound.failure = false;
-          }
-        },
-        () => {
-          if (request === controller) {
-            sound.buffering = false;
-            sound.failure = true;
-            loading = undefined;
-          }
-        },
-      );
-    }
+    const ac = context();
+    if (gesture && ac.state !== "running")
+      void ac
+        .resume()
+        .then(() => {
+          if (ctx === ac) unlocked.value = ac.state === "running";
+        })
+        .catch(() => {
+          if (ctx === ac) unlocked.value = false;
+        });
+    if (loading || sound.failure) return;
+    const controller = new AbortController();
+    request = controller;
+    sound.buffering = true;
+    loading = download(ac, controller.signal);
+    loading.then(
+      (data) => {
+        if (request !== controller) return;
+        buffer = data;
+        decoded.value = true;
+        sound.buffering = false;
+      },
+      () => {
+        if (request !== controller) return;
+        sound.buffering = false;
+        sound.failure = true;
+        loading = undefined;
+      },
+    );
   } catch {
     sound.failure = true;
   }
+}
+async function download(ac: AudioContext, signal: AbortSignal) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const bytes = await readRecording(recording, signal);
+      if (signal.aborted) throw new Error("已离房");
+      return await ac.decodeAudioData(bytes);
+    } catch (error) {
+      if (
+        signal.aborted ||
+        attempt >= 1 ||
+        document.hidden ||
+        !audible.value ||
+        error instanceof RecordingDenied
+      )
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, 650));
+      if (signal.aborted || !audible.value) throw error;
+    }
+  }
+}
+export function retryAudio() {
+  sound.failure = false;
+  prepare(true);
 }
 function release() {
   forget();
   request?.abort();
   request = undefined;
   loading = undefined;
+  buffer = undefined;
+  decoded.value = unlocked.value = false;
   if (ctx) void ctx.close().catch(() => {});
   ctx = undefined;
   voice = fx = undefined;
-  sound.buffering = false;
-  sound.failure = false;
+  sound.buffering = sound.failure = false;
 }
 watch(
   audioRoom,
@@ -182,6 +231,13 @@ watch(
     if (old) release();
   },
   { flush: "sync" },
+);
+watch(
+  [audioRoom, audible],
+  () => {
+    if (audible.value) prepare();
+  },
+  { flush: "post", immediate: true },
 );
 function later(fn: () => void, ms: number) {
   const ticket = epoch;
@@ -191,27 +247,31 @@ function later(fn: () => void, ms: number) {
   }, ms);
   timers.add(timer);
 }
-function resetTrack() {
+function invalidate() {
   ++epoch;
   for (const t of timers) clearTimeout(t);
   timers.clear();
-  for (const src of running) {
-    try {
-      src.stop();
-    } catch {}
-  }
-  running.clear();
   if (speaking) {
     speaking = false;
     tts?.cancel();
   }
 }
 export function stop() {
-  resetTrack();
+  invalidate();
+  for (const src of running) {
+    try {
+      src.stop();
+    } catch {}
+  }
+  running.clear();
+  fading = false;
+  active = "";
   queue = [];
+  swapCue.value = "";
   opening.value = -1;
   sound.playing = false;
   sound.sample = "";
+  gains();
 }
 export function forget() {
   stop();
@@ -228,7 +288,7 @@ export function mute() {
   if (!canListen.value) return;
   explicit = true;
   sound.enabled = !sound.enabled;
-  if (sound.enabled) prepare();
+  if (sound.enabled) retryAudio();
 }
 watch(
   [voiceOn, effectsOn, () => sound.volume, () => sound.fxVolume],
@@ -248,11 +308,51 @@ watch(
 export function replay() {
   announce(last.length ? last : ["wind", "night"], true);
 }
-
+// Only prompts expire on a stage change. Ballots, mission outcomes and
+// transfers are facts. Never let a stale prompt talk over a new result.
+function prompt(id: string) {
+  return [
+    "vote",
+    "ask",
+    "recognize",
+    "early",
+    "bluff",
+    "final",
+    "assassinate",
+  ].includes(id);
+}
+function fadePrompt() {
+  if (fading) return;
+  invalidate();
+  active = "";
+  fading = true;
+  if (!ctx || !running.size) {
+    next();
+    return;
+  }
+  const now = ctx.currentTime,
+    end = now + 0.045;
+  for (const out of [voice, fx]) {
+    if (!out) continue;
+    const gain = out.gain;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(gain.value, now);
+    gain.linearRampToValueAtTime(0, end);
+  }
+  for (const src of running) src.stop(end);
+  // Wait for the audio clock, including a suspended or throttled tab.
+  const done = () => {
+    if (running.size) {
+      later(done, 12);
+      return;
+    }
+    next();
+  };
+  later(done, 48);
+}
 export function announce(ids: string[], demo = false) {
   if (!audioRoom.value) return;
-  const night = ids.includes("night");
-  if (demo || sound.sample || night) stop();
+  if (demo || sound.sample || ids.includes("night")) stop();
   if (!demo) {
     last = ids;
     sound.line = describe(ids);
@@ -263,28 +363,34 @@ export function announce(ids: string[], demo = false) {
     if (!audible.value) return;
     sound.sample = ids.join(" ");
   }
-  // Only results survive a rapid stage change. Never announce an expired decision.
-  queue = queue.filter(
-    (id) => [2, 3, 7].includes(category(id)) && id !== "ask",
-  );
+  queue = queue.filter((id) => !prompt(id));
   for (const id of ids) {
     if (!demo && (id === "night" || (id === "wind" && sound.asides)))
       queue.push(id);
-    else if (audible.value && selected(id)) queue.push(id);
+    else if (audible.value && selected(id)) {
+      // A fast handoff subsumes the pending invitation to inspect. Keep both
+      // earcons and say the complete, now-current recorded sentence once.
+      if (id === "send" && queue.at(-1) === "lake")
+        queue.splice(-1, 1, "handoff");
+      else queue.push(id);
+      if (id === "swap" && !demo) swapCue.value = "queued";
+    }
   }
-  if (!sound.playing) next();
+  if (prompt(active)) fadePrompt();
+  else if (!sound.playing) next();
 }
 function next() {
-  resetTrack();
+  invalidate();
+  fading = false;
   const id = queue.shift();
   if (!id || document.hidden || !audioRoom.value) {
     stop();
     return;
   }
-  const ritual = !sound.sample && (id === "wind" || id === "night");
+  active = id;
   sound.playing = true;
-  if (ritual) opening.value = id === "wind" ? 0 : 2;
-  else opening.value = -1;
+  const ritual = !sound.sample && (id === "wind" || id === "night");
+  opening.value = ritual ? (id === "wind" ? 0 : 2) : -1;
   if (id.startsWith("text:")) {
     if (!voiceOn.value || !tts || !window.SpeechSynthesisUtterance)
       return next();
@@ -319,78 +425,106 @@ function schedule(
   const src = ctx!.createBufferSource();
   src.buffer = b;
   src.connect(out);
-  src.onended = () => running.delete(src);
   running.add(src);
+  const done = new Promise<void>((resolve) => {
+    src.onended = () => {
+      running.delete(src);
+      resolve();
+    };
+  });
   src.start(at, offset, duration);
+  return done;
+}
+function effect(b: AudioBuffer, id: string, at: number, len: number) {
+  const out = fx!,
+    gain = out.gain;
+  gain.setValueAtTime(sound.fxVolume / 100, at);
+  if (len < cues[id][2]) {
+    gain.setValueAtTime(sound.fxVolume / 100, at + len - 0.045);
+    gain.linearRampToValueAtTime(0, at + len);
+  }
+  return schedule(out, b, at, cues[id][1], len);
+}
+function leadTime(id: string) {
+  if (id === "wind" || id === "night" || category(id) === 7) return cues[id][2];
+  if (id === "final" || id === "assassinate") return 0.62;
+  if (id === "swap") return 0.32;
+  if (id === "vote" || category(id) === 2) return 0.19;
+  return 0.24;
 }
 async function play(id: string, ticket: number, ritual: boolean) {
-  const [, effectAt, effectLength, voiceAt, voiceLength, gap] = cues[id];
-  let data: AudioBuffer | undefined;
-  if (audible.value && selected(id)) {
+  const combined = id === "handoff";
+  const key = combined ? "send" : id;
+  const [, , duration, voiceAt, voiceLength, gap] = cues[key];
+  if (audible.value && selected(key) && !buffer) {
     prepare();
-    if (loading) {
-      try {
-        // An explicit preview can wait for the download. Live prompts must not
-        // stall the opening captions or announce an expired decision.
-        data = sound.sample
-          ? await loading
-          : await Promise.race([
-              loading,
-              new Promise<undefined>((resolve) =>
-                window.setTimeout(resolve, ritual ? 1700 : 4000),
-              ),
-            ]);
-      } catch {}
-    }
+    try {
+      if (loading) await loading;
+    } catch {}
   }
   if (ticket !== epoch) return;
   if (!audioRoom.value || document.hidden) {
     stop();
     return;
   }
-  const ready = data && ctx?.state === "running" && selected(id);
+  const ready = buffer && ctx?.state === "running" && selected(key);
   const withFX = ready && effectsOn.value,
     withVoice = ready && voiceOn.value;
-  if (!ready && audible.value && selected(id)) sound.failure = true;
-  if (ready) sound.failure = false;
+  const done = () => {
+    if (ticket !== epoch) return;
+    active = "";
+    if (id === "night") opening.value = -1;
+    if (id === "swap") swapCue.value = "";
+    if (!queue.length) stop();
+    else later(next, id === "wind" ? 670 : 95);
+  };
   if (!ritual && !withFX && !withVoice) {
-    next();
+    done();
     return;
   }
-  // Muted phones follow the same public opening captions, without fetching the track.
-  const lead = withFX || (ritual && !withVoice) ? effectLength + gap : 0;
-  const ms = 1000 * (withVoice || ritual ? lead + voiceLength : effectLength);
-  const offset = 30;
+  const length = withVoice ? Math.min(duration, leadTime(key)) : duration;
+  const extra = combined && withFX ? 0.18 : 0;
+  const lead =
+    withFX || (ritual && !withVoice)
+      ? extra + length + (length < duration ? 0.055 : gap)
+      : 0;
+  const offset = 0.03;
   if (ritual) {
     if (id === "wind")
-      later(() => (opening.value = 1), offset + 1000 * (lead + 2.09));
+      later(() => (opening.value = 1), 1000 * (offset + lead + 2.09));
     else {
-      later(() => (opening.value = 3), offset + 1000 * (lead + 2.06));
-      later(() => (opening.value = 4), offset + 1000 * (lead + 4.28));
+      later(() => (opening.value = 3), 1000 * (offset + lead + 2.06));
+      later(() => (opening.value = 4), 1000 * (offset + lead + 4.28));
     }
   }
-  if (ready && ctx && data && voice && fx) {
-    const at = ctx.currentTime + offset / 1000;
-    if (withFX) schedule(fx, data, at, effectAt, effectLength);
-    if (withVoice) schedule(voice, data, at + lead, voiceAt, voiceLength);
+  if (id === "swap" && !sound.sample) swapCue.value = "playing";
+  const tracks: Promise<void>[] = [];
+  if (ready && ctx && buffer && voice && fx) {
+    gains();
+    const at = ctx.currentTime + offset;
+    if (extra) tracks.push(effect(buffer, "lake", at, 0.15));
+    if (withFX) tracks.push(effect(buffer, key, at + extra, length));
+    if (withVoice)
+      tracks.push(schedule(voice, buffer, at + lead, voiceAt, voiceLength));
   }
-  later(() => {
-    if (id === "night") opening.value = -1;
-    if (!queue.length) stop();
-    else later(next, id === "wind" ? 670 : 420);
-  }, ms + offset);
+  // A timer can run ahead of the audio device on a busy phone. Only silent
+  // captions use a wall clock. Audible tracks finish on their ended events.
+  if (ritual && !withVoice)
+    tracks.push(
+      new Promise((resolve) =>
+        later(() => resolve(), 1000 * (offset + lead + voiceLength)),
+      ),
+    );
+  await Promise.all(tracks);
+  done();
 }
 function unlock() {
-  if (
-    audioRoom.value &&
-    audible.value &&
-    (!loading || ctx?.state !== "running")
-  )
-    prepare();
+  if (audible.value && (!loading || !unlocked.value)) prepare(true);
 }
 document.addEventListener("pointerup", unlock);
 document.addEventListener("keydown", unlock);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) stop();
+  else prepare();
 });
 window.addEventListener("pagehide", stop);

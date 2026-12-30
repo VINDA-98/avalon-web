@@ -64,6 +64,29 @@ test("only seated players load the recording, and each track can play alone", as
   await invalid;
   expect(downloads).toBe(0);
   expect(await mediaStatus(page, "none")).toBe(403);
+  // Both the table image and the private recording must survive a broken first transfer.
+  let images = 0,
+    requests = 0;
+  await page.route("**/dial*.webp*", async (route) => {
+    if (++images === 1) return route.abort("failed");
+    await route.continue();
+  });
+  let allowDownload!: () => void;
+  const delayed = new Promise<void>((resolve) => (allowDownload = resolve));
+  await page.route("**/api/v1/peek", async (route) => {
+    const req = route.request();
+    if (
+      req.postDataJSON()?.Kind === recording &&
+      req.headers()["x-tab"] === activeTab
+    ) {
+      if (++requests === 1) return route.abort("failed");
+      await delayed;
+    }
+    await route.continue();
+  });
+  const activeTab = await page.evaluate(() =>
+    sessionStorage.getItem("controller"),
+  );
   await key.fill("local-fixture-only");
   await submit.tap();
   await expect(page.locator(".room-code")).toBeVisible();
@@ -80,13 +103,9 @@ test("only seated players load the recording, and each track can play alone", as
       expect(downloads).toBe(0);
       return;
     }
-    // Hold the first authenticated download past the live prompt deadline.
-    let allowDownload!: () => void;
-    const delayed = new Promise<void>((resolve) => (allowDownload = resolve));
-    await page.route("**/api/v1/peek", async (route) => {
-      if (route.request().postDataJSON()?.Kind === recording) await delayed;
-      await route.continue();
-    });
+    await expect.poll(() => requests).toBe(2);
+    await expect.poll(() => images).toBe(2);
+    await expect(page.locator("img.face")).toBeVisible();
     await page.getByRole("button", { name: "语音主持" }).tap();
     const panel = page.getByRole("dialog", { name: "声音与动效" });
     const toggle = (name: string) =>
@@ -116,6 +135,36 @@ test("only seated players load the recording, and each track can play alone", as
     await expect.poll(tracks).toHaveLength(4);
     expect((await tracks()).at(-1)).toBe(cues.swap[3]);
     expect(downloads).toBe(1);
+    await sample.tap();
+    await toggle("场景音效");
+    // A ballot supersedes the invitation. A quick inspection and handoff
+    // must keep both earcons and the recorded handoff, then play the swap.
+    const run = async (ids: string[]) =>
+      page.evaluate(async (ids) => {
+        const { announce } = await import("/src/audio.ts");
+        announce(ids);
+      }, ids);
+    await run(["vote"]);
+    await page.waitForTimeout(540);
+    await run(["cnt8"]);
+    await expect.poll(tracks, { timeout: 900 }).toHaveLength(8);
+    await page.evaluate(async () => {
+      const { stop } = await import("/src/audio.ts");
+      stop();
+    });
+    await run(["success", "lake"]);
+    await run(["send"]);
+    await run(["swap"]);
+    await expect.poll(tracks, { timeout: 8000 }).toHaveLength(15);
+    expect((await tracks()).slice(-7)).toEqual([
+      cues.success[1],
+      cues.success[3],
+      cues.lake[1],
+      cues.send[1],
+      cues.send[3],
+      cues.swap[1],
+      cues.swap[3],
+    ]);
   } finally {
     await page.evaluate(async (room) => {
       const headers = {
@@ -161,6 +210,15 @@ test("public cues only use the first tied re-proposal and a public assassination
       History: [tie],
     };
     return [
+      phaseCues(
+        {
+          ...room,
+          Phase: "read",
+          Holders: [1, 3],
+          History: [{ ...tie, Pass: true, Result: "失败" }],
+        },
+        { Phase: "mission", History: [{ ...tie, Pass: true }], Holders: [1] },
+      ),
       phaseCues(room, { History: [] }),
       phaseCues({ ...room, History: [tie, tie] }, room),
       phaseCues({ ...room, Phase: "early" }),
@@ -182,6 +240,7 @@ test("public cues only use the first tied re-proposal and a public assassination
     ];
   });
   expect(actual).toEqual([
+    ["failure", "lake", "send"],
     ["cnt4", "ask"],
     ["cnt4"],
     ["early"],

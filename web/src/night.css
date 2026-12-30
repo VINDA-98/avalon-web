@@ -365,6 +365,23 @@
   pointer-events: none;
   filter: drop-shadow(0 14px 12px #00162c73);
 }
+.nw .dialFallback {
+  border-radius: 50%;
+  border: 3px double #d2b17d;
+  background: radial-gradient(
+    circle,
+    #1b405e 20%,
+    #0e263f 48%,
+    #937b54 48.5%,
+    #142f4a 49%,
+    #193c53 66%,
+    #b08e58 66.5%,
+    #132c47 67%
+  );
+  box-shadow:
+    inset 0 0 0 5px #122338,
+    inset 0 0 0 6px #d2b17d75;
+}
 .nw .spell {
   position: absolute;
   inset: 23%;
@@ -629,6 +646,9 @@
 .nw .twins .relic:nth-child(2) {
   animation: shift 0.96s both;
   --flip: -1;
+}
+.nw .twins.queued .relic {
+  animation-play-state: paused;
 }
 .nw .twins svg:last-child {
   position: absolute;

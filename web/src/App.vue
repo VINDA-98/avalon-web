@@ -30,7 +30,16 @@ import { theme, light, dark, media } from "./ui";
 import Voice from "./Voice.vue";
 import { less, dark as night } from "./ux";
 import { hostRound } from "./round";
-import { sound, replay, stop, canListen } from "./audio";
+import {
+  sound,
+  replay,
+  stop,
+  canListen,
+  startReady,
+  audioStatus,
+  retryAudio,
+  mute,
+} from "./audio";
 import { AudioLines, Pause, Play } from "lucide-vue-next";
 hostRound();
 const cfg = ref<Config>({ ...preset });
@@ -143,6 +152,7 @@ async function submit() {
     toast("桌面已变化，请重新选择");
     return;
   }
+  if (action.kind === "start" && !startReady.value) return;
   const ok = await act(action.kind, action.data);
   if (
     ok &&
@@ -401,11 +411,35 @@ watch(
             ? 'var(--van-danger-color)'
             : 'var(--van-primary-color)'
         "
-        :confirm-button-disabled="busy || !connected"
+        :confirm-button-disabled="
+          busy || !connected || (pending?.kind === 'start' && !startReady)
+        "
         :cancel-button-disabled="busy"
         @confirm="submit"
         @cancel="dismiss"
-      />
+      >
+        <template v-if="pending?.kind === 'start' && !startReady" #default>
+          <div class="px-4 py-3 text-center">
+            <p class="text-sm" role="status">{{ audioStatus }}</p>
+            <div class="row justify-center my-2">
+              <van-loading v-if="sound.buffering" size="18px" />
+              <van-button
+                v-else
+                size="small"
+                round
+                type="primary"
+                @click="retryAudio"
+              >
+                {{ sound.failure ? "重试加载" : "启用声音" }}
+              </van-button>
+              <van-button size="small" round @click="mute">改为静音</van-button>
+            </div>
+            <p class="text-xs opacity-75">
+              声音就绪或切换静音后，点「开始发牌」。
+            </p>
+          </div>
+        </template>
+      </van-dialog>
     </main>
   </van-config-provider>
 </template>

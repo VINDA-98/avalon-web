@@ -17,7 +17,17 @@ import { draw } from "./ux";
 import { publicBoard, recap, advance } from "./round";
 import Piece from "./Piece.vue";
 import Relic from "./Relic.vue";
-import { opening, mute, openingLabels, canListen } from "./audio";
+import dial from "./dial.webp";
+import {
+  opening,
+  mute,
+  openingLabels,
+  canListen,
+  audioStatus,
+  startReady,
+  retryAudio,
+  swapCue,
+} from "./audio";
 import {
   LogOut,
   ChevronLeft,
@@ -465,7 +475,30 @@ function replayHost() {
   else if (!sound.enabled || !sound.line) show("audio");
   else replay();
 }
+const dialSrc = ref(dial),
+  dialLoaded = ref(false);
+let retries = 0,
+  dialTimer = 0;
+function retryDial() {
+  if (retries >= 2) return;
+  clearTimeout(dialTimer);
+  dialTimer = window.setTimeout(
+    () => {
+      dialSrc.value = dial + "?retry=" + ++retries;
+    },
+    retries === 0 ? 650 : 1800,
+  );
+}
 let swapTimer = 0;
+const swapWasQueued = ref(false);
+function finishSwap(ms: number) {
+  clearTimeout(swapTimer);
+  swapTimer = window.setTimeout(() => (changing.value = false), ms);
+}
+watch(swapCue, (state) => {
+  if (changing.value && state === "playing") finishSwap(3200);
+  if (changing.value && !state && swapWasQueued.value) finishSwap(260);
+});
 watch(
   [() => t.value.Stage, () => t.value.Control, () => t.value.Paused, recap],
   ([stage, control, paused, summary], prior) => {
@@ -480,7 +513,8 @@ watch(
       prior.length
     ) {
       changing.value = true;
-      swapTimer = window.setTimeout(() => (changing.value = false), 3200);
+      swapWasQueued.value = swapCue.value === "queued";
+      finishSwap(swapWasQueued.value ? 7200 : 3200);
     }
     if (!r.Spectating && r.Phase === "vote" && !r.Done && !panel.value)
       show("vote");
@@ -488,6 +522,7 @@ watch(
   { immediate: true, flush: "post" },
 );
 onUnmounted(() => {
+  clearTimeout(dialTimer);
   clearTimeout(swapTimer);
   draft.value = [];
 });
@@ -619,9 +654,26 @@ onUnmounted(() => {
       </div>
       <section class="well" :inert="ritual">
         <div ref="grid" class="round seats">
-          <img src="./dial.webp" class="face" draggable="false" alt="" />
+          <div
+            v-if="!dialLoaded"
+            class="face dialFallback"
+            aria-hidden="true"
+          ></div>
+          <img
+            :src="dialSrc"
+            class="face"
+            :style="{ visibility: dialLoaded ? 'visible' : 'hidden' }"
+            draggable="false"
+            alt=""
+            @load="dialLoaded = true"
+            @error="retryDial"
+          />
           <div class="spell" :key="k + t.Stage">
-            <div v-if="k === 'swap'" class="twins">
+            <div
+              v-if="k === 'swap'"
+              class="twins"
+              :class="{ queued: swapCue === 'queued' }"
+            >
               <Relic kind="ok" :size="45" /><Relic
                 kind="bad"
                 :size="45"
@@ -688,7 +740,21 @@ onUnmounted(() => {
         </div>
       </section>
       <footer :inert="ritual || busy || !connected">
-        <p class="helper" aria-live="polite">{{ helper }}</p>
+        <p class="helper" aria-live="polite">
+          <button
+            v-if="
+              lobby &&
+              host &&
+              !s.locked &&
+              audioStatus &&
+              (!startReady || doneCount === seats)
+            "
+            @click="sound.failure ? retryAudio() : show('audio')"
+          >
+            {{ audioStatus }}
+          </button>
+          <template v-else>{{ helper }}</template>
+        </p>
         <div class="controls">
           <button class="goldBtn" v-if="!t.Control" @click="act('claim')">
             在此页接管

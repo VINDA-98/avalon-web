@@ -226,6 +226,7 @@ export const audioRoom = computed(() => {
   const t = table.value;
   return t && t.Control && t.Me > 0 && !t.Spectating && !t.Paused ? t.ID : "";
 });
+export class RecordingDenied extends Error {}
 export async function readRecording(
   kind: string,
   signal: AbortSignal,
@@ -252,6 +253,8 @@ async function request(path: string, body?: unknown, audio?: AbortSignal) {
       signal: ac.signal,
     });
     if (audio) {
+      if (r.status >= 400 && r.status < 500)
+        throw new RecordingDenied("请检查当前房间和席位");
       if (!r.ok || r.headers.get("Content-Type") !== "audio/mpeg")
         throw Error("音频暂不可用");
       return await r.arrayBuffer();

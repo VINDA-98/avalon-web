@@ -1,5 +1,5 @@
 import { ref, watch } from "vue";
-import { table, type Table, type RecordItem } from "./client";
+import { connected, table, type Table, type RecordItem } from "./client";
 import { announce, forget, stop, defaultVoice, rememberPhase } from "./audio";
 
 // Only the public, server-confirmed snapshot may drive the narrator or the vote recap.
@@ -73,8 +73,13 @@ export function publicBoard(t: Table) {
   };
 }
 export const recap = ref<"" | "ballot" | "quest">("");
+let swapAfterRecap = false;
 export function advance() {
   recap.value = "";
+  if (swapAfterRecap) {
+    swapAfterRecap = false;
+    announce(["swap"]);
+  }
 }
 
 // Hold until local dismissal or the next server stage, even during a long announcement.
@@ -87,7 +92,8 @@ export function phaseCues(t: Table, previous?: Table) {
 
   const h = t.History?.at(-1);
   if (previous && h) {
-    if ((previous.History?.length || 0) !== t.History!.length) {
+    const newBallot = (previous.History?.length || 0) !== t.History!.length;
+    if (newBallot) {
       const yes = h.Yes?.length || 0;
       if (t.Config.N === 8) ids.push("cnt" + yes);
       else
@@ -105,10 +111,19 @@ export function phaseCues(t: Table, previous?: Table) {
     }
     if (
       h.Result &&
-      previous.Phase === "mission" &&
-      !previous.History?.at(-1)?.Result
+      (newBallot ||
+        (previous.Phase === "mission" && !previous.History?.at(-1)?.Result))
     )
       ids.push(h.Result === "成功" ? "success" : "failure");
+  }
+  // Multiple updates may coalesce into one view on a slow foreground tab.
+  // Derive a completed transfer from public history only, never a private result.
+  if (
+    previous?.Holders?.length &&
+    (t.Holders?.length || 0) > previous.Holders.length
+  ) {
+    if (previous.Phase !== "lady") ids.push("lake");
+    if (t.Phase !== "read") ids.push("send");
   }
   switch (t.Phase) {
     case "deal":
@@ -147,9 +162,29 @@ export function phaseCues(t: Table, previous?: Table) {
   return ids;
 }
 export function hostRound() {
+  let interrupted = document.hidden;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) interrupted = true;
+  });
+  watch(
+    connected,
+    (ok) => {
+      if (!ok) interrupted = true;
+    },
+    { flush: "sync" },
+  );
   watch(
     table,
     (t, old) => {
+      const continuous = !interrupted;
+      interrupted = false;
+      if (
+        t?.Stage !== old?.Stage ||
+        !t?.Control ||
+        t.Paused ||
+        t.ID !== old?.ID
+      )
+        swapAfterRecap = false;
       if (!t || t.Spectating || !t.Control || t.Paused) {
         advance();
         stop();
@@ -182,14 +217,25 @@ export function hostRound() {
         showRecap("quest");
       // Refresh, foreground recovery and tab takeover must not repeat an announcement.
       const live =
+        continuous &&
         !!old &&
         old.ID === t.ID &&
         old.Control &&
         !old.Paused &&
-        t.Stage === old.Stage + 1;
+        (t.Stage === old.Stage + 1 ||
+          (prev &&
+            t.Stage > prev.Stage + 1 &&
+            t.Stage <= prev.Stage + 3 &&
+            (t.History?.length || 0) <= (prev.History?.length || 0) + 1));
       const cues = phaseCues(t, live ? prev : undefined);
-      if (live) void announce(cues);
-      else rememberPhase(cues);
+      if (live) {
+        // A quest recap hides the new round until its local continue button.
+        if (recap.value === "quest" && cues.at(-1) === "swap") {
+          swapAfterRecap = true;
+          cues.pop();
+        }
+        announce(cues);
+      } else rememberPhase(cues);
     },
     { immediate: true },
   );

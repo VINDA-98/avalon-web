@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { onBeforeUnmount } from "vue";
 import { AudioLines, Mic, Feather, Play, Square } from "lucide-vue-next";
-import { sound, groups, announce, stop, mute, recent, audible } from "./audio";
+import {
+  sound,
+  groups,
+  announce,
+  stop,
+  mute,
+  recent,
+  audible,
+  retryAudio,
+} from "./audio";
 import { less } from "./ux";
 const tracks = [
   { label: "中文主持", icon: Mic, toggle: "voice", level: "volume" },
@@ -79,11 +88,18 @@ onBeforeUnmount(() => {
   </div>
   <div class="box">
     <h3>分段试听</h3>
+    <van-button
+      v-if="sound.failure && audible"
+      size="small"
+      round
+      @click="retryAudio"
+      >重试加载</van-button
+    >
     <div class="samples">
       <button
         v-for="[label, ids, i] in samples"
         :key="ids"
-        :disabled="!audible || !sound.groups[i]"
+        :disabled="!audible || sound.failure || !sound.groups[i]"
         :aria-pressed="sound.sample === ids"
         @click="sample(ids)"
       >
@@ -106,7 +122,7 @@ onBeforeUnmount(() => {
         sound.buffering && sound.sample
           ? "正在加载，完成后自动播放。再次点选可取消。"
           : sound.failure
-            ? "声音暂不可用，请检查网络后再点试听。"
+            ? "声音暂不可用，请检查网络后重试。"
             : !audible
               ? "打开声音并调高音量后可试听。"
               : "选人不报号，收齐选票后播报票数和结果。"
