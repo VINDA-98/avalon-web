@@ -3,9 +3,88 @@ import { computed, ref } from "vue";
 import { Crown, UsersRound } from "lucide-vue-next";
 import { options, preset, type Config, busy } from "./client";
 import { primary } from "./ui";
-const props = defineProps<{ initial: Config; seated: number }>();
-const emit = defineEmits<{ save: [cfg: Config] }>();
+type Preferences = Pick<Config, "Twins" | "Lady" | "Mordred" | "Oberon">;
+const props = defineProps<{
+  initial: Config;
+  seated: number;
+  pending?: Partial<Preferences>;
+}>();
+const emit = defineEmits<{
+  save: [cfg: Config, pending: Partial<Preferences>];
+}>();
 const cfg = ref({ ...props.initial });
+// Remember only choices suspended by a resize. A cancelled draft never commits them.
+const pending = ref<Partial<Preferences>>({ ...props.pending });
+const small = computed(() => cfg.value.N < 7);
+const locked = (k: string) => small.value && (k === "Lady" || k === "Twins");
+const note = ref("");
+function resize(n: number) {
+  const c = cfg.value;
+  if (n === c.N || n < Math.max(5, props.seated) || n > 10) return;
+  c.N = n;
+  const changes: string[] = [];
+  if (c.First > n) {
+    c.First = 0;
+    changes.push("首任队长改为随机");
+  }
+  const before = { ...pending.value };
+  Object.assign(c, before);
+  pending.value = {};
+  function suspend(k: keyof Preferences) {
+    if (!c[k]) return;
+    pending.value[k] = true;
+    c[k] = false;
+  }
+  if (small.value) {
+    suspend("Twins");
+    suspend("Lady");
+  }
+  for (const k of ["Oberon", "Mordred"] as const)
+    if (count.value > red.value) suspend(k);
+  for (const k of ["Twins", "Lady", "Mordred", "Oberon"] as const) {
+    if (small.value && (k === "Twins" || k === "Lady")) continue;
+    if (before[k] !== pending.value[k])
+      changes.push(options[k] + (pending.value[k] ? "暂关" : "已恢复"));
+  }
+  note.value = changes.join(" · ");
+}
+function toggle(k: keyof typeof options) {
+  if (locked(k)) return;
+  if (k === "Mordred" || k === "Oberon") delete pending.value[k];
+  cfg.value[k] = !cfg.value[k];
+  note.value = "";
+}
+const recommendation = computed(() => {
+  const { N, First } = cfg.value;
+  return {
+    ...preset,
+    N,
+    First,
+    Twins: N >= 8,
+    Lady: N >= 7,
+    Early: N === 8 || N === 10,
+    Mordred: N === 10,
+  };
+});
+const recommendedName = computed(
+  () =>
+    [
+      "标准局",
+      "标准局",
+      "湖中女神",
+      "三扩展",
+      "双兰与女神",
+      "三扩展＋莫德雷德",
+    ][cfg.value.N - 5],
+);
+function applyPreset(standard = false) {
+  const { N, First } = cfg.value;
+  cfg.value = standard
+    ? { ...preset, N, First, Twins: false, Lady: false, Early: false }
+    : { ...recommendation.value };
+  pending.value = {};
+  note.value = "";
+}
 const tasks = [
   [2, 3, 2, 3, 3],
   [2, 3, 4, 3, 4],
@@ -92,18 +171,14 @@ function setFirst(i: number) {
       </div>
       <p v-for="row in lineup" :key="row" class="sidenote mt-1.5">{{ row }}</p>
     </div>
-    <div class="row justify-center">
+    <div class="row justify-center flex-wrap gap-2">
+      <van-button class="soft-button subaction !px-2" @click="applyPreset()">
+        {{ cfg.N }} 人推荐 · {{ recommendedName }}
+      </van-button>
       <van-button
-        class="soft-button subaction"
-        :disabled="seated > 8"
-        @click="cfg = { ...preset }"
-        >八人 · 三扩展</van-button
-      >
-      <van-button
-        class="subaction"
-        @click="
-          cfg = { ...preset, N: cfg.N, Lady: false, Twins: false, Early: false }
-        "
+        v-if="!small"
+        class="subaction !px-2"
+        @click="applyPreset(true)"
         >标准局</van-button
       >
     </div>
@@ -111,7 +186,8 @@ function setFirst(i: number) {
       <van-cell center title="房间人数"
         ><template #icon><UsersRound class="ocean mr-2" :size="18" /></template
         ><van-stepper
-          v-model="cfg.N"
+          :model-value="cfg.N"
+          @update:model-value="resize(Number($event))"
           :min="Math.max(5, seated)"
           max="10"
           disable-input
@@ -137,6 +213,10 @@ function setFirst(i: number) {
         >
       </div>
     </van-cell-group>
+    <p v-if="note || small" class="sidenote px-1" role="status">
+      {{ note ? note + "。" : ""
+      }}{{ small ? "双兰和湖中女神需 7 人起，当前已关闭。" : "" }}
+    </p>
     <div v-for="g in groups" :key="g.label">
       <div class="apart mb-2 px-1">
         <b>{{ g.label }}</b><small class="muted" v-if="g.label === '角色配置'"
@@ -152,11 +232,14 @@ function setFirst(i: number) {
           :label="descriptions[k]"
           title-class="!flex-auto"
           value-class="!flex-none"
-          clickable
-          @click="cfg[k] = !cfg[k]"
+          :clickable="!locked(k)"
+          @click="toggle(k)"
         >
           <van-switch
-            v-model="cfg[k]"
+            :model-value="cfg[k]"
+            :disabled="locked(k)"
+            :aria-disabled="locked(k)"
+            @update:model-value="toggle(k)"
             :aria-label="options[k]"
             size="25"
             @click.stop
@@ -175,7 +258,7 @@ function setFirst(i: number) {
         :color="primary"
         :loading="busy"
         :disabled="!!issue"
-        @click="emit('save', { ...cfg })"
+        @click="emit('save', { ...cfg }, { ...pending })"
         >{{ seated ? "保存并重新准备" : "使用此设置" }}</van-button
       >
     </div>

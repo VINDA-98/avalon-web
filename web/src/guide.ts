@@ -1,3 +1,4 @@
+import type { Config } from "./client";
 export const roles = [
   [
     "梅林",
@@ -50,6 +51,47 @@ export const roles = [
     "结合队伍构成判断出牌时机，动作过早容易暴露身份。",
   ],
 ];
+// Keep the full atlas accessible, but describe current roles using this table's rules.
+export function roleGuide(config: Config, i: number) {
+  const row = roles[i];
+  if (!row) return;
+  const [name, description, tip] = row;
+  if (name === "梅林")
+    return [
+      name,
+      "开局看见" +
+        (config.Mordred ? "除莫德雷德之外的" : "") +
+        "红方，之后名单不更新。",
+      config.Assassin ? tip : "用投票和任务结果解释判断，别暴露梅林身份。",
+    ];
+  if (name === "刺客")
+    return [
+      name,
+      "开局认出" +
+        (config.Oberon ? "除奥伯伦外的" : "") +
+        "红方同伴" +
+        (config.Twins ? "，知道谁是初始红兰" : "") +
+        "。全局只能实际刺杀一次。",
+      config.Early ? tip : "留意谁总能避开风险队伍。终局刺中梅林才能逆转。",
+    ];
+  if (name === "莫甘娜")
+    return [
+      name,
+      (config.Percy ? "与梅林同为派西维尔的候选。" : "") +
+        "开局认出" +
+        (config.Oberon ? "除奥伯伦外的" : "") +
+        "红方同伴。" +
+        (config.Assassin ? "" : "本局由你执行刺杀。"),
+      tip,
+    ];
+  if (name === "莫德雷德" && !config.Lady)
+    return [
+      name,
+      "梅林开局看不见你。",
+      "利用隐藏优势争取上车，注意保持前后表态一致。",
+    ];
+  return [name, description, tip];
+}
 export const art = [0, 1, 2, 4, 7, 5, 6, -1, -1, -1];
 export const rules = [
   [

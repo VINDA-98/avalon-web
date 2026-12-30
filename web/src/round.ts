@@ -1,5 +1,6 @@
 import { ref, watch } from "vue";
 import { connected, table, type Table, type RecordItem } from "./client";
+import { ballotID } from "./cues";
 import { announce, forget, stop, defaultVoice, rememberPhase } from "./audio";
 
 // Only the public, server-confirmed snapshot may drive the narrator or the vote recap.
@@ -109,12 +110,7 @@ export function phaseCues(t: Table, previous?: Table) {
     const newBallot = (previous.History?.length || 0) !== t.History!.length;
     if (newBallot) {
       const yes = h.Yes?.length || 0;
-      if (t.Config.N === 8) ids.push("cnt" + yes);
-      else
-        ids.push(
-          "text:" + yes + "票赞成，" + (t.Config.N - yes) + "票反对。",
-          h.Pass ? "yes" : "no",
-        );
+      ids.push(ballotID(t.Config.N, yes));
       // A tied public ballot gets one aside, never after a fifth rejection.
       if (
         t.Phase === "propose" &&

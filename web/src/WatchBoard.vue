@@ -15,7 +15,11 @@ const revealed = computed(
 );
 </script>
 <template>
-  <p class="small centered pad">只读观战 · 无法投票、组队或查看私密查验</p>
+  <p class="small centered pad">
+    只读观战 · 无法组队或投票<template v-if="t.Config.Lady"
+      >，也无法查看私密查验</template
+    >
+  </p>
   <p v-if="revealed" class="small centered">
     {{ held ? "松开后继续计时" : remaining + " 秒后盖上 · 按住名单暂停" }}
   </p>

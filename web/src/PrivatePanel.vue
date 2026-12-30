@@ -26,7 +26,7 @@ import {
   connected,
   name as label,
 } from "./client";
-import { roles, zh } from "./guide";
+import { roleGuide, roles, zh } from "./guide";
 import Relic from "./Relic.vue";
 import Piece from "./Piece.vue";
 const { remaining, held, handlers } = usePrivateCover("earlyConfirm", 5);
@@ -69,7 +69,7 @@ const options = computed(() =>
     : ["yes", "no"],
 );
 const idx = computed(() => roles.findIndex((r) => r[0] === card.value?.Role));
-const mine = computed(() => roles[idx.value]);
+const mine = computed(() => roleGuide(t.value.Config, idx.value));
 const twin = computed(() => card.value?.Role.endsWith("兰斯洛特"));
 const check = computed(() => card.value?.Checks?.at(-1));
 const submitting = ref(false);
@@ -305,7 +305,11 @@ function endPeek() {
             初始{{ card.Role.slice(0, 1) }}方 · 已换阵
             {{ t.Plan?.slice(0, t.Quest).filter(Boolean).length || 0 }} 次
           </p>
-          <p>{{ me }} 号 · {{ card.Held ? "持有过女神" : "未持有过女神" }}</p>
+          <p>
+            {{ me }} 号<template v-if="t.Config.Lady">
+              · {{ card.Held ? "持有过女神" : "未持有过女神" }}</template
+            >
+          </p>
         </div>
       </article>
       <button
@@ -334,7 +338,6 @@ function endPeek() {
         <p v-if="twin">
           {{ card.Red ? "本轮只能出失败牌" : "本轮只能出成功牌" }}
         </p>
-        <p v-if="card.Assassin && card.Role !== '刺客'">本局由你执行刺杀。</p>
         <b>本轮建议</b>
         <p>{{ mine?.[2] }}</p>
         <p v-for="r in card.Checks" :key="r.Quest">
@@ -356,7 +359,7 @@ function endPeek() {
       <Relic kind="lady" :size="54" />
       <h3>任务{{ zh[check.Quest] }}后 · {{ label(check.To) }}</h3>
       <h2>当时为{{ check.Red ? "红" : "蓝" }}方</h2>
-      <p>后续阵营变化不会改写这次查验。</p>
+      <p v-if="t.Config.Twins">后续阵营变化不会改写这次查验。</p>
     </article>
     <div class="actions">
       <button v-if="card" class="plain" @click="shield">盖上</button

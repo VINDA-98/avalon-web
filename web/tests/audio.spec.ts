@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { recording, cues } from "../src/cues";
+import { recording, cues, ballots, ballotID, partOf } from "../src/cues";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 test.use({
@@ -191,6 +191,76 @@ test("only seated players load the recording, and each track can play alone", as
       cues.swap[1],
       cues.swap[3],
     ]);
+    // Check every possible total against the real, decrypted C buffer.
+    const results = await page.evaluate(async (url) => {
+      const { announce, stop, sound } = await import(url);
+      const original = AudioBufferSourceNode.prototype.start;
+      const clips: {
+        offset: number;
+        len: number;
+        at: number;
+        signal: boolean;
+      }[] = [];
+      try {
+        AudioBufferSourceNode.prototype.start = function (at, offset, len) {
+          const buffer = this.buffer!;
+          clips.push({
+            at: at!,
+            offset: offset!,
+            len: len!,
+            signal: buffer
+              .getChannelData(0)
+              .subarray(
+                Math.round(offset! * buffer.sampleRate),
+                Math.round((offset! + len!) * buffer.sampleRate),
+              )
+              .some((v) => Math.abs(v) > 0.02),
+          });
+          return original.call(this, at, offset, len);
+        };
+        const data = [];
+        for (let n = 5; n <= 10; n++)
+          for (let yes = 0; yes <= n; yes++) {
+            stop();
+            clips.length = 0;
+            announce([n === 8 ? "cnt" + yes : "cnt" + n + "-" + yes]);
+            await new Promise((r) => setTimeout(r, 5));
+            data.push({ n, yes, line: sound.line, clips: clips.slice() });
+          }
+        return data;
+      } finally {
+        stop();
+        AudioBufferSourceNode.prototype.start = original;
+      }
+    }, audioURL);
+    expect(results).toHaveLength(51);
+    for (const { n, yes, line, clips } of results) {
+      const id = ballotID(n, yes),
+        digits = "零一两三四五六七八九十";
+      const ok = yes > n / 2;
+      expect(partOf(id)).toBe("C");
+      expect(line).toBe(
+        digits[yes] +
+          "票赞成，" +
+          digits[n - yes] +
+          "票反对。组队" +
+          (ok ? "" : "未") +
+          "通过。",
+      );
+      expect(clips[0].offset).toBe(cues[ok ? "yes" : "no"][1]);
+      expect(clips.every((c) => c.signal)).toBe(true);
+      expect(clips).toHaveLength(
+        n === 8 ? 2 : Math.max(yes, n - yes) > 8 ? 3 : 4,
+      );
+      if (n !== 8)
+        expect(clips.slice(1).map((c) => c.offset)).toEqual(
+          ballots[id].phrases.map((c) => c[0]),
+        );
+      for (let i = 1; i < clips.length; i++)
+        expect(clips[i].at).toBeGreaterThanOrEqual(
+          clips[i - 1].at + clips[i - 1].len - 0.001,
+        );
+    }
     const cached = async () =>
       page.evaluate(
         async (url) => {
@@ -354,6 +424,6 @@ test("public cues only use the first tied re-proposal and a public assassination
     ["assassinate", "bluff"],
     ["final", "bluff"],
     ["cnt4", "rejectWin"],
-    ["text:4票赞成，3票反对。", "yes"],
+    ["cnt7-4"],
   ]);
 });

@@ -136,6 +136,12 @@ test("standard rules and a rejected proposal do not imply play", async ({
       },
     ],
   });
+  await btn("身份").tap();
+  await expect(page.locator(".persona")).toBeVisible();
+  await expect(page.getByRole("dialog")).not.toContainText(
+    /女神|红兰|提前出手/,
+  );
+  await btn("关闭").tap();
   await btn("手册").tap();
   await btn("基础规则").tap();
   await expect(page.getByRole("dialog")).not.toContainText("女神查验完毕");
@@ -146,4 +152,25 @@ test("standard rules and a rejected proposal do not imply play", async ({
   await btn("投票记录").tap();
   await btn("按玩家").tap();
   await expect(page.getByText(/入选提案 · 未出征/)).toBeVisible();
+});
+
+test("sound settings reflect actual phases and parity", async ({ page }) => {
+  const { btn } = await fixture(page, {
+    Me: 2,
+    Host: 1,
+    Recording: "zhufeng-packs-v1",
+    Phase: "propose",
+    Lady: 0,
+    Plan: null,
+    Config: { N: 7, Assassin: true },
+  });
+  await btn("语音主持").tap();
+  await expect(btn("表决未通过")).toBeVisible();
+  await expect(btn("平票重组")).toHaveCount(0);
+  for (const label of ["湖中女神", "双兰换阵", "提前刺杀"])
+    await expect(btn(label)).toHaveCount(0);
+  await expect(btn("最终刺杀")).toBeVisible();
+  await page.locator("summary").filter({ hasText: "更多扩展音效" }).tap();
+  for (const label of ["湖中女神", "双兰换阵", "提前刺杀"])
+    await expect(btn(label)).toBeVisible();
 });

@@ -2,7 +2,7 @@
 import Portrait from "./Portrait.vue";
 import { ref, computed } from "vue";
 import { ChevronDown, LockKeyhole } from "lucide-vue-next";
-import { roles, rules, hints, zh } from "./guide";
+import { roleGuide, roles, rules, hints, zh } from "./guide";
 import { publicTimeline } from "./round";
 import { table, show, toast, name as label, connected } from "./client";
 import Piece from "./Piece.vue";
@@ -32,6 +32,15 @@ const red = computed(() => [2, 2, 3, 3, 3, 4][n.value - 5]);
 const count = computed(
   () => t.value.Roles?.filter((k) => k === roles[focus.value][0]).length || 0,
 );
+const selectedRole = computed(() => roleGuide(t.value.Config, focus.value)!);
+const activeRules = computed(() => {
+  const c = t.value.Config;
+  return (
+    [c.Twins ? "双兰" : "", c.Lady ? "湖中女神" : "", c.Early ? "提前刺杀" : ""]
+      .filter(Boolean)
+      .join(" · ") || "标准局"
+  );
+});
 const guide = computed(() =>
   rules
     .map(([h, d], i) => [
@@ -45,7 +54,8 @@ const guide = computed(() =>
             n.value +
             " 人至少 " +
             (Math.floor(n.value / 2) + 1) +
-            " 票赞成，平票也否决。被否决只换队长，任务编号不变。收起弹窗后仍可回来投票。"
+            (n.value % 2 === 0 ? " 票赞成，平票也否决。" : " 票赞成。") +
+            "被否决只换队长，任务编号不变。收起弹窗后仍可回来投票。"
           : i === 3
             ? "只有出征队员出牌。蓝方只能出成功牌，" +
               (t.value.Config.Twins ? "当前红兰只能出失败牌，其他" : "") +
@@ -53,15 +63,19 @@ const guide = computed(() =>
               (n.value >= 7
                 ? "第 4 次任务至少 2 张失败才会失败，其他任务只需 1 张。"
                 : "一张失败牌即失败。")
-            : i === 6
-              ? (t.value.Config.Early
-                  ? "第 2 次任务后，" +
-                    (t.value.Config.Lady ? "女神查验完毕，" : "") +
-                    "全员确认回合。执行者可从身份牌提前刺杀一次，选择继续仍保留终局刺杀。"
-                  : "蓝方完成三次任务后进入终局刺杀。") +
-                (t.value.Config.Assassin ? "由刺客执行。" : "由莫甘娜执行。") +
-                "确认目标后立即结算。"
-              : d,
+            : i === 5 && !t.value.Config.Lady
+              ? "开局公布五次任务的转换计划。进入新任务才执行一次，当次重新提案不重复转换。"
+              : i === 6
+                ? (t.value.Config.Early
+                    ? "第 2 次任务后，" +
+                      (t.value.Config.Lady ? "女神查验完毕，" : "") +
+                      "全员确认回合。执行者可从身份牌提前刺杀一次，选择继续仍保留终局刺杀。"
+                    : "蓝方完成三次任务后进入终局刺杀。") +
+                  (t.value.Config.Assassin
+                    ? "由刺客执行。"
+                    : "由莫甘娜执行。") +
+                  "确认目标后立即结算。"
+                : d,
     ])
     .filter(
       (_, i) =>
@@ -242,7 +256,10 @@ function secret() {
     </div>
     <div v-if="tab === 2" class="box">
       <p class="rowline" v-for="e in events.slice().reverse()">{{ e }}</p>
-      <p class="small">只记录女神的去向，查验结果仅查验者可见。</p>
+      <p v-if="!events.length" class="small">还没有公开事件</p>
+      <p v-if="t.Config.Lady" class="small">
+        只记录女神的去向，查验结果仅查验者可见。
+      </p>
     </div>
   </template>
   <template v-else>
@@ -282,10 +299,10 @@ function secret() {
             {{ count ? "本局 " + count + " 人" : "本局未启用" }}</span
           >
         </div>
-        <p>{{ roles[focus][1] }}</p>
+        <p>{{ selectedRole[1] }}</p>
         <div class="tip">
           <b>推荐玩法</b>
-          <p>{{ roles[focus][2] }}</p>
+          <p>{{ selectedRole[2] }}</p>
         </div>
       </div>
       <p v-if="!guest" class="small centered">
@@ -300,13 +317,10 @@ function secret() {
             t.Config.First ? t.Config.First + " 号" : "随机"
           }}
         </p>
-        <p>
-          双兰{{ t.Config.Twins ? "开启" : "关闭" }} · 女神{{
-            t.Config.Lady ? "开启" : "关闭"
-          }}
-          · 提前刺杀{{ t.Config.Early ? "开启" : "关闭" }}
+        <p>{{ activeRules }}</p>
+        <p v-if="t.Config.Lady && t.Holders?.length">
+          女神传递　{{ t.Holders.join(" → ") }}
         </p>
-        <p v-if="t.Holders?.length">女神传递　{{ t.Holders.join(" → ") }}</p>
         <p>{{ t.Roles?.join("、") }}</p>
       </div>
       <article class="box" v-for="(a, i) in guide">
@@ -318,7 +332,12 @@ function secret() {
       <details class="box">
         <summary>更多玩法 · 可选扩展</summary>
         <p class="small pad" v-for="i in [4, 5, 6, 7]">
-          {{ rules[i][0] }} · {{ rules[i][1] }}
+          {{ rules[i][0] }} ·
+          {{
+            i === 6
+              ? "开启后，第 2 次任务结束时可提前刺杀一次。若同时启用女神，先查验再确认。"
+              : rules[i][1]
+          }}
         </p>
       </details>
       <article
@@ -330,7 +349,13 @@ function secret() {
             ["第一次玩", "带队时", "投组队票前", "准备出牌", "读懂女神线索"][i]
           }}
         </h3>
-        <p>{{ tip }}</p>
+        <p>
+          {{
+            i === 4 && !t.Config.Twins
+              ? "只有查验者能看结果。先记住查验对象，再结合组队投票判断。"
+              : tip
+          }}
+        </p>
       </article>
     </div>
   </template>

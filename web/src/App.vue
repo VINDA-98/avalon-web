@@ -182,12 +182,19 @@ async function submit() {
   )
     show("spectators");
 }
-function saveConfig(config: Config) {
-  if (t.value) void act("config", { Config: config });
-  else {
+const suspended = ref<
+  Partial<Pick<Config, "Twins" | "Lady" | "Mordred" | "Oberon">>
+>({});
+async function saveConfig(config: Config, pending: typeof suspended.value) {
+  if (t.value) {
+    const room = t.value.ID;
+    if (!(await act("config", { Config: config })) || room !== t.value?.ID)
+      return;
+  } else {
     cfg.value = config;
     hide();
   }
+  suspended.value = pending;
 }
 function dismiss() {
   if (panel.value && !busy.value) hide();
@@ -214,7 +221,15 @@ watch(panel, async (key, old) => {
 });
 watch(
   () => t.value?.ID,
-  () => {
+  (id, previous) => {
+    if (
+      !id ||
+      previous ||
+      !t.value ||
+      t.value.Me !== t.value.Host ||
+      t.value.Config.N !== cfg.value.N
+    )
+      suspended.value = {};
     cfg.value = { ...preset };
   },
   { immediate: true },
@@ -406,6 +421,7 @@ watch(
             <Rules
               v-if="panel === 'config'"
               :initial="t?.Config || cfg"
+              :pending="suspended"
               :seated="t?.Members.length || 0"
               @save="saveConfig"
             />
@@ -449,9 +465,7 @@ watch(
           <div class="px-5 py-4 text-sm">
             <p class="text-center mb-2">
               保留
-              {{
-                (t?.Members.length || 0) - (releaseLeft ? leftCount : 0)
-              }}
+              {{ (t?.Members.length || 0) - (releaseLeft ? leftCount : 0) }}
               名玩家 · 观战 {{ t?.Spectators?.length || 0 }} 人
             </p>
             <p class="text-center mb-3 opacity-75">

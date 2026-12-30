@@ -182,3 +182,44 @@ for (const [id, [text, f, fx, v, voice, gap]] of Object.entries(master)) {
   const p = partOf(id);
   cues[id] = [text, offset(p, f, fx), fx, offset(p, v, voice), voice, gap];
 }
+
+// Reuse the original host's complete clauses from the authorized C pack.
+// Cut only in the 95 ms and 260 ms pauses in the master. Times are seconds.
+const affirmativeLength = [
+  1.036, 1.05, 1.06, 1.1, 1.189, 1.025, 1.09, 1.065, 0.97,
+];
+const negativeLength = [1.002, 1.03, 0.9, 0.96, 1.1, 1.12, 1.15, 0.87, 0.97];
+const numerals = "零一两三四五六七八九十";
+type Phrase = [offset: number, length: number, delay: number];
+export type Tally = { text: string; verdict: "yes" | "no"; phrases: Phrase[] };
+export const ballots: Record<string, Tally> = {};
+export function ballotID(n: number, yes: number) {
+  return n === 8 ? "cnt" + yes : "cnt" + n + "-" + yes;
+}
+for (let n = 5; n <= 10; n++) {
+  if (n === 8) continue;
+  for (let yes = 0; yes <= n; yes++) {
+    const no = n - yes,
+      verdict = yes > no ? "yes" : "no";
+    const phrases: Phrase[] = [];
+    // For 9 or 10 identical votes the original recording covers the
+    // minority tally only. Always display both counts, even on replay.
+    if (yes <= 8)
+      phrases.push([cues["cnt" + yes][3], affirmativeLength[yes], 0]);
+    if (no <= 8) {
+      const index = 8 - no;
+      phrases.push([
+        cues["cnt" + index][3] + affirmativeLength[index] + 0.095,
+        negativeLength[index],
+        phrases.length ? 0.095 : 0,
+      ]);
+    }
+    const ending = cues[verdict];
+    phrases.push([ending[3], ending[4], 0.23]);
+    ballots[ballotID(n, yes)] = {
+      text: numerals[yes] + "票赞成，" + numerals[no] + "票反对。" + ending[0],
+      verdict,
+      phrases,
+    };
+  }
+}

@@ -2,7 +2,7 @@ import { reactive, ref, computed, watch } from "vue";
 import { audioRoom, table } from "./client";
 import { RecordingSession, cacheState, inspectCache } from "./recordings";
 import { measure } from "./artwork";
-import { cues, recording, partOf } from "./cues";
+import { ballots, cues, recording, partOf } from "./cues";
 export const canListen = computed(
   () => !!audioRoom.value && table.value?.Recording === recording,
 );
@@ -105,7 +105,7 @@ const aside = (id: string) => ["wind", "ask", "bluff"].includes(id);
 function category(id: string) {
   if (["wind", "night", "recognize", "early"].includes(id)) return 0;
   if (id === "vote") return 1;
-  if (/^(cnt|yes|no|ask|text:)/.test(id)) return 2;
+  if (/^(cnt|yes|no|ask)/.test(id)) return 2;
   if (["success", "failure"].includes(id)) return 3;
   if (["lake", "send"].includes(id)) return 4;
   if (id === "swap") return 5;
@@ -118,7 +118,7 @@ function selected(id: string) {
 export function describe(ids: string[]) {
   return ids
     .filter((id) => sound.asides || !aside(id))
-    .map((id) => (id.startsWith("text:") ? id.slice(5) : cues[id][0]))
+    .map((id) => ballots[id]?.text ?? cues[id][0])
     .join("");
 }
 let ctx: AudioContext | undefined,
@@ -129,11 +129,9 @@ let epoch = 0,
   queue: Playback[] = [],
   last: string[] = [],
   active = "",
-  speaking = false,
   fading = false;
 const running = new Set<AudioBufferSourceNode>(),
   timers = new Set<number>();
-const tts = window.speechSynthesis;
 const decoded = ref(false),
   unlocked = ref(false);
 export const preparingOpening = computed(
@@ -345,10 +343,6 @@ function invalidate() {
   ++epoch;
   for (const t of timers) clearTimeout(t);
   timers.clear();
-  if (speaking) {
-    speaking = false;
-    tts?.cancel();
-  }
 }
 export function stop() {
   complete("已中断");
@@ -391,7 +385,6 @@ watch(
   [voiceOn, effectsOn, () => sound.volume, () => sound.fxVolume],
   () => {
     gains();
-    if (!voiceOn.value && speaking) tts?.cancel();
     if (!audible.value && opening.value < 0) stop();
   },
   { flush: "sync" },
@@ -467,10 +460,7 @@ export function announce(ids: string[], demo = false) {
   });
   for (let id of ids) {
     const ritual = !demo && (id === "night" || (id === "wind" && sound.asides));
-    const track =
-      audible.value &&
-      selected(id) &&
-      (!id.startsWith("text:") || voiceOn.value);
+    const track = audible.value && selected(id);
     if (!ritual && !track) continue;
     if (id === "send" && queue.at(-1)?.id === "lake") {
       const previous = queue.pop()!;
@@ -513,38 +503,6 @@ function next() {
   sound.playing = true;
   const ritual = !sound.sample && (id === "wind" || id === "night");
   opening.value = ritual ? (id === "wind" ? 0 : 2) : -1;
-  if (id.startsWith("text:")) {
-    if (!voiceOn.value || !tts || !window.SpeechSynthesisUtterance) {
-      complete("未播放");
-      return next();
-    }
-    const u = new SpeechSynthesisUtterance(id.slice(5)),
-      ticket = epoch;
-    u.lang = "zh-CN";
-    u.volume = sound.volume / 100;
-    u.onstart = () => {
-      if (ticket === epoch && playing) playing.status = "播放中";
-    };
-    u.onend = u.onerror = (e: Event) => {
-      if (ticket === epoch) {
-        speaking = false;
-        complete(e.type === "end" ? "已播放" : "未播放");
-        next();
-      }
-    };
-    speaking = true;
-    later(() => {
-      complete("已中断");
-      next();
-    }, 6500);
-    try {
-      tts.speak(u);
-    } catch {
-      complete("未播放");
-      next();
-    }
-    return;
-  }
   void play(id, epoch, ritual);
 }
 function schedule(
@@ -586,7 +544,8 @@ function leadTime(id: string) {
 }
 async function play(id: string, ticket: number, ritual: boolean) {
   const combined = id === "handoff";
-  const key = combined ? "send" : id;
+  const tally = ballots[id];
+  const key = combined ? "send" : (tally?.verdict ?? id);
   const [, , duration, voiceAt, voiceLength, gap] = cues[key];
   let buffer: AudioBuffer | undefined;
   sound.waiting = false;
@@ -675,7 +634,15 @@ async function play(id: string, ticket: number, ritual: boolean) {
     const at = ctx.currentTime + offset;
     if (extra) tracks.push(effect(buffer, "lake", at, 0.15));
     if (withFX) tracks.push(effect(buffer, key, at + extra, length));
-    if (withVoice)
+    if (withVoice && tally) {
+      // One queue item, one sound effect, one audio clock for all clauses.
+      let cursor = at + lead;
+      for (const [from, seconds, gap] of tally.phrases) {
+        cursor += gap;
+        tracks.push(schedule(voice, buffer, cursor, from, seconds));
+        cursor += seconds;
+      }
+    } else if (withVoice)
       tracks.push(schedule(voice, buffer, at + lead, voiceAt, voiceLength));
   }
   if (playing && tracks.length && ready) playing.status = "播放中";

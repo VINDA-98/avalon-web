@@ -3,7 +3,8 @@ import { showConfirmDialog, showToast } from "vant";
 import { table } from "./client";
 import { cacheState, clearCache } from "./recordings";
 import { refreshAudio } from "./audio";
-import { onBeforeUnmount } from "vue";
+import { computed, onBeforeUnmount } from "vue";
+import { ballotID } from "./cues";
 import { AudioLines, Mic, Feather, Play, Square } from "lucide-vue-next";
 import {
   sound,
@@ -51,20 +52,44 @@ const tracks = [
   { label: "中文主持", icon: Mic, toggle: "voice", level: "volume" },
   { label: "场景音效", icon: AudioLines, toggle: "effects", level: "fxVolume" },
 ] as const;
-const samples: [string, string, number][] = [
-  ["开场", "wind night", 0],
-  ["组队投票", "vote", 1],
-  ["表决通过", "cnt6", 2],
-  ["平票重组", "cnt4 ask", 2],
-  ["任务成功", "success", 3],
-  ["任务失败", "failure", 3],
-  ["湖中女神", "lake send", 4],
-  ["双兰换阵", "swap", 5],
-  ["提前刺杀", "assassinate bluff", 6],
-  ["最终刺杀", "final bluff", 6],
-  ["蓝方获胜", "bluewin", 7],
-  ["红方获胜", "redwin", 7],
-];
+type Sample = [label: string, ids: string, group: number];
+const config = computed(() => table.value!.Config);
+const even = computed(() => config.value.N % 2 === 0);
+const samples = computed<Sample[]>(() => {
+  const { N } = config.value,
+    half = Math.floor(N / 2);
+  return [
+    ["开场", "wind night", 0],
+    ["组队投票", "vote", 1],
+    ["表决通过", ballotID(N, N === 8 ? 6 : half + 1), 2],
+    [
+      even.value ? "平票重组" : "表决未通过",
+      ballotID(N, half) + (even.value ? " ask" : ""),
+      2,
+    ],
+    ["任务成功", "success", 3],
+    ["任务失败", "failure", 3],
+    ["湖中女神", "lake send", 4],
+    ["双兰换阵", "swap", 5],
+    ["提前刺杀", "assassinate bluff", 6],
+    ["最终刺杀", "final bluff", 6],
+    ["蓝方获胜", "bluewin", 7],
+    ["红方获胜", "redwin", 7],
+  ];
+});
+function enabledSample([, ids, i]: Sample) {
+  const c = config.value;
+  if (i === 4) return c.Lady;
+  if (i === 5) return c.Twins;
+  return !ids.startsWith("assassinate") || c.Early;
+}
+const currentSamples = computed(() => samples.value.filter(enabledSample));
+const extras = computed(() => samples.value.filter((s) => !enabledSample(s)));
+const stages = computed(() =>
+  groups
+    .map((label, i) => ({ label, i }))
+    .filter(({ i }) => currentSamples.value.some((s) => s[2] === i)),
+);
 function sample(ids: string) {
   if (sound.sample === ids) stop();
   else announce(ids.split(" "), true);
@@ -115,7 +140,13 @@ onBeforeUnmount(() => {
         :disabled="!sound.enabled"
       />
     </div>
-    <p class="small">开场、首次平票重组和刺杀讨论时各说一句。</p>
+    <p class="small">
+      {{
+        even
+          ? "开场、首次平票重组和刺杀讨论时各说一句。"
+          : "开场和刺杀讨论时各说一句。"
+      }}
+    </p>
     <div class="rowline">
       <span>减少动态效果</span
       ><van-switch aria-label="减少动态效果" size="21px" v-model="less" />
@@ -133,28 +164,52 @@ onBeforeUnmount(() => {
       @click="retryAudio"
       >重试加载</van-button
     >
-    <div class="samples">
-      <button
-        v-for="[label, ids, i] in samples"
-        :key="ids"
-        :disabled="!audible || sound.failure || !sound.groups[i]"
-        :aria-pressed="sound.sample === ids"
-        @click="sample(ids)"
+    <template v-for="(list, index) in [currentSamples, extras]" :key="index">
+      <component
+        v-if="list.length"
+        :is="index ? 'details' : 'div'"
+        :class="{ pad: index }"
       >
-        <van-loading
-          v-if="sound.sample === ids && (sound.waiting || sound.buffering)"
-          size="13px"
-          color="currentColor"
-          aria-hidden="true"
-        />
-        <component
-          v-else
-          :is="sound.sample === ids ? Square : Play"
-          :size="13"
-        />
-        {{ label }}
-      </button>
-    </div>
+        <summary v-if="index" class="small">更多扩展音效 · 本局未启用</summary>
+        <div class="samples">
+          <button
+            v-for="[label, ids, i] in list"
+            :key="ids"
+            :disabled="!audible || sound.failure || !sound.groups[i]"
+            :aria-pressed="sound.sample === ids"
+            @click="sample(ids)"
+          >
+            <van-loading
+              v-if="sound.sample === ids && (sound.waiting || sound.buffering)"
+              size="13px"
+              color="currentColor"
+              aria-hidden="true"
+            />
+            <component
+              v-else
+              :is="sound.sample === ids ? Square : Play"
+              :size="13"
+            />
+            {{ label }}
+          </button>
+        </div>
+        <template v-if="index">
+          <div
+            v-for="[, , i] in list.filter((s) => s[2] !== 6)"
+            :key="i"
+            class="rowline"
+          >
+            {{ groups[i]
+            }}<van-switch
+              :aria-label="groups[i]"
+              size="22px"
+              :disabled="!sound.enabled"
+              v-model="sound.groups[i]"
+            />
+          </div>
+        </template>
+      </component>
+    </template>
     <p class="small" role="status">
       {{
         (sound.waiting || sound.buffering) && sound.sample
@@ -169,7 +224,7 @@ onBeforeUnmount(() => {
   </div>
   <div class="box">
     <h3>按阶段播放</h3>
-    <div class="rowline" v-for="(label, i) in groups" :key="label">
+    <div class="rowline" v-for="{ label, i } in stages" :key="i">
       {{ label
       }}<van-switch
         :aria-label="label"
