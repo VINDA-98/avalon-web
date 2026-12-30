@@ -73,6 +73,7 @@ func (a *App) audio(w http.ResponseWriter, c Command, sid string) {
 	}
 	if c.Kind == recordingProtocol {
 		if !a.permit("listen:"+sid, 24) {
+			w.Header().Set("Retry-After", "60")
 			fail(w, 429, "请稍后再试")
 			return
 		}
@@ -90,6 +91,7 @@ func (a *App) audio(w http.ResponseWriter, c Command, sid string) {
 		return
 	}
 	if !a.permit("audio:"+sid, 40) {
+		w.Header().Set("Retry-After", "60")
 		fail(w, 429, "加载过于频繁，请稍后再试")
 		return
 	}

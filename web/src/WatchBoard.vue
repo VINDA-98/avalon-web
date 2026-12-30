@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { table, connected, hide } from "./client";
+import { usePrivateCover } from "./privacy";
 import Piece from "./Piece.vue";
+const { remaining, held, handlers } = usePrivateCover("roster", 10);
 const t = computed(() => table.value!);
 const revealed = computed(
   () =>
@@ -14,7 +16,10 @@ const revealed = computed(
 </script>
 <template>
   <p class="small centered pad">只读观战 · 无法投票、组队或查看私密查验</p>
-  <div class="box pair" data-private>
+  <p v-if="revealed" class="small centered">
+    {{ held ? "松开后继续计时" : remaining + " 秒后盖上 · 按住名单暂停" }}
+  </p>
+  <div class="box pair" data-private v-on="handlers">
     <div v-for="(m, i) in t.Members" :key="m.Avatar" class="inline">
       <Piece :n="i + 1" size="35px" />
       <span class="readable"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch, nextTick, onUnmounted } from "vue";
+import { computed, ref, shallowRef, watch, nextTick, onUnmounted } from "vue";
 import { X, History as Clock, ChevronLeft, WifiOff } from "lucide-vue-next";
 import "./night.css";
 import Spectators from "./Spectators.vue";
@@ -15,6 +15,7 @@ import PrivatePanel from "./PrivatePanel.vue";
 import {
   table as t,
   connected,
+  verifying,
   loaded,
   busy,
   panel,
@@ -91,7 +92,12 @@ const styled = [
   "history",
   "latest",
 ];
-const offline = ref(false);
+const offline = ref(0);
+const leftCount = computed(
+  () => t.value?.Members.filter((m) => m.Left).length || 0,
+);
+const releaseLeft = ref(true),
+  keepLocked = ref(true);
 const visible = ref(!document.hidden);
 function visibility() {
   visible.value = !document.hidden;
@@ -102,12 +108,18 @@ watch(
   [connected, loaded, visible],
   ([ok, ready, active], _, cleanup) => {
     if (ok || !active) {
-      offline.value = false;
+      if (ok && active && offline.value && t.value && !panel.value)
+        toast("连接已恢复");
+      offline.value = 0;
       return;
     }
     if (ready) {
-      const id = setTimeout(() => (offline.value = true), 2600);
-      cleanup(() => clearTimeout(id));
+      const id = setTimeout(() => (offline.value = 1), 3000);
+      const retry = setTimeout(() => (offline.value = 2), 10000);
+      cleanup(() => {
+        clearTimeout(id);
+        clearTimeout(retry);
+      });
     }
   },
   { immediate: true },
@@ -134,6 +146,8 @@ function ask(
 ) {
   const state = t.value;
   if (!state || busy.value) return;
+  releaseLeft.value = true;
+  keepLocked.value = true;
   pending.value = {
     question,
     detail,
@@ -154,7 +168,12 @@ async function submit() {
     return;
   }
   if (action.kind === "start" && !startReady.value) return;
-  const ok = await act(action.kind, action.data);
+  const ok = await act(
+    action.kind,
+    action.kind === "again"
+      ? { ReleaseLeft: releaseLeft.value, Unlock: !keepLocked.value }
+      : action.data,
+  );
   if (
     ok &&
     t.value?.ID === action.id &&
@@ -162,19 +181,6 @@ async function submit() {
     t.value.Host === t.value.Me
   )
     show("spectators");
-  // The rematch is initially full. Lock it before anyone needs to leave for a replacement.
-  const room = t.value;
-  if (
-    ok &&
-    action.kind === "again" &&
-    room?.ID === action.id &&
-    room.Phase === "lobby" &&
-    room.Host === room.Me &&
-    !room.Locked
-  ) {
-    if (!(await act("lock", { Value: true })))
-      toast("请在房间管理中确认锁房状态");
-  }
 }
 function saveConfig(config: Config) {
   if (t.value) void act("config", { Config: config });
@@ -249,7 +255,7 @@ watch(
           class="page-panel min-h-[min(570px,100dvh)] md:max-w-[450px] max-[767px]:max-w-[500px] md:h-[min(880px,calc(100dvh-40px))] h-[100dvh]"
         >
           <van-button
-            v-if="offline"
+            v-if="offline === 2"
             class="!absolute !z-10 !top-14 !left-1/2 !-translate-x-1/2 !w-auto"
             type="warning"
             block
@@ -258,6 +264,13 @@ watch(
               ><WifiOff :size="18" />连接中断 · 点此重新同步</span
             ></van-button
           >
+          <div
+            v-else-if="offline || verifying"
+            role="status"
+            class="absolute z-10 top-14 left-1/2 -translate-x-1/2 bg-[#152442] text-white rounded-full text-xs py-1 px-3 whitespace-nowrap pointer-events-none"
+          >
+            {{ offline ? "正在恢复连接…" : "正在核对你的选择…" }}
+          </div>
           <div
             id="screen"
             class="flex flex-col min-h-0 flex-1 overscroll-contain"
@@ -432,7 +445,35 @@ watch(
         @confirm="submit"
         @cancel="dismiss"
       >
-        <template v-if="pending?.kind === 'start' && !startReady" #default>
+        <template v-if="pending?.kind === 'again'" #default>
+          <div class="px-5 py-4 text-sm">
+            <p class="text-center mb-2">
+              保留
+              {{
+                (t?.Members.length || 0) - (releaseLeft ? leftCount : 0)
+              }}
+              名玩家 · 观战 {{ t?.Spectators?.length || 0 }} 人
+            </p>
+            <p class="text-center mb-3 opacity-75">
+              保留相对座次与规则，清空本局记录。
+            </p>
+            <div v-if="leftCount" class="apart py-2">
+              释放 {{ leftCount }} 个主动退出的座位<van-switch
+                size="21px"
+                v-model="releaseLeft"
+                aria-label="释放已退出座位"
+              />
+            </div>
+            <div class="apart py-2">
+              保持房间锁定<van-switch
+                size="21px"
+                v-model="keepLocked"
+                aria-label="保持房间锁定"
+              />
+            </div>
+          </div>
+        </template>
+        <template v-else-if="pending?.kind === 'start' && !startReady" #default>
           <div class="px-4 py-3 text-center">
             <p class="text-sm" role="status">{{ audioStatus }}</p>
             <van-progress

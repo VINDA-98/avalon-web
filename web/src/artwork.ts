@@ -38,6 +38,7 @@ function artwork(name: string, url: string) {
       return !!src.value;
     }
   }
+  let cameOnline = false;
   let requested = false,
     loading = false;
   async function load() {
@@ -47,9 +48,13 @@ function artwork(name: string, url: string) {
     for (const [attempt, delay] of [0, 600, 1800, 4000].entries()) {
       if (delay)
         await new Promise((r) => setTimeout(r, delay + Math.random() * 280));
+      cameOnline = false;
       const start = performance.now();
       const abort = new AbortController();
-      const timeout = setTimeout(() => abort.abort(), 16000);
+      // Reset the idle timeout on progress, with a separate total limit.
+      const reset = () => window.setTimeout(() => abort.abort(), 16000);
+      let timeout = reset();
+      const limit = window.setTimeout(() => abort.abort(), 90000);
       let error = "transfer";
       try {
         const res = await fetch(attempt ? url + "?retry=" + attempt : url, {
@@ -59,7 +64,23 @@ function artwork(name: string, url: string) {
           error = "http-" + res.status;
           throw Error();
         }
-        const bytes = await res.blob();
+        let bytes: Blob;
+        if (res.body) {
+          const reader = res.body.getReader(),
+            parts: BlobPart[] = [];
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value.length) continue;
+            clearTimeout(timeout);
+            timeout = reset();
+            parts.push(new Uint8Array(value));
+          }
+          bytes = new Blob(parts, {
+            type: res.headers.get("Content-Type") || "image/webp",
+          });
+        } else bytes = await res.blob();
+        clearTimeout(timeout);
         if (!bytes.size) throw Error();
         error = "decode";
         const image = new Image();
@@ -83,12 +104,15 @@ function artwork(name: string, url: string) {
           result: abort.signal.aborted ? "timeout" : error,
         });
       } finally {
+        clearTimeout(limit);
         clearTimeout(timeout);
       }
     }
     loading = false;
+    if (cameOnline && !src.value) void load();
   }
   window.addEventListener("online", () => {
+    cameOnline = true;
     if (requested && !src.value) void load();
   });
   return { src, load, seen };

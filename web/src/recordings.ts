@@ -1,5 +1,11 @@
-import { reactive } from "vue";
-import { audioRoom, readRecording, RecordingDenied } from "./client";
+import { reactive, watch } from "vue";
+import {
+  table,
+  audioRoom,
+  readRecording,
+  RecordingBusy,
+  RecordingDenied,
+} from "./client";
 import { recording, parts, type Part } from "./cues";
 import { measure } from "./artwork";
 
@@ -15,8 +21,44 @@ export const cacheState = reactive({
   cleared: false,
   failed: false,
   refreshing: false,
+  retrying: 0,
 });
 let revision = 0;
+const clearedRoom = "avalon.audio.noCache";
+function setCleared(clear: boolean) {
+  cacheState.cleared = clear;
+  try {
+    if (clear && table.value)
+      sessionStorage.setItem(clearedRoom, table.value.ID);
+    else sessionStorage.removeItem(clearedRoom);
+  } catch {}
+}
+watch(
+  () => table.value?.ID,
+  (room) => {
+    let cleared = false;
+    try {
+      cleared = !!room && sessionStorage.getItem(clearedRoom) === room;
+    } catch {}
+    setCleared(cleared);
+  },
+  { flush: "sync" },
+);
+type Metadata = { used: number; bytes: number };
+const metaKey = (id: Part) => "info:" + id;
+// The payload stays untouched on cache hits. Older slots migrate on first read.
+async function cached(id: Part) {
+  let used = 0;
+  const row = await transaction<Entry | undefined>((store) => {
+    const meta = store.get(metaKey(id));
+    meta.onsuccess = () => {
+      used = meta.result?.used || 0;
+    };
+    return store.get(id);
+  });
+  if (row && used) row.used = used;
+  return row;
+}
 
 // A storage policy, quota error or blocked upgrade must not prevent playback.
 async function transaction<T>(
@@ -90,27 +132,38 @@ async function namespace() {
 export async function inspectCache() {
   const n = revision;
   try {
-    const rows = await transaction<Entry[]>((store) => {
-      const req = store.getAll();
-      // Only the five fixed slots hold ciphertext. Purge expired entries even if muted.
+    const present: Metadata[] = [];
+    await transaction((store) => {
       for (const id of parts) {
-        const row = store.get(id);
-        row.onsuccess = () => {
-          if (row.result && Date.now() - row.result.used >= lifetime)
+        const key = metaKey(id);
+        const add = (info: Metadata) => {
+          if (Date.now() - info.used >= lifetime) {
             store.delete(id);
+            store.delete(key);
+          } else present.push(info);
+        };
+        const meta = store.get(key);
+        meta.onsuccess = () => {
+          if (meta.result) {
+            add(meta.result);
+            return;
+          }
+          const row = store.get(id);
+          row.onsuccess = () => {
+            const e = row.result as Entry | undefined;
+            if (e?.sealed instanceof ArrayBuffer) {
+              const info = { used: e.used, bytes: e.sealed.byteLength };
+              store.put(info, key);
+              add(info);
+            }
+          };
         };
       }
-      return req;
+      return store.count();
     });
     if (n !== revision) return;
-    const present = rows.filter(
-      (e) => e?.sealed instanceof ArrayBuffer && Date.now() - e.used < lifetime,
-    );
     cacheState.count = present.length;
-    cacheState.bytes = present.reduce(
-      (size, e) => size + e.sealed.byteLength,
-      0,
-    );
+    cacheState.bytes = present.reduce((size, e) => size + e.bytes, 0);
   } catch {
     cacheState.available = false;
   }
@@ -118,7 +171,8 @@ export async function inspectCache() {
 export async function clearCache() {
   ++revision;
   await transaction((store) => store.clear());
-  Object.assign(cacheState, { count: 0, bytes: 0, cleared: true });
+  setCleared(true);
+  Object.assign(cacheState, { count: 0, bytes: 0 });
 }
 async function retry<T>(signal: AbortSignal, fn: () => Promise<T>) {
   try {
@@ -126,13 +180,29 @@ async function retry<T>(signal: AbortSignal, fn: () => Promise<T>) {
   } catch (error) {
     if (signal.aborted || document.hidden || error instanceof RecordingDenied)
       throw error;
-    await new Promise((r) => setTimeout(r, 550));
+    const delay = error instanceof RecordingBusy ? error.delay : 550;
+    cacheState.retrying++;
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, delay);
+      signal.addEventListener("abort", done, { once: true });
+    });
+    cacheState.retrying--;
     signal.throwIfAborted();
     return fn();
   }
 }
 export class RecordingSession {
   private namespace = "";
+  private failed = new Set<Part>();
+  onDenied?: () => void;
+  get incomplete() {
+    return this.failed.size > 0;
+  }
   private jobs = new Map<Part, Promise<AudioBuffer>>();
   private keys = new Map<Part, License>();
   private storedRevision = revision;
@@ -148,7 +218,6 @@ export class RecordingSession {
     private force = false,
   ) {
     Object.assign(cacheState, {
-      cleared: false,
       failed: false,
       available: true,
     });
@@ -164,7 +233,8 @@ export class RecordingSession {
       throw new RecordingDenied();
   }
   private async authorize() {
-    this.namespace = await namespace();
+    this.namespace =
+      cacheState.cleared && !this.force ? newID() : await namespace();
     this.check();
     const now = performance.now();
     const grant: Record<Part, Info> = await retry(this.signal, () =>
@@ -215,14 +285,17 @@ export class RecordingSession {
     return buffer;
   }
   private async load(id: Part) {
-    await (this.license ??= this.authorize());
+    await (this.license ??= this.authorize().catch((error) => {
+      this.license = undefined;
+      throw error;
+    }));
     this.check();
     const info = this.keys.get(id)!;
     let buffer: AudioBuffer | undefined;
     let row: Entry | undefined;
-    if (!this.force && cacheState.available) {
+    if (!this.force && !cacheState.cleared && cacheState.available) {
       try {
-        row = await transaction<Entry | undefined>((store) => store.get(id));
+        row = await cached(id);
       } catch {
         cacheState.available = false;
       }
@@ -254,10 +327,24 @@ export class RecordingSession {
     measure("pack", start, { id, source: hit ? "cache" : "network" });
     this.progress(id, 100);
     // Replace a single slot only after successful authentication and decoding.
-    if (row && this.storedRevision === revision && cacheState.available) {
+    if (
+      row &&
+      this.storedRevision === revision &&
+      cacheState.available &&
+      (!cacheState.cleared || this.force)
+    ) {
       row.used = Date.now();
       try {
-        await transaction((store) => store.put(row, id));
+        const entry = row;
+        await transaction((store) => {
+          if (this.storedRevision !== revision) return store.count();
+          if (!hit) store.put(entry, id);
+          store.put(
+            { used: entry.used, bytes: entry.sealed.byteLength },
+            metaKey(id),
+          );
+          return store.count();
+        });
       } catch {
         cacheState.available = false;
       }
@@ -269,23 +356,47 @@ export class RecordingSession {
     if (this.signal.aborted) return Promise.reject(new RecordingDenied());
     const present = this.jobs.get(id);
     if (present) return present;
-    const task = this.load(id).catch((e) => {
-      this.jobs.delete(id);
-      if (!this.signal.aborted) {
-        measure("pack-error", performance.now(), { id });
-        if (e instanceof RecordingDenied) {
-          this.close();
-          cacheState.failed = true;
+    const task = this.load(id)
+      .then((buffer) => {
+        if (this.failed.delete(id)) {
+          cacheState.failed = this.incomplete;
+          if (!cacheState.cleared) void inspectCache();
         }
-      }
-      throw e;
-    });
+        return buffer;
+      })
+      .catch((e) => {
+        this.jobs.delete(id);
+        if (!this.signal.aborted) {
+          measure("pack-error", performance.now(), { id });
+          this.failed.add(id);
+          cacheState.failed = true;
+          if (e instanceof RecordingDenied) {
+            this.close();
+            this.onDenied?.();
+          }
+        }
+        throw e;
+      });
     this.jobs.set(id, task);
     return task;
   }
-  async background() {
-    for (const id of ["C", "D", "E"] as const) {
+  allowStorage() {
+    if (this.force && this.storedRevision === revision) setCleared(false);
+  }
+  async retryMissing() {
+    for (const id of [...this.failed]) {
       if (this.signal.aborted) return;
+      try {
+        await this.get(id);
+      } catch {
+        return;
+      }
+    }
+  }
+  async background() {
+    if (cacheState.cleared) return;
+    for (const id of ["C", "D", "E"] as const) {
+      if (this.signal.aborted || cacheState.cleared) return;
       try {
         await this.get(id);
       } catch {

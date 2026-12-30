@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePrivateCover } from "./privacy";
 import Portrait from "./Portrait.vue";
 import { computed, ref, watch, onUnmounted } from "vue";
 import {
@@ -21,12 +22,14 @@ import {
   holdCard,
   show,
   busy,
+  verifying,
   connected,
   name as label,
 } from "./client";
 import { roles, zh } from "./guide";
 import Relic from "./Relic.vue";
 import Piece from "./Piece.vue";
+const { remaining, held, handlers } = usePrivateCover("earlyConfirm", 5);
 const t = computed(() => table.value!);
 const now = computed(() => t.value.Phase);
 const me = computed(() => t.value.Me);
@@ -171,6 +174,12 @@ function endPeek() {
             : "仅队员 · 第三步"
       }}
     </div>
+    <p
+      v-if="panel === 'vote' && t.Plan?.[t.Quest - 1] && !t.Rejected"
+      class="small centered pad"
+    >
+      本轮双兰已换阵，请先确认当前阵营
+    </p>
     <div class="strip">
       <span class="stripline"></span>
       <div v-for="n in pick">
@@ -251,7 +260,10 @@ function endPeek() {
           }}
         </button>
       </div>
-      <p class="centered timer">
+      <p v-if="verifying" class="centered timer" role="status">
+        正在核对你的选择…
+      </p>
+      <p v-else class="centered timer">
         <Clock3 :size="14" />{{ counter }} 秒后收起 · 可随时重开，不会自动提交
       </p>
     </template>
@@ -289,6 +301,10 @@ function endPeek() {
           <h2>
             <b>{{ card.Role }}</b>
           </h2>
+          <p v-if="twin">
+            初始{{ card.Role.slice(0, 1) }}方 · 已换阵
+            {{ t.Plan?.slice(0, t.Quest).filter(Boolean).length || 0 }} 次
+          </p>
           <p>{{ me }} 号 · {{ card.Held ? "持有过女神" : "未持有过女神" }}</p>
         </div>
       </article>
@@ -316,8 +332,7 @@ function endPeek() {
         <b>我的能力</b>
         <p>{{ mine?.[1] }}</p>
         <p v-if="twin">
-          {{ card.Red ? "只能出失败牌" : "只能出成功牌" }} · 已转换
-          {{ t.Plan?.slice(0, t.Quest).filter(Boolean).length || 0 }} 次
+          {{ card.Red ? "本轮只能出失败牌" : "本轮只能出成功牌" }}
         </p>
         <p v-if="card.Assassin && card.Role !== '刺客'">本局由你执行刺杀。</p>
         <b>本轮建议</b>
@@ -329,7 +344,15 @@ function endPeek() {
         </p>
       </div>
     </template>
-    <article v-else-if="check" data-private class="darkBox centered">
+    <article
+      v-else-if="check"
+      data-private
+      class="darkBox centered"
+      @pointerdown="hold"
+      @pointerup="release"
+      @pointercancel="release"
+      @lostpointercapture="release"
+    >
       <Relic kind="lady" :size="54" />
       <h3>任务{{ zh[check.Quest] }}后 · {{ label(check.To) }}</h3>
       <h2>当时为{{ check.Red ? "红" : "蓝" }}方</h2>
@@ -361,6 +384,16 @@ function endPeek() {
   <template
     v-if="['confirmLady', 'confirmKill', 'earlyConfirm'].includes(panel)"
   >
+    <p
+      v-if="panel === 'earlyConfirm'"
+      data-private
+      class="phaseTag"
+      v-on="handlers"
+    >
+      <EyeOff :size="16" />{{
+        held ? "松开后继续计时" : remaining + " 秒后收起 · 按住这里暂停"
+      }}
+    </p>
     <div class="focusMark">
       <Relic :kind="panel === 'confirmLady' ? 'lady' : 'blade'" :size="64" />
     </div>

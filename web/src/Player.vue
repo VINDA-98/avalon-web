@@ -50,7 +50,7 @@ const missions = computed(
       <div class="apart px-1 mt-1">
         <h3 class="label-text">公开组队票</h3>
         <span class="small-text"
-          >带队 {{ votes.filter((v) => v.Leader === seat).length }} 次 · 入队
+          >带队 {{ votes.filter((v) => v.Leader === seat).length }} 次 · 出征
           {{ missions }} 次</span
         >
       </div>
@@ -59,7 +59,13 @@ const missions = computed(
           v-for="v in votes.slice().reverse()"
           :key="v.Quest + '-' + v.Try"
           :title="'任务 ' + v.Quest + ' · 第 ' + v.Try + ' 队'"
-          :label="v.Pass && v.Team.includes(seat) ? '入选队员' : undefined"
+          :label="
+            v.Team.includes(seat)
+              ? v.Pass
+                ? '已出征'
+                : '入选提案 · 未出征'
+              : '未入选'
+          "
           :value="v.Yes?.includes(seat) ? '赞成' : '反对'"
           :value-class="v.Yes?.includes(seat) ? 'ocean' : 'rose'"
         />

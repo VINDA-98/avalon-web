@@ -71,7 +71,8 @@ test("only seated players load the recording, and each track can play alone", as
   expect(await mediaStatus(page, "none")).toBe(403);
   // Both the table image and the private recording must survive a broken first transfer.
   let images = 0,
-    requests = 0;
+    requests = 0,
+    resultRequests = 0;
   await page.route("**/dial*.webp*", async (route) => {
     if (++images === 1) return route.abort("failed");
     await route.continue();
@@ -80,6 +81,12 @@ test("only seated players load the recording, and each track can play alone", as
   const delayed = new Promise<void>((resolve) => (allowDownload = resolve));
   await page.route("**/api/v1/peek", async (route) => {
     const req = route.request();
+    if (req.postDataJSON()?.Kind === recording + ":C" && ++resultRequests === 1)
+      return route.fulfill({
+        status: 429,
+        headers: { "Retry-After": "1" },
+        json: { Error: "temporary" },
+      });
     if (
       req.postDataJSON()?.Kind === recording &&
       req.headers()["x-tab"] === activeTab
@@ -193,6 +200,7 @@ test("only seated players load the recording, and each track can play alone", as
         await loadedModule("/src/recordings.ts"),
       );
     await expect.poll(cached).toBe(5);
+    expect(resultRequests).toBe(2);
     const refreshed = page.waitForResponse(
       (r) =>
         r.url().endsWith("/peek") &&
@@ -237,6 +245,33 @@ test("only seated players load the recording, and each track can play alone", as
     await page.getByRole("button", { name: "清除缓存" }).tap();
     await page.getByRole("button", { name: "清除", exact: true }).tap();
     await expect.poll(cached).toBe(0);
+    const before = await sources();
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await page.getByRole("button", { name: "语音主持" }).tap();
+    await expect(page.getByText(/本机缓存已清除/)).toBeVisible();
+    expect(await sources()).toEqual(before);
+    await page.getByRole("button", { name: "双兰换阵", exact: true }).tap();
+    await expect
+      .poll(async () => (await sources()).length)
+      .toBe(before.length + 1);
+    expect(downloads).toBe(12);
+    expect(
+      await page.evaluate(async () => {
+        const db = await new Promise<IDBDatabase>((resolve) => {
+          const req = indexedDB.open("avalon-voice-v1");
+          req.onsuccess = () => resolve(req.result);
+        });
+        try {
+          return await new Promise<number>((resolve) => {
+            const req = db.transaction("media").objectStore("media").count();
+            req.onsuccess = () => resolve(req.result);
+          });
+        } finally {
+          db.close();
+        }
+      }),
+    ).toBe(0);
   } finally {
     await page.evaluate(async (room) => {
       const headers = {

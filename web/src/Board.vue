@@ -14,7 +14,7 @@ import {
   name as label,
 } from "./client";
 import { draw } from "./ux";
-import { publicBoard, recap, advance } from "./round";
+import { publicBoard, recap, advance, swapEvent, swapID } from "./round";
 import Piece from "./Piece.vue";
 import Relic from "./Relic.vue";
 import { roundArt } from "./artwork";
@@ -137,6 +137,31 @@ const active = computed(() =>
 );
 const doneCount = computed(() => s.value.people.filter((p) => p.ready).length);
 const ready = computed(() => t.value.Members[me.value - 1].Ready);
+const seatAlert = computed(() => {
+  if (!lobby.value || !host.value || !t.value.Control) return "";
+  const left = t.value.Members.flatMap((p, i) => (p.Left ? [i + 1] : []));
+  const absent = t.value.Members.flatMap((p, i) =>
+    !p.Online && !p.Left ? [i + 1] : [],
+  );
+  if (left.length) return list(left) + " 已退出 · 可移除或找回";
+  if (absent.length) return list(absent) + " 暂时离线";
+  const missing = t.value.Members.flatMap((p, i) => (!p.Ready ? [i + 1] : []));
+  return t.value.Members.length === seats.value &&
+    missing.length <= 2 &&
+    missing.length
+    ? list(missing) + " 尚未准备"
+    : "";
+});
+const needsAction = computed(
+  () =>
+    !blocked.value &&
+    !guest.value &&
+    !waiting.value &&
+    !observer.value &&
+    ["vote", "mission", "lady", "read", "early", "kill", "propose"].includes(
+      k.value,
+    ),
+);
 const heading = computed(() => {
   if (!t.value.Control) return "另一页操作中";
   if (t.value.Paused) return "对局已暂停";
@@ -259,7 +284,7 @@ const line = computed(() => {
         ? r.Leader + " 号 · 选 " + need.value + " 人"
         : "已选 " + picks.value.length + " / " + need.value + " 人";
     case "vote":
-      return "等待你的选择";
+      return "等你表决 · " + r.Count + "/" + seats.value;
     case "ballot":
       return (
         last.value!.yes.length + " 赞成 · " + last.value!.no.length + " 反对"
@@ -277,9 +302,11 @@ const line = computed(() => {
         " 失败"
       );
     case "lady":
-      return r.Lady + " 号持有";
+      return observer.value ? r.Lady + " 号持有" : "轮到你查验";
     case "read":
-      return r.Reader + " 号 → " + r.Lady + " 号";
+      return observer.value
+        ? r.Reader + " 号 → " + r.Lady + " 号"
+        : "请私下查看结果";
     case "early":
       return "请私下确认";
     case "kill":
@@ -303,6 +330,7 @@ const helper = computed(() => {
       ? "出征　" + list(s.value.team)
       : "只读观战 · 请勿向玩家展示身份";
   if (waiting.value) return "正在等待其他玩家";
+  if (seatAlert.value) return seatAlert.value;
   switch (k.value) {
     case "lobby":
       return r.Locked
@@ -477,18 +505,17 @@ function replayHost() {
 }
 const dialSrc = roundArt.src;
 
-let swapTimer = 0;
-const swapWasQueued = ref(false);
-function finishSwap(ms: number) {
-  clearTimeout(swapTimer);
-  swapTimer = window.setTimeout(() => (changing.value = false), ms);
-}
-watch(swapCue, (state) => {
-  if (changing.value && state === "playing") finishSwap(3200);
-  if (changing.value && !state && swapWasQueued.value) finishSwap(260);
-});
+let swapTimer = 0,
+  shownSwap = "";
+// Sound may still be queued. Never extend the time before the leader can act.
 watch(
-  [() => t.value.Stage, () => t.value.Control, () => t.value.Paused, recap],
+  [
+    () => t.value.Stage,
+    () => t.value.Control,
+    () => t.value.Paused,
+    recap,
+    swapEvent,
+  ],
   ([stage, control, paused, summary], prior) => {
     changing.value = false;
     clearTimeout(swapTimer);
@@ -498,11 +525,13 @@ watch(
       r.Phase === "propose" &&
       !r.Rejected &&
       r.Plan?.[r.Quest - 1] &&
-      prior.length
+      prior.length &&
+      swapEvent.value === swapID(r) &&
+      shownSwap !== swapEvent.value
     ) {
+      shownSwap = swapEvent.value;
       changing.value = true;
-      swapWasQueued.value = swapCue.value === "queued";
-      finishSwap(swapWasQueued.value ? 7200 : 3200);
+      swapTimer = window.setTimeout(() => (changing.value = false), 3200);
     }
     if (!r.Spectating && r.Phase === "vote" && !r.Done && !panel.value)
       show("vote");
@@ -724,7 +753,7 @@ onUnmounted(() => {
             v-if="
               lobby &&
               host &&
-              !s.locked &&
+              !seatAlert &&
               audioStatus &&
               (!startReady || doneCount === seats)
             "
@@ -734,7 +763,7 @@ onUnmounted(() => {
           </button>
           <template v-else>{{ helper }}</template>
         </p>
-        <div class="controls">
+        <div class="controls" :class="{ needsAction }">
           <button class="goldBtn" v-if="!t.Control" @click="act('claim')">
             在此页接管
           </button>
@@ -779,6 +808,7 @@ onUnmounted(() => {
             </button>
             <button
               v-else-if="host && doneCount === seats"
+              :disabled="t.Members.some((m) => !m.Online)"
               class="goldBtn"
               @click="
                 emit(
@@ -827,7 +857,7 @@ onUnmounted(() => {
             </button>
           </template>
           <button
-            class="goldBtn nudge"
+            class="goldBtn"
             v-else-if="k === 'vote'"
             @click="show('vote')"
           >

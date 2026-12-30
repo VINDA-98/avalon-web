@@ -12,6 +12,8 @@ import {
   stop,
   mute,
   recent,
+  describe,
+  audioStatus,
   audible,
   retryAudio,
 } from "./audio";
@@ -20,7 +22,8 @@ async function clearLocal() {
   try {
     await showConfirmDialog({
       title: "清除本机音频？",
-      message: "本局已加载的声音可继续播放。下次进入房间时会重新下载。",
+      message:
+        "本局已加载的声音可继续播放。断线恢复后可能按需下载，本次留在房间期间不再自动缓存。",
       confirmButtonText: "清除",
       confirmButtonColor: "var(--van-danger-color)",
       width: "min(310px,88vw)",
@@ -37,8 +40,9 @@ async function clearLocal() {
 }
 async function reload() {
   try {
-    await refreshAudio();
-    if (table.value?.Phase === "lobby") showToast("逐风主持已重新加载");
+    const refreshed = await refreshAudio();
+    if (refreshed && table.value?.Phase === "lobby")
+      showToast("逐风主持已重新加载");
   } catch {
     if (table.value) showToast("加载中断，已保留可用资源");
   }
@@ -119,8 +123,11 @@ onBeforeUnmount(() => {
   </div>
   <div class="box">
     <h3>分段试听</h3>
+    <p class="small" v-if="audioStatus">{{ audioStatus }}</p>
     <van-button
-      v-if="sound.failure && audible"
+      v-if="
+        (sound.failure || cacheState.failed) && audible && !cacheState.retrying
+      "
       size="small"
       round
       @click="retryAudio"
@@ -174,7 +181,25 @@ onBeforeUnmount(() => {
   </div>
   <div class="box" v-if="recent.length">
     <h3>最近播报</h3>
-    <p v-for="(line, i) in recent" :key="i" class="small">{{ line }}</p>
+    <div v-for="(entry, i) in recent" :key="i" class="rowline">
+      <span class="small">{{
+        describe([entry.id === "handoff" ? "send" : entry.id])
+      }}</span>
+      <button
+        class="textBtn shrink-0"
+        :disabled="!audible || (sound.playing && !sound.sample)"
+        @click="sample(entry.id === 'handoff' ? 'send' : entry.id)"
+      >
+        {{ entry.status
+        }}{{
+          ["已播放", "仅音效", "未播放", "已中断", "已过时"].includes(
+            entry.status,
+          )
+            ? " · 重播"
+            : ""
+        }}
+      </button>
+    </div>
   </div>
 
   <div class="box">
@@ -184,7 +209,7 @@ onBeforeUnmount(() => {
         !cacheState.available
           ? "当前浏览器仅在本局保留声音"
           : cacheState.cleared
-            ? "本机缓存已清除"
+            ? "本机缓存已清除 · 仅按需加载"
             : cacheState.failed
               ? "部分资源未就绪，将在使用时重试"
               : cacheState.count === 5

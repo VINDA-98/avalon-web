@@ -12,10 +12,12 @@ type MemberView struct {
 	Name          string
 	Avatar        int
 	Ready, Online bool
+	Left          bool   `json:",omitempty"`
 	Role          string `json:",omitempty"`
 	Color         string `json:",omitempty"`
 }
 type View struct {
+	NoticeRev                                                                                                                        int    `json:",omitempty"`
 	Recording                                                                                                                        string `json:",omitempty"`
 	Spectating                                                                                                                       bool
 	Spectators                                                                                                                       []SpectatorView
@@ -43,6 +45,9 @@ func (a *App) view(r *Room, me int, control bool) View {
 	_, done := r.Votes[me]
 	v := View{ID: r.ID, Code: r.Code, Phase: r.Phase, Rev: r.Rev, Stage: r.Stage, Me: me, Host: r.Host, Offer: r.Offer, Deputy: r.Deputy, Game: r.Game, Leader: r.Leader, Quest: r.Quest, Blue: r.Blue, Red: r.Red, Rejected: r.Rejected, Lady: r.Lady, Holders: r.Holders, Assailant: r.Assailant, Target: r.Target, Count: len(r.Votes), Threshold: r.threshold(), Control: control, Spectating: me == 0, Done: done, Locked: r.Locked, Paused: r.Paused, EarlyUsed: r.EarlyUsed, Flipped: r.Flipped, Config: r.Config, Sizes: sizes[r.Config.N-5], Team: r.Team, History: r.History, Winner: r.Winner, Reason: r.Reason, Notice: r.Notice}
 	v.WatchEnabled = r.watchEnabled()
+	if !v.Spectating {
+		v.NoticeRev = r.NoticeRev
+	}
 	if v.Control && me == r.Host {
 		v.Invite = r.Invite
 		if r.WatchUntil > time.Now().Unix() {
@@ -59,6 +64,7 @@ func (a *App) view(r *Room, me int, control bool) View {
 	}
 	for j, p := range r.Members {
 		m := MemberView{Name: p.Name, Avatar: p.Avatar, Ready: p.Ready, Online: a.online(p.Session, 45)}
+		m.Left = p.Session == "" && me == r.Host && control && (r.Phase == "lobby" || r.Phase == "result")
 		if (!v.Spectating && r.Phase == "result") || (v.Spectating && control && !r.Paused && len(r.Roles) == len(r.Members)) {
 			m.Role = r.Roles[j]
 			m.Color = "蓝"
@@ -122,6 +128,7 @@ func (r *Room) transfer(i int) {
 	r.Deputy = 0
 	r.Offer = 0
 	r.Recoveries = nil
+	r.NoticeRev = r.Rev + 1
 	r.Notice = fmt.Sprintf("%d 号已接任房主", i)
 }
 func (r *Room) rotate() {
@@ -171,6 +178,12 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		if r.Phase == "lobby" {
 			r.remove(me)
 		} else {
+			if r.Offer == me {
+				r.Offer = 0
+			}
+			if r.Deputy == me {
+				r.Deputy = 0
+			}
 			r.Members[me-1].Session = ""
 			r.Members[me-1].Tab = ""
 			r.Recoveries = nil
@@ -259,6 +272,10 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 					return illegal
 				}
 				m := &r.Members[c.Seat-1]
+				if r.Offer == c.Seat {
+					r.Offer = 0
+				}
+				r.NoticeRev = r.Rev + 1
 				m.Session = req.SID
 				m.Tab = req.Tab
 				m.Ready = false
@@ -294,8 +311,16 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		if r.Phase != "result" {
 			return illegal
 		}
+		// Release only seats explicitly vacated, never a disconnected participant.
+		if c.ReleaseLeft {
+			for i := len(r.Members); i > 0; i-- {
+				if r.Members[i-1].Session == "" && i != r.Host {
+					r.remove(i)
+				}
+			}
+		}
 		r.lobby()
-		r.Locked = false
+		r.Locked = !c.Unlock
 	case "close":
 		if len(c.Code) != 2 || !strings.HasSuffix(r.Code, strings.ToUpper(c.Code)) {
 			return errors.New("请核对房号末两位")

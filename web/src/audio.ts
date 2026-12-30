@@ -23,8 +23,26 @@ export const openingLabels = [
   "各位兄弟姐妹们",
   "猎杀开始了…",
 ];
+type Playback = {
+  id: string;
+  status:
+    | "等待播放"
+    | "播放中"
+    | "已播放"
+    | "未播放"
+    | "已中断"
+    | "已过时"
+    | "仅音效";
+  queued: number;
+  stage?: number;
+};
 export const opening = ref(-1),
-  recent = ref<string[]>([]);
+  recent = ref<Playback[]>([]);
+let playing: Playback | undefined;
+function complete(status: Playback["status"]) {
+  if (playing) playing.status = status;
+  playing = undefined;
+}
 export const sound = reactive({
   enabled: false,
   voice: true,
@@ -108,7 +126,7 @@ let ctx: AudioContext | undefined,
   fx: GainNode | undefined;
 let session: RecordingSession | undefined;
 let epoch = 0,
-  queue: string[] = [],
+  queue: Playback[] = [],
   last: string[] = [],
   active = "",
   speaking = false,
@@ -128,13 +146,20 @@ export const swapCue = ref<"queued" | "playing" | "">("");
 export const audioStatus = computed(() => {
   if (!audible.value) return "";
   if (sound.failure) return "主持加载失败，点此重试";
+  if (cacheState.retrying) return "部分声音恢复中…";
+  if (cacheState.failed) return "部分声音未就绪，打开声音设置重试";
   if (!decoded.value) {
     if (sound.percent === 100) return "正在解码逐风主持…";
     return sound.percent
       ? "正在加载逐风主持 " + sound.percent + "%"
       : "正在加载逐风主持…";
   }
-  return unlocked.value ? "逐风主持已就绪" : "轻点启用本机声音";
+  if (!unlocked.value) return "轻点启用本机声音";
+  return cacheState.cleared
+    ? "声音按需加载 · 暂停缓存"
+    : cacheState.available && cacheState.count < 5
+      ? "开场已就绪 · 正在准备后续声音"
+      : "逐风主持已就绪";
 });
 function gains() {
   if (!ctx || !voice || !fx) return;
@@ -164,6 +189,13 @@ function context() {
 }
 // Fetch only in the controlling seat. Decode while guests join, even if the
 // browser still needs a gesture to resume its audio device.
+function bind(current: RecordingSession) {
+  current.onDenied = () => {
+    if (current !== session) return;
+    release(false);
+    sound.failure = true;
+  };
+}
 function prepare(gesture = false) {
   if (!audible.value || document.hidden) return;
   try {
@@ -189,6 +221,14 @@ function prepare(gesture = false) {
           Math.round(id === "A" ? percent * 0.64 : 64 + percent * 0.36),
         );
     }));
+    bind(current);
+    // After explicit clearing, reconnect without refilling any pack.
+    // The first requested cue still requires a fresh seat grant.
+    if (cacheState.cleared) {
+      sound.buffering = false;
+      decoded.value = true;
+      return;
+    }
     // The twins may change sides on the very first mission.
     void (async () => {
       try {
@@ -203,6 +243,7 @@ function prepare(gesture = false) {
         if (current !== session) return;
         current.close();
         session = undefined;
+        decoded.value = false;
         sound.buffering = false;
         sound.failure = true;
       }
@@ -214,6 +255,7 @@ function prepare(gesture = false) {
 export function retryAudio() {
   sound.failure = false;
   prepare(true);
+  if (session?.incomplete) void session.retryMissing();
 }
 // Refresh in a separate session. Never retire a working set until the
 // replacement is complete, and never switch sets mid-game.
@@ -239,12 +281,15 @@ export async function refreshAudio() {
     )
       return;
     session = fresh;
+    bind(fresh);
+    fresh.allowStorage();
     refresh = undefined;
     old?.close();
     decoded.value = true;
     sound.failure = false;
     sound.buffering = false;
     await inspectCache();
+    return true;
   } finally {
     if (refresh === fresh) {
       fresh.close();
@@ -272,7 +317,10 @@ function release(leaving = true) {
 watch(
   [audioRoom, canListen],
   ([room, allowed], [previous]) => {
-    if (previous && (previous !== room || !allowed)) release();
+    if (previous && (previous !== room || !allowed)) {
+      const t = table.value;
+      release(!t || t.ID !== previous || !t.Control || !!t.Spectating);
+    }
     if (room && allowed && !audible.value) void inspectCache();
   },
   { flush: "sync" },
@@ -303,6 +351,8 @@ function invalidate() {
   }
 }
 export function stop() {
+  complete("已中断");
+  for (const item of queue) item.status = "已过时";
   invalidate();
   for (const src of running) {
     try {
@@ -370,6 +420,7 @@ function prompt(id: string) {
 }
 function fadePrompt() {
   if (fading) return;
+  complete("已中断");
   invalidate();
   active = "";
   fading = true;
@@ -403,25 +454,39 @@ export function announce(ids: string[], demo = false) {
   if (!demo) {
     last = ids;
     sound.line = describe(ids);
-    if (sound.line) recent.value = [sound.line, ...recent.value].slice(0, 12);
   }
   if (document.hidden) return;
   if (demo) {
     if (!audible.value) return;
     sound.sample = ids.join(" ");
   }
-  queue = queue.filter((id) => !prompt(id));
-  for (const id of ids) {
-    if (!demo && (id === "night" || (id === "wind" && sound.asides)))
-      queue.push(id);
-    else if (audible.value && selected(id)) {
-      // A fast handoff subsumes the pending invitation to inspect. Keep both
-      // earcons and say the complete, now-current recorded sentence once.
-      if (id === "send" && queue.at(-1) === "lake")
-        queue.splice(-1, 1, "handoff");
-      else queue.push(id);
-      if (id === "swap" && !demo) swapCue.value = "queued";
+  queue = queue.filter((item) => {
+    if (!prompt(item.id)) return true;
+    item.status = "已过时";
+    return false;
+  });
+  for (let id of ids) {
+    const ritual = !demo && (id === "night" || (id === "wind" && sound.asides));
+    const track =
+      audible.value &&
+      selected(id) &&
+      (!id.startsWith("text:") || voiceOn.value);
+    if (!ritual && !track) continue;
+    if (id === "send" && queue.at(-1)?.id === "lake") {
+      const previous = queue.pop()!;
+      previous.status = "已过时";
+      recent.value = recent.value.filter((x) => x !== previous);
+      id = "handoff";
     }
+    const item = reactive<Playback>({
+      id,
+      status: "等待播放",
+      queued: performance.now(),
+      stage: table.value?.Stage,
+    });
+    if (!demo && track) recent.value = [item, ...recent.value].slice(0, 12);
+    queue.push(item);
+    if (id === "swap" && !demo) swapCue.value = "queued";
   }
   if (prompt(active)) fadePrompt();
   else if (!sound.playing) next();
@@ -429,33 +494,53 @@ export function announce(ids: string[], demo = false) {
 function next() {
   invalidate();
   fading = false;
-  const id = queue.shift();
-  if (!id || document.hidden || !audioRoom.value) {
+  playing = queue.shift();
+  const id = playing?.id;
+  if (!id || !playing || document.hidden || !audioRoom.value) {
     stop();
     return;
+  }
+  if (
+    !sound.sample &&
+    performance.now() - playing.queued > 12000 &&
+    playing.stage !== table.value?.Stage
+  ) {
+    complete("已过时");
+    if (id === "swap") swapCue.value = "";
+    return next();
   }
   active = id;
   sound.playing = true;
   const ritual = !sound.sample && (id === "wind" || id === "night");
   opening.value = ritual ? (id === "wind" ? 0 : 2) : -1;
   if (id.startsWith("text:")) {
-    if (!voiceOn.value || !tts || !window.SpeechSynthesisUtterance)
+    if (!voiceOn.value || !tts || !window.SpeechSynthesisUtterance) {
+      complete("未播放");
       return next();
+    }
     const u = new SpeechSynthesisUtterance(id.slice(5)),
       ticket = epoch;
     u.lang = "zh-CN";
     u.volume = sound.volume / 100;
-    u.onend = u.onerror = () => {
+    u.onstart = () => {
+      if (ticket === epoch && playing) playing.status = "播放中";
+    };
+    u.onend = u.onerror = (e: Event) => {
       if (ticket === epoch) {
         speaking = false;
+        complete(e.type === "end" ? "已播放" : "未播放");
         next();
       }
     };
     speaking = true;
-    later(next, 6500);
+    later(() => {
+      complete("已中断");
+      next();
+    }, 6500);
     try {
       tts.speak(u);
     } catch {
+      complete("未播放");
       next();
     }
     return;
@@ -521,7 +606,9 @@ async function play(id: string, ticket: number, ritual: boolean) {
                 new Promise<undefined>((resolve) => {
                   timer = window.setTimeout(
                     () => resolve(undefined),
-                    prompt(key) ? 1300 : 3200,
+                    prompt(key) && !["final", "assassinate"].includes(key)
+                      ? 1300
+                      : 7000,
                   );
                 }),
               ]);
@@ -540,11 +627,19 @@ async function play(id: string, ticket: number, ritual: boolean) {
     stop();
     return;
   }
-  const ready = buffer && ctx?.state === "running" && selected(key);
+  const expired =
+    !sound.sample &&
+    playing &&
+    playing.stage !== table.value?.Stage &&
+    performance.now() - playing.queued > 7000;
+  const ready = !expired && buffer && ctx?.state === "running" && selected(key);
   const withFX = ready && effectsOn.value,
     withVoice = ready && voiceOn.value;
   const done = () => {
     if (ticket !== epoch) return;
+    complete(
+      expired ? "已过时" : withVoice ? "已播放" : withFX ? "仅音效" : "未播放",
+    );
     active = "";
     if (id === "night") {
       opening.value = -1;
@@ -583,6 +678,7 @@ async function play(id: string, ticket: number, ritual: boolean) {
     if (withVoice)
       tracks.push(schedule(voice, buffer, at + lead, voiceAt, voiceLength));
   }
+  if (playing && tracks.length && ready) playing.status = "播放中";
   // A timer can run ahead of the audio device on a busy phone. Only silent
   // captions use a wall clock. Audible tracks finish on their ended events.
   if (ritual && !withVoice)

@@ -73,12 +73,26 @@ export function publicBoard(t: Table) {
   };
 }
 export const recap = ref<"" | "ballot" | "quest">("");
+export const swapEvent = ref("");
 let swapAfterRecap = false;
+export function swapID(t: Table) {
+  return [t.ID, t.Game, t.Quest].join("/");
+}
 export function advance() {
   recap.value = "";
   if (swapAfterRecap) {
     swapAfterRecap = false;
-    announce(["swap"]);
+    const t = table.value;
+    if (
+      t &&
+      t.Control &&
+      !t.Paused &&
+      t.Phase === "propose" &&
+      connected.value
+    ) {
+      swapEvent.value = swapID(t);
+      announce(["swap"]);
+    }
   }
 }
 
@@ -125,13 +139,19 @@ export function phaseCues(t: Table, previous?: Table) {
     if (previous.Phase !== "lady") ids.push("lake");
     if (t.Phase !== "read") ids.push("send");
   }
+  // A delayed foreground snapshot can cross the start of a quest.
+  if (
+    previous &&
+    previous.Quest < t.Quest &&
+    t.Plan?.[t.Quest - 1] &&
+    ["propose", "vote", "mission"].includes(t.Phase)
+  )
+    ids.push("swap");
   switch (t.Phase) {
     case "deal":
       ids.push("wind", "night", "recognize");
       break;
-    case "propose":
-      if (!t.Rejected && t.Plan?.[t.Quest - 1]) ids.push("swap");
-      break;
+
     case "vote":
       ids.push("vote");
       break;
@@ -178,6 +198,7 @@ export function hostRound() {
     (t, old) => {
       const continuous = !interrupted;
       interrupted = false;
+      const pendingSwap = swapAfterRecap;
       if (
         t?.Stage !== old?.Stage ||
         !t?.Control ||
@@ -188,7 +209,14 @@ export function hostRound() {
       if (!t || t.Spectating || !t.Control || t.Paused) {
         advance();
         stop();
-        if (!t || t.Spectating) forget();
+        if (
+          !t ||
+          t.Spectating ||
+          !t.Control ||
+          t.ID !== old?.ID ||
+          t.Game !== old?.Game
+        )
+          forget();
         return;
       }
       defaultVoice(t.Me === t.Host);
@@ -229,11 +257,19 @@ export function hostRound() {
             (t.History?.length || 0) <= (prev.History?.length || 0) + 1));
       const cues = phaseCues(t, live ? prev : undefined);
       if (live) {
+        if (
+          pendingSwap &&
+          t.Phase === "vote" &&
+          prev?.Quest === t.Quest &&
+          !cues.includes("swap")
+        )
+          cues.unshift("swap");
         // A quest recap hides the new round until its local continue button.
         if (recap.value === "quest" && cues.at(-1) === "swap") {
           swapAfterRecap = true;
           cues.pop();
         }
+        if (cues.includes("swap")) swapEvent.value = swapID(t);
         announce(cues);
       } else rememberPhase(cues);
     },

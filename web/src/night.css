@@ -675,8 +675,8 @@
     translate: 0 10px;
   }
 }
-.nw .nudge {
-  animation: nudge 2.6s infinite;
+.nw:not(.still) .needsAction .goldBtn:not(:disabled) {
+  animation: nudge 1.35s 1;
 }
 @keyframes nudge {
   50% {

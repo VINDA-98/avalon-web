@@ -1,0 +1,135 @@
+import { test, expect, type Page } from "@playwright/test";
+test.use({
+  channel: "chrome",
+  isMobile: true,
+  hasTouch: true,
+  viewport: { width: 390, height: 844 },
+});
+async function fixture(page: Page, opts: object = {}) {
+  const view = {
+    ID: "demo",
+    Game: 1,
+    Stage: 13,
+    Rev: 1,
+    Phase: "early",
+    Me: 2,
+    Host: 1,
+    Leader: 2,
+    Control: true,
+    Done: false,
+    Paused: false,
+    Count: 0,
+    Quest: 2,
+    Rejected: 0,
+    Blue: 1,
+    Red: 1,
+    Lady: 4,
+    Plan: [false, false, true, false, false],
+    Sizes: [3, 4, 4, 5, 5],
+    Team: [],
+    Config: { N: 8, Twins: true, Early: true, Lady: true, Assassin: true },
+    Members: Array.from({ length: 8 }, (_, i) => ({
+      Name: "玩家" + (i + 1),
+      Avatar: i + 1,
+      Online: true,
+      Role: "忠臣",
+      Color: "蓝",
+    })),
+    ...opts,
+  };
+  const actions: string[] = [];
+  await page.routeWebSocket("**/api/v1/events", () => {});
+  await page.route("**/api/v1/view", (r) =>
+    r.fulfill({ json: { View: view, CSRF: "fixture" } }),
+  );
+  await page.route("**/api/v1/action", (r) => {
+    actions.push(r.request().postDataJSON().Kind);
+    return r.fulfill({ json: true });
+  });
+  await page.route("**/api/v1/peek", (r) =>
+    r.fulfill({ json: { Assassin: true, Role: "刺客", Red: true } }),
+  );
+  await page.goto("http://127.0.0.1:5197/");
+  await expect(page.locator(".boardWrap")).toBeVisible();
+  return {
+    actions,
+    btn: (name: string) => page.getByRole("button", { name, exact: true }),
+    update: async (changes: object) => {
+      Object.assign(view, changes);
+      await page.evaluate(async () => {
+        await (await import("/src/client.ts")).sync();
+      });
+    },
+  };
+}
+test("sensitive confirmation and watcher roster expire without sending choices", async ({
+  page,
+}) => {
+  const { btn, actions } = await fixture(page);
+  await btn("身份").tap();
+  await btn("发动提前刺杀").tap();
+  await expect(btn("确认发动")).toBeVisible();
+  await expect(btn("确认发动")).toBeHidden({ timeout: 6800 });
+  expect(actions).toEqual([]);
+  await btn("身份").tap();
+  await expect(btn("发动提前刺杀")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(btn("发动提前刺杀")).toBeHidden();
+  await page.unrouteAll();
+  const guest = await fixture(page, { Me: 0, Spectating: true });
+  await guest.btn("上帝").tap();
+  await expect(page.locator("[data-private]")).toBeVisible();
+  await expect(page.locator("[data-private]")).toBeHidden({ timeout: 12000 });
+  expect(guest.actions).toEqual([]);
+});
+test("a new swap is handled once even when stages coalesce or resume", async ({
+  page,
+}) => {
+  const { update } = await fixture(page);
+  await update({ Phase: "propose", Stage: 14, Quest: 3, Flipped: true });
+  await expect(page.locator(".twins")).toBeVisible();
+  await update({ Paused: true, Stage: 15 });
+  await update({ Paused: false, Stage: 16 });
+  await expect(page.locator(".twins")).toHaveCount(0);
+  await update({ Control: false });
+  await update({ Control: true });
+  await expect(page.locator(".twins")).toHaveCount(0);
+  await update({ Game: 2, Quest: 2, Phase: "early", Stage: 20 });
+  await update({ Stage: 22, Quest: 3, Phase: "vote", Team: [1, 2, 3, 4] });
+  await expect(
+    page.getByText("本轮双兰已换阵，请先确认当前阵营"),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(async () => (await import("/src/audio.ts")).sound.line),
+  ).toContain("转换阵营");
+});
+test("standard rules and a rejected proposal do not imply play", async ({
+  page,
+}) => {
+  const { btn } = await fixture(page, {
+    Phase: "propose",
+    Config: { N: 8, Assassin: true },
+    Plan: null,
+    Rejected: 1,
+    History: [
+      {
+        Team: [1, 2, 3],
+        Try: 1,
+        Quest: 1,
+        Leader: 1,
+        Pass: false,
+        Yes: [1, 2, 3, 4],
+        No: [5, 6, 7, 8],
+      },
+    ],
+  });
+  await btn("手册").tap();
+  await btn("基础规则").tap();
+  await expect(page.getByRole("dialog")).not.toContainText("女神查验完毕");
+  await page.evaluate(async () => {
+    (await import("/src/client.ts")).hide();
+  });
+  await btn("投票记录").tap();
+  await btn("按玩家").tap();
+  await expect(page.getByText(/入选提案 · 未出征/)).toBeVisible();
+});

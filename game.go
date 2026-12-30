@@ -125,6 +125,7 @@ type Room struct {
 	Host, Deputy, Offer                      int
 	Locked, Paused                           bool
 	Notice                                   string
+	NoticeRev                                int
 	Config                                   Config
 	Members                                  []Member
 	Spectators                               []Spectator
@@ -152,6 +153,7 @@ type Command struct {
 	CacheID                               string `json:",omitempty"`
 	Kind, Name, Pass, Key, Code, Op, Room string
 	Seat, Other, Stage, Rev               int
+	ReleaseLeft, Unlock                   bool
 	Team                                  []int
 	Value                                 bool
 	Config                                Config

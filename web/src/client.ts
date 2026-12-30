@@ -38,6 +38,7 @@ export type Member = {
   Name: string;
   Avatar: number;
   Ready: boolean;
+  Left?: boolean;
   Online: boolean;
   Role?: string;
   Color?: string;
@@ -66,6 +67,7 @@ export type Table = {
   Winner: string;
   Reason: string;
   Notice: string;
+  NoticeRev?: number;
   Rev: number;
   Stage: number;
   Game: number;
@@ -120,6 +122,7 @@ export const busy = ref(false),
   panel = ref(""),
   recovery = ref(""),
   until = ref(0);
+export const verifying = ref(false);
 export const invite = ref("");
 export const invitationChange = ref(0);
 function readInvitation() {
@@ -234,6 +237,11 @@ export const audioRoom = computed(() => {
     : "";
 });
 export class RecordingDenied extends Error {}
+export class RecordingBusy extends Error {
+  constructor(readonly delay: number) {
+    super("声音正在恢复");
+  }
+}
 export async function readRecording(
   kind: string,
   cacheID: string,
@@ -272,7 +280,11 @@ async function request(
       signal: ac.signal,
     });
     if (audio) {
-      if (r.status >= 400 && r.status < 500)
+      if (r.status === 429)
+        throw new RecordingBusy(
+          Math.max(1, Number(r.headers.get("Retry-After")) || 3) * 1000,
+        );
+      if ([401, 403, 404, 410].includes(r.status))
         throw new RecordingDenied("请检查当前房间和席位");
       if (!onProgress && r.ok) return await r.json();
       if (!r.ok || r.headers.get("Content-Type") !== "application/octet-stream")
@@ -370,6 +382,17 @@ async function readView() {
       if (r && old.Stage !== r.Stage)
         document.getElementById("screen")?.scrollTo(0, 0);
     }
+    if (
+      r &&
+      old &&
+      r.ID === old.ID &&
+      r.Game === old.Game &&
+      r.NoticeRev &&
+      r.NoticeRev !== old.NoticeRev &&
+      r.Notice &&
+      !panel.value
+    )
+      toast(r.Notice);
     table.value = r;
     if (r) {
       invite.value = "";
@@ -403,6 +426,11 @@ export async function act(kind: string, args: object = {}) {
     table.value?.Stage === t?.Stage;
   busy.value = true;
   acting = Date.now();
+  const verifyTimer = ["vote", "mission"].includes(kind)
+    ? window.setTimeout(() => {
+        if (stillAtSource() && !table.value?.Done) verifying.value = true;
+      }, 2400)
+    : 0;
   try {
     const res = await request("action", {
       Kind: kind,
@@ -437,6 +465,8 @@ export async function act(kind: string, args: object = {}) {
     await sync();
     return false;
   } finally {
+    clearTimeout(verifyTimer);
+    verifying.value = false;
     busy.value = false;
   }
 }

@@ -1,0 +1,59 @@
+package main
+
+import (
+	"testing"
+	"time"
+)
+
+func TestRematchPreservesOfflineAndReleasesVacated(t *testing.T) {
+	for _, release := range []bool{false, true} {
+		r := sample()
+		r.Members = []Member{{Name: "left"}, {Name: "host", Session: "owner", Tab: "ctrl", Ready: true}, {Name: "offline", Session: "bound", Ready: true}, {Name: "also left"}, {Name: "deputy", Session: "d"}}
+		r.Host = 2
+		r.Deputy = 5
+		r.Spectators = []Spectator{{Name: "observer", Session: "o"}}
+		r.finish("蓝", "end")
+		a := newApp(nil, "", "", "")
+		v := a.view(&r, 2, true)
+		if !v.Members[0].Left || v.Members[2].Left || a.view(&r, 3, true).Members[0].Left {
+			t.Fatal("incorrect empty seat")
+		}
+		if err := a.manage(&r, 2, Command{Kind: "again", Stage: r.Stage, ReleaseLeft: release}, "ctrl", ""); err != nil {
+			t.Fatal(err)
+		}
+		if !r.Locked || r.Phase != "lobby" || len(r.Roles) != 0 || len(r.Spectators) != 1 || r.seat("bound") == 0 || r.Host != r.seat("owner") || r.Deputy != r.seat("d") {
+			t.Fatal("unsafe rematch")
+		}
+		if release != (len(r.Members) == 3) || r.join("guest", "new", "other") == nil {
+			t.Fatal("unexpected vacancy")
+		}
+		for _, m := range r.Members {
+			if m.Ready {
+				t.Fatal("stale ready")
+			}
+		}
+	}
+}
+func TestVacateOrRecoverExpiresOffer(t *testing.T) {
+	for _, leave := range []bool{false, true} {
+		r := sample()
+		r.Host = 1
+		r.Deputy = 2
+		r.Offer = 2
+		r.Members[0] = Member{Session: "owner", Tab: "a"}
+		r.Members[1] = Member{Session: "old", Tab: "b"}
+		a := newApp(nil, "", "", "")
+		if leave {
+			if err := a.manage(&r, 2, Command{Kind: "leave", Stage: r.Stage}, "b", ""); err != nil || r.Offer != 0 || r.Deputy != 0 {
+				t.Fatal("vacated seat kept authority")
+			}
+		}
+		r.Recoveries = []Recovery{{"fresh", "c", "test", 2, time.Now().Add(time.Minute).Unix()}}
+		if err := a.manage(&r, 1, Command{Kind: "approve", Stage: r.Stage, Seat: 2, Code: "test"}, "a", ""); err != nil {
+			t.Fatal(err)
+		}
+		if r.Offer != 0 || r.NoticeRev == 0 || a.manage(&r, 2, Command{Kind: "accept", Stage: r.Stage}, "c", "") == nil {
+			t.Fatal("expired offer accepted")
+		}
+	}
+}

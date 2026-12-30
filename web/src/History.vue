@@ -33,23 +33,75 @@ const count = computed(
   () => t.value.Roles?.filter((k) => k === roles[focus.value][0]).length || 0,
 );
 const guide = computed(() =>
-  rules.map(([h, d], i) => [
-    h,
-    i === 1
-      ? "队长点号码选人，可以不选自己。五次任务依次需要 " +
-        t.value.Sizes.join("、") +
-        " 人。每次提案后顺时针换队长。"
-      : i === 2
-        ? "包括队长在内每人一票。" +
-          n.value +
-          " 人至少 " +
-          (Math.floor(n.value / 2) + 1) +
-          " 票赞成，平票也否决。被否决只换队长，任务编号不变。收起弹窗后仍可回来投票。"
-        : i === 3 && n.value < 7
-          ? d.split("第 4")[0] + "一张失败牌即失败。"
-          : d,
-  ]),
+  rules
+    .map(([h, d], i) => [
+      h,
+      i === 1
+        ? "队长点号码选人，可以不选自己。五次任务依次需要 " +
+          t.value.Sizes.join("、") +
+          " 人。每次提案后顺时针换队长。"
+        : i === 2
+          ? "包括队长在内每人一票。" +
+            n.value +
+            " 人至少 " +
+            (Math.floor(n.value / 2) + 1) +
+            " 票赞成，平票也否决。被否决只换队长，任务编号不变。收起弹窗后仍可回来投票。"
+          : i === 3
+            ? "只有出征队员出牌。蓝方只能出成功牌，" +
+              (t.value.Config.Twins ? "当前红兰只能出失败牌，其他" : "") +
+              "红方可任选。个人出牌始终保密，只公开总数。" +
+              (n.value >= 7
+                ? "第 4 次任务至少 2 张失败才会失败，其他任务只需 1 张。"
+                : "一张失败牌即失败。")
+            : i === 6
+              ? (t.value.Config.Early
+                  ? "第 2 次任务后，" +
+                    (t.value.Config.Lady ? "女神查验完毕，" : "") +
+                    "全员确认回合。执行者可从身份牌提前刺杀一次，选择继续仍保留终局刺杀。"
+                  : "蓝方完成三次任务后进入终局刺杀。") +
+                (t.value.Config.Assassin ? "由刺客执行。" : "由莫甘娜执行。") +
+                "确认目标后立即结算。"
+              : d,
+    ])
+    .filter(
+      (_, i) =>
+        !(
+          (i === 4 && !t.value.Config.Lady) ||
+          (i === 5 && !t.value.Config.Twins) ||
+          (i === 7 && !t.value.WatchEnabled)
+        ),
+    ),
 );
+const story = computed(() => {
+  const r = t.value,
+    log = r.History || [];
+  const tasks = log.filter((h) => h.Result);
+  const swaps = r.Plan?.slice(0, r.Quest).filter(Boolean).length || 0;
+  const lines = tasks.map(
+    (h) =>
+      "任务" +
+      zh[h.Quest] +
+      " · " +
+      (h.Fails === 1 && h.Result === "成功"
+        ? "一张失败牌，仍然成功"
+        : h.Result + " · " + h.Fails + " 张失败牌"),
+  );
+  if (r.Target)
+    lines.push(
+      (r.EarlyUsed ? "提前" : "终局") +
+        "刺杀 · " +
+        r.Assailant +
+        " 号选择 " +
+        r.Target +
+        " 号",
+    );
+  return {
+    lines,
+    swaps,
+    count: tasks.length,
+    rejects: log.filter((h) => !h.Pass).length,
+  };
+});
 const tab = ref(0),
   focus = ref(0),
   open = ref(-1),
@@ -79,6 +131,24 @@ function secret() {
       </button>
     </div>
     <template v-if="tab === 0">
+      <article class="box" v-if="t.Phase === 'result' && !latest">
+        <div class="between">
+          <h3>本局回顾</h3>
+          <b>{{ t.Winner }}方胜利</b>
+        </div>
+        <p>{{ t.Reason }} · 蓝 {{ t.Blue }} / 红 {{ t.Red }}</p>
+        <p class="small">
+          {{ story.count }} 次任务 · {{ rows.length }} 次组队 ·
+          {{ story.rejects }} 次否决
+        </p>
+        <p class="small" v-if="t.Config.Twins || t.Config.Lady">
+          <span v-if="t.Config.Twins">双兰换阵 {{ story.swaps }} 次　</span>
+          <span v-if="t.Config.Lady"
+            >女神传递 {{ Math.max(0, (t.Holders?.length || 0) - 1) }} 次</span
+          >
+        </p>
+        <p v-for="line in story.lines" class="rowline">{{ line }}</p>
+      </article>
       <p class="small between" style="margin: 10px 3px">
         <span>最新在前 · 点开查看每个人的票</span
         ><span>{{ rows.length }} 次组队</span>
@@ -116,7 +186,8 @@ function secret() {
               /></span>
             </div>
             <div class="facts">
-              <span>队长</span><b>{{ r.lead }} 号</b><span>上车</span
+              <span>队长</span><b>{{ r.lead }} 号</b
+              ><span>{{ r.pass ? "出征" : "提名" }}</span
               ><b>{{ set(r.team) }} 号</b>
             </div>
             <p class="small" v-if="r.opp.length">
@@ -153,7 +224,14 @@ function secret() {
           任务{{ zh[r.q] }} · 第{{ zh[r.a] }}次组队
           <p class="small">
             {{ r.lead === seat ? "队长 · " : ""
-            }}{{ r.team.includes(seat) ? "上车" : "未上车" }} · {{ result(r) }}
+            }}{{
+              r.team.includes(seat)
+                ? r.pass
+                  ? "已出征"
+                  : "入选提案 · 未出征"
+                : "未入选"
+            }}
+            · {{ result(r) }}
           </p>
         </div>
         <b :class="{ loss: r.opp.includes(seat) }">{{
@@ -237,13 +315,22 @@ function secret() {
       </article>
     </div>
     <div v-else>
-      <article v-for="(t, i) in hints" class="box">
+      <details class="box">
+        <summary>更多玩法 · 可选扩展</summary>
+        <p class="small pad" v-for="i in [4, 5, 6, 7]">
+          {{ rules[i][0] }} · {{ rules[i][1] }}
+        </p>
+      </details>
+      <article
+        v-for="(tip, i) in t.Config.Lady ? hints : hints.slice(0, -1)"
+        class="box"
+      >
         <h3>
           {{
             ["第一次玩", "带队时", "投组队票前", "准备出牌", "读懂女神线索"][i]
           }}
         </h3>
-        <p>{{ t }}</p>
+        <p>{{ tip }}</p>
       </article>
     </div>
   </template>
