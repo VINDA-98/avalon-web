@@ -213,22 +213,21 @@ watch(
   },
   { immediate: true },
 );
-// On a cold host, two large illustrations can otherwise starve the opening.
-// Never delay images on a muted seat or for more than six seconds.
+// The uplink is shared by the whole room. Show the tiny embedded table
+// immediately and stagger cold guest transfers, even on separate devices.
 watch(
-  [() => t.value?.ID, preparingOpening],
-  ([room, preparing], _, cleanup) => {
-    if (!room || t.value?.Spectating) return;
-    const load = () => {
-      void portraits.load();
-      void roundArt.load();
-    };
-    if (!preparing) {
-      load();
-      return;
-    }
-    const timer = setTimeout(load, 6000);
-    cleanup(() => clearTimeout(timer));
+  [() => t.value?.ID, () => t.value?.Phase === "lobby", preparingOpening],
+  ([room, lobby, preparing], _, cleanup) => {
+    const seat = t.value;
+    if (!room || !seat || seat.Spectating) return;
+    const guest = seat.Me !== seat.Host;
+    const stagger = guest ? seat.Me * 150 : 0;
+    const wait = lobby && (preparing || guest) ? 8500 : 0;
+    const timers = [portraits, roundArt].map((art, i) => {
+      const delay = art.seen() ? 0 : wait + stagger + i * (guest ? 850 : 0);
+      return setTimeout(() => void art.load(), delay);
+    });
+    cleanup(() => timers.forEach(clearTimeout));
   },
   { immediate: true, flush: "post" },
 );

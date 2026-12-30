@@ -29,6 +29,15 @@ function dataURL(blob: Blob) {
 // must not start an independent transfer after the checked request succeeds.
 function artwork(name: string, url: string) {
   const src = ref("");
+  const hint = "avalon.art." + name;
+  // A hint affects scheduling only. The browser still validates its own cache.
+  function seen() {
+    try {
+      return !!src.value || localStorage.getItem(hint) === url;
+    } catch {
+      return !!src.value;
+    }
+  }
   let requested = false,
     loading = false;
   async function load() {
@@ -58,6 +67,9 @@ function artwork(name: string, url: string) {
         await image.decode();
         if (!image.naturalWidth) throw Error();
         src.value = image.src;
+        try {
+          localStorage.setItem(hint, url);
+        } catch {}
         if (name !== "dial")
           document.documentElement.style.setProperty(
             "--art-" + name,
@@ -79,7 +91,7 @@ function artwork(name: string, url: string) {
   window.addEventListener("online", () => {
     if (requested && !src.value) void load();
   });
-  return { src, load };
+  return { src, load, seen };
 }
 export const portraits = artwork("roles", roles);
 export const roundArt = artwork("dial", dial);
