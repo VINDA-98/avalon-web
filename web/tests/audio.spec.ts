@@ -249,9 +249,16 @@ test("only seated players load the recording, and each track can play alone", as
       );
       expect(clips[0].offset).toBe(cues[ok ? "yes" : "no"][1]);
       expect(clips.every((c) => c.signal)).toBe(true);
-      expect(clips).toHaveLength(
-        n === 8 ? 2 : Math.max(yes, n - yes) > 8 ? 3 : 4,
-      );
+      expect(clips).toHaveLength(n === 8 ? 2 : 4);
+      if (Math.max(yes, n - yes) > 8) {
+        // Verify the spoken number and direction independently of the cue table.
+        const extra = yes > 8 ? clips[1] : clips[2];
+        const times = yes > 8 ? [37.91, 39.16] : [40.41, 41.66];
+        expect(extra.offset).toBeCloseTo(times[Math.max(yes, n - yes) - 9], 5);
+        expect(clips[3].offset).toBe(cues[ok ? "yes" : "no"][3]);
+        expect(clips[2].at - clips[1].at - clips[1].len).toBeCloseTo(0.095, 5);
+        expect(clips[3].at - clips[2].at - clips[2].len).toBeCloseTo(0.23, 5);
+      }
       if (n !== 8)
         expect(clips.slice(1).map((c) => c.offset)).toEqual(
           ballots[id].phrases.map((c) => c[0]),

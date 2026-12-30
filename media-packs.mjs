@@ -10,11 +10,15 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-const input = "media/zhufeng.mp3";
+const inputs = ["media/zhufeng.mp3", "media/zhufeng-votes.wav"];
 const sum = (file) =>
   createHash("sha256").update(readFileSync(file)).digest("hex");
-if (!readFileSync("media/zhufeng.sha256", "utf8").startsWith(sum(input) + " "))
-  throw Error("录音版本不匹配");
+const checks = readFileSync("media/zhufeng.sha256", "utf8")
+  .trim()
+  .split(/\r?\n/);
+for (const path of inputs)
+  if (!checks.includes(sum(path) + "  " + path))
+    throw Error("录音版本不匹配 " + path);
 const layout = JSON.parse(readFileSync("web/src/pack-layout.json", "utf8"));
 process.umask(0o077);
 const dir = mkdtempSync(join(tmpdir(), "wind-"));
@@ -22,8 +26,8 @@ try {
   const hashes = {};
   for (const [id, ranges] of Object.entries(layout)) {
     const parts = ranges.map(
-      ([a, b], i) =>
-        "[0:a]atrim=start=" +
+      ([a, b, source = 0], i) =>
+        `[${source}:a]atrim=start=` +
         a +
         ":end=" +
         b +
@@ -45,8 +49,7 @@ try {
       [
         "-v",
         "error",
-        "-i",
-        input,
+        ...inputs.flatMap((path) => ["-i", path]),
         "-filter_complex",
         filter,
         "-map",

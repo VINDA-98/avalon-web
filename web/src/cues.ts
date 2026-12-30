@@ -169,10 +169,11 @@ export function partOf(id: string): Part {
   if (["success", "failure", "lake", "send", "early"].includes(id)) return "D";
   return "E";
 }
-function offset(part: Part, at: number, len: number) {
+function offset(part: Part, at: number, len: number, source = 0) {
   let base = 0;
-  for (const [from, to] of layout[part]) {
-    if (at >= from && at + len <= to) return base + at - from;
+  for (const [from, to, input = 0] of layout[part]) {
+    if (input === source && at >= from && at + len <= to)
+      return base + at - from;
     base += to - from;
   }
   throw Error("片段超出音频包 " + part);
@@ -185,10 +186,22 @@ for (const [id, [text, f, fx, v, voice, gap]] of Object.entries(master)) {
 
 // Reuse the original host's complete clauses from the authorized C pack.
 // Cut only in the 95 ms and 260 ms pauses in the master. Times are seconds.
-const affirmativeLength = [
+type Clip = [offset: number, length: number];
+const affirmative: Clip[] = [
   1.036, 1.05, 1.06, 1.1, 1.189, 1.025, 1.09, 1.065, 0.97,
-];
-const negativeLength = [1.002, 1.03, 0.9, 0.96, 1.1, 1.12, 1.15, 0.87, 0.97];
+].map((len, yes) => [cues["cnt" + yes][3], len]);
+const negative: Clip[] = [1.002, 1.03, 0.9, 0.96, 1.1, 1.12, 1.15, 0.87, 0.97]
+  .map(
+    (len, yes) =>
+      [affirmative[yes][0] + affirmative[yes][1] + 0.095, len] as Clip,
+  )
+  .reverse();
+// The second source appends four clauses without moving the original C cues.
+function extra(at: number, len: number): Clip {
+  return [offset("C", at, len, 1), len];
+}
+affirmative.push(extra(0.05, 1.133), extra(1.3, 1.144));
+negative.push(extra(2.55, 1.076), extra(3.8, 1.138));
 const numerals = "零一两三四五六七八九十";
 type Phrase = [offset: number, length: number, delay: number];
 export type Tally = { text: string; verdict: "yes" | "no"; phrases: Phrase[] };
@@ -201,21 +214,12 @@ for (let n = 5; n <= 10; n++) {
   for (let yes = 0; yes <= n; yes++) {
     const no = n - yes,
       verdict = yes > no ? "yes" : "no";
-    const phrases: Phrase[] = [];
-    // For 9 or 10 identical votes the original recording covers the
-    // minority tally only. Always display both counts, even on replay.
-    if (yes <= 8)
-      phrases.push([cues["cnt" + yes][3], affirmativeLength[yes], 0]);
-    if (no <= 8) {
-      const index = 8 - no;
-      phrases.push([
-        cues["cnt" + index][3] + affirmativeLength[index] + 0.095,
-        negativeLength[index],
-        phrases.length ? 0.095 : 0,
-      ]);
-    }
     const ending = cues[verdict];
-    phrases.push([ending[3], ending[4], 0.23]);
+    const phrases: Phrase[] = [
+      [...affirmative[yes], 0],
+      [...negative[no], 0.095],
+      [ending[3], ending[4], 0.23],
+    ];
     ballots[ballotID(n, yes)] = {
       text: numerals[yes] + "票赞成，" + numerals[no] + "票反对。" + ending[0],
       verdict,
