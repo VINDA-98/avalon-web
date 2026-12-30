@@ -230,15 +230,21 @@ export class RecordingDenied extends Error {}
 export async function readRecording(
   kind: string,
   signal: AbortSignal,
+  onProgress: (percent: number) => void,
 ): Promise<ArrayBuffer> {
   const room = audioRoom.value;
   if (!room || signal.aborted || document.hidden) throw Error("请先进入房间");
-  return request("peek", { Kind: kind, Room: room }, signal);
+  return request("peek", { Kind: kind, Room: room }, signal, onProgress);
 }
-async function request(path: string, body?: unknown, audio?: AbortSignal) {
-  const ac = new AbortController(),
-    timeout = window.setTimeout(() => ac.abort(), audio ? 20000 : 10500);
+async function request(
+  path: string,
+  body?: unknown,
+  audio?: AbortSignal,
+  onProgress?: (percent: number) => void,
+) {
+  const ac = new AbortController();
   const abort = () => ac.abort();
+  let timeout = window.setTimeout(abort, audio ? 20000 : 10500);
   audio?.addEventListener("abort", abort, { once: true });
   try {
     const r = await fetch("/api/v1/" + path, {
@@ -257,7 +263,33 @@ async function request(path: string, body?: unknown, audio?: AbortSignal) {
         throw new RecordingDenied("请检查当前房间和席位");
       if (!r.ok || r.headers.get("Content-Type") !== "audio/mpeg")
         throw Error("音频暂不可用");
-      return await r.arrayBuffer();
+      // The audio response can take longer than 20 seconds while the other
+      // phones load the table. Time out only while the stream is idle.
+      if (!r.body) return await r.arrayBuffer();
+      const size = Number(r.headers.get("Content-Length"));
+      let received = 0;
+      const parts: Uint8Array[] = [];
+      const reader = r.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value.length) continue;
+        window.clearTimeout(timeout);
+        timeout = window.setTimeout(abort, 20000);
+        parts.push(value);
+        received += value.length;
+        if (size > 0)
+          onProgress?.(Math.min(100, Math.floor((received * 100) / size)));
+      }
+      if (!received || (size > 0 && received !== size))
+        throw Error("录音下载不完整");
+      const recording = new Uint8Array(received);
+      let offset = 0;
+      for (const part of parts) {
+        recording.set(part, offset);
+        offset += part.length;
+      }
+      return recording.buffer;
     }
     const data = await r.json();
     if (!r.ok) throw new Error(data.Error || "操作失败");

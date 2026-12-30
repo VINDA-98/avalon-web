@@ -36,6 +36,7 @@ export const sound = reactive({
   sample: "",
   failure: false,
   buffering: false,
+  percent: 0,
 });
 const settingsKey = "avalon.voice";
 let explicit = false;
@@ -122,7 +123,12 @@ export const swapCue = ref<"queued" | "playing" | "">("");
 export const audioStatus = computed(() => {
   if (!audible.value) return "";
   if (sound.failure) return "主持加载失败，点此重试";
-  if (!decoded.value) return "正在加载逐风主持…";
+  if (!decoded.value) {
+    if (sound.percent === 100) return "正在解码逐风主持…";
+    return sound.percent
+      ? "正在加载逐风主持 " + sound.percent + "%"
+      : "正在加载逐风主持…";
+  }
   return unlocked.value ? "逐风主持已就绪" : "轻点启用本机声音";
 });
 function gains() {
@@ -192,7 +198,10 @@ function prepare(gesture = false) {
 async function download(ac: AudioContext, signal: AbortSignal) {
   for (let attempt = 0; ; attempt++) {
     try {
-      const bytes = await readRecording(recording, signal);
+      sound.percent = 0;
+      const bytes = await readRecording(recording, signal, (percent) => {
+        if (!signal.aborted) sound.percent = percent;
+      });
       if (signal.aborted) throw new Error("已离房");
       return await ac.decodeAudioData(bytes);
     } catch (error) {
@@ -224,6 +233,7 @@ function release() {
   ctx = undefined;
   voice = fx = undefined;
   sound.buffering = sound.failure = false;
+  sound.percent = 0;
 }
 watch(
   audioRoom,
