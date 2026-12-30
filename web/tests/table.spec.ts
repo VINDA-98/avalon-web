@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-const withSound = existsSync("../media/zhufeng.mp3");
+const withSound = existsSync("../media/zhufeng.sums");
 const base = "http://127.0.0.1:5197";
 const select = (p: Page, label: string) =>
   p.locator("#screen").getByRole("button", { name: label, exact: true });

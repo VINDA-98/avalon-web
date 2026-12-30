@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Portrait from "./Portrait.vue";
 import { computed, ref, watch, onUnmounted } from "vue";
 import {
   Check,
@@ -23,7 +24,7 @@ import {
   connected,
   name as label,
 } from "./client";
-import { roles, art, zh } from "./guide";
+import { roles, zh } from "./guide";
 import Relic from "./Relic.vue";
 import Piece from "./Piece.vue";
 const t = computed(() => table.value!);
@@ -66,15 +67,6 @@ const options = computed(() =>
 );
 const idx = computed(() => roles.findIndex((r) => r[0] === card.value?.Role));
 const mine = computed(() => roles[idx.value]);
-const sprite = computed(() => {
-  const i = art[idx.value];
-  return i >= 0
-    ? {
-        backgroundPosition:
-          (i % 2 ? "100%" : "0") + " " + (Math.floor(i / 2) * 100) / 3 + "%",
-      }
-    : {};
-});
 const twin = computed(() => card.value?.Role.endsWith("兰斯洛特"));
 const check = computed(() => card.value?.Checks?.at(-1));
 const submitting = ref(false);
@@ -289,8 +281,7 @@ function endPeek() {
     >
     <template v-else-if="panel === 'identity'">
       <article class="persona card" data-private>
-        <div v-if="art[idx] >= 0" class="paint" :style="sprite"></div>
-        <Relic v-else kind="mask" :size="70" />
+        <Portrait :index="idx" />
         <div>
           <span class="state" :class="{ loss: card.Red }"
             >当前{{ card.Red ? "红" : "蓝" }}方</span

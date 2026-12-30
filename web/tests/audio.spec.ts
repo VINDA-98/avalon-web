@@ -20,7 +20,11 @@ async function mediaStatus(page: Page, room: string, otherTab = false) {
       const r = await fetch("/api/v1/peek", {
         method: "POST",
         headers: { ...headers, "X-CSRF": CSRF },
-        body: JSON.stringify({ Room: room, Kind: recording }),
+        body: JSON.stringify({
+          Room: room,
+          Kind: recording,
+          CacheID: "a".repeat(32),
+        }),
       });
       return r.status;
     },
@@ -32,7 +36,8 @@ test("only seated players load the recording, and each track can play alone", as
 }) => {
   let downloads = 0;
   page.on("response", (r) => {
-    if (r.headers()["content-type"]?.startsWith("audio/")) downloads++;
+    if (r.headers()["content-type"]?.startsWith("application/octet-stream"))
+      downloads++;
   });
   await page.addInitScript(() => {
     const start = AudioBufferSourceNode.prototype.start;
@@ -95,7 +100,7 @@ test("only seated players load the recording, and each track can play alone", as
   );
   try {
     expect(await mediaStatus(page, room, true)).toBe(403);
-    if (!existsSync("../media/zhufeng.mp3")) {
+    if (!existsSync("../media/zhufeng.sums")) {
       await expect(page.getByRole("button", { name: "语音主持" })).toHaveCount(
         0,
       );
@@ -104,8 +109,7 @@ test("only seated players load the recording, and each track can play alone", as
       return;
     }
     await expect.poll(() => requests).toBe(2);
-    await expect.poll(() => images).toBe(2);
-    await expect(page.locator("img.face")).toBeVisible();
+
     await page.getByRole("button", { name: "语音主持" }).tap();
     const panel = page.getByRole("dialog", { name: "声音与动效" });
     const toggle = (name: string) =>
@@ -134,24 +138,39 @@ test("only seated players load the recording, and each track can play alone", as
     await sample.tap();
     await expect.poll(tracks).toHaveLength(4);
     expect((await tracks()).at(-1)).toBe(cues.swap[3]);
-    expect(downloads).toBe(1);
+    await expect.poll(() => downloads).toBe(5);
+    await expect.poll(() => images).toBe(2);
+    await expect(page.locator("img.face")).toBeVisible();
     await sample.tap();
     await toggle("场景音效");
     // A ballot supersedes the invitation. A quick inspection and handoff
     // must keep both earcons and the recorded handoff, then play the swap.
+    // Vite can append HMR timestamps. Use the same player instance as the UI.
+    const loadedModule = (path: string) =>
+      page.evaluate((path) => {
+        const entry = performance
+          .getEntriesByType("resource")
+          .find((r) => new URL(r.name).pathname === path);
+        if (!entry) throw Error("页面没有加载 " + path);
+        return entry.name;
+      }, path);
+    const audioURL = await loadedModule("/src/audio.ts");
     const run = async (ids: string[]) =>
-      page.evaluate(async (ids) => {
-        const { announce } = await import("/src/audio.ts");
-        announce(ids);
-      }, ids);
+      page.evaluate(
+        async ({ audioURL, ids }) => {
+          const { announce } = await import(audioURL);
+          announce(ids);
+        },
+        { audioURL, ids },
+      );
     await run(["vote"]);
     await page.waitForTimeout(540);
     await run(["cnt8"]);
     await expect.poll(tracks, { timeout: 900 }).toHaveLength(8);
-    await page.evaluate(async () => {
-      const { stop } = await import("/src/audio.ts");
+    await page.evaluate(async (url) => {
+      const { stop } = await import(url);
       stop();
-    });
+    }, audioURL);
     await run(["success", "lake"]);
     await run(["send"]);
     await run(["swap"]);
@@ -165,6 +184,59 @@ test("only seated players load the recording, and each track can play alone", as
       cues.swap[1],
       cues.swap[3],
     ]);
+    const cached = async () =>
+      page.evaluate(
+        async (url) => {
+          const { cacheState } = await import(url);
+          return cacheState.count;
+        },
+        await loadedModule("/src/recordings.ts"),
+      );
+    await expect.poll(cached).toBe(5);
+    const refreshed = page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/peek") &&
+        r.request().postDataJSON().Kind === recording,
+    );
+    await page.reload();
+    await refreshed;
+    const sources = () =>
+      page.evaluate(() =>
+        performance
+          .getEntriesByName("avalon.pack")
+          .map((e) => (e as PerformanceMeasure).detail.source),
+      );
+    await expect.poll(sources).toEqual(Array(5).fill("cache"));
+    expect(downloads).toBe(5);
+    await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((r) => {
+        const req = indexedDB.open("avalon-voice-v1");
+        req.onsuccess = () => r(req.result);
+      });
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction("media", "readwrite"),
+          store = tx.objectStore("media"),
+          q = store.get("A");
+        q.onsuccess = () => {
+          const entry = q.result;
+          new Uint8Array(entry.sealed)[22] ^= 42;
+          store.put(entry, "A");
+        };
+        tx.oncomplete = () => resolve();
+        tx.onabort = reject;
+      });
+      db.close();
+    });
+    await page.reload();
+    await expect.poll(sources).toEqual(["network", ...Array(4).fill("cache")]);
+    expect(downloads).toBe(6);
+    await page.getByRole("button", { name: "语音主持" }).tap();
+    await page.getByRole("button", { name: "重新加载" }).tap();
+    await expect.poll(() => downloads).toBe(11);
+    await expect(page.getByText("逐风主持已重新加载")).toBeVisible();
+    await page.getByRole("button", { name: "清除缓存" }).tap();
+    await page.getByRole("button", { name: "清除", exact: true }).tap();
+    await expect.poll(cached).toBe(0);
   } finally {
     await page.evaluate(async (room) => {
       const headers = {

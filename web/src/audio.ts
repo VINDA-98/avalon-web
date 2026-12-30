@@ -1,6 +1,8 @@
 import { reactive, ref, computed, watch } from "vue";
-import { audioRoom, readRecording, RecordingDenied, table } from "./client";
-import { cues, recording } from "./cues";
+import { audioRoom, table } from "./client";
+import { RecordingSession, cacheState, inspectCache } from "./recordings";
+import { measure } from "./artwork";
+import { cues, recording, partOf } from "./cues";
 export const canListen = computed(
   () => !!audioRoom.value && table.value?.Recording === recording,
 );
@@ -36,6 +38,7 @@ export const sound = reactive({
   sample: "",
   failure: false,
   buffering: false,
+  waiting: false,
   percent: 0,
 });
 const settingsKey = "avalon.voice";
@@ -103,8 +106,7 @@ export function describe(ids: string[]) {
 let ctx: AudioContext | undefined,
   voice: GainNode | undefined,
   fx: GainNode | undefined;
-let buffer: AudioBuffer | undefined, request: AbortController | undefined;
-let loading: Promise<AudioBuffer> | undefined;
+let session: RecordingSession | undefined;
 let epoch = 0,
   queue: string[] = [],
   last: string[] = [],
@@ -116,6 +118,9 @@ const running = new Set<AudioBufferSourceNode>(),
 const tts = window.speechSynthesis;
 const decoded = ref(false),
   unlocked = ref(false);
+export const preparingOpening = computed(
+  () => audible.value && !decoded.value && !sound.failure,
+);
 export const startReady = computed(
   () => !audible.value || (decoded.value && unlocked.value),
 );
@@ -172,62 +177,91 @@ function prepare(gesture = false) {
         .catch(() => {
           if (ctx === ac) unlocked.value = false;
         });
-    if (loading || sound.failure) return;
-    const controller = new AbortController();
-    request = controller;
+    if (session || sound.failure) return;
     sound.buffering = true;
-    loading = download(ac, controller.signal);
-    loading.then(
-      (data) => {
-        if (request !== controller) return;
-        buffer = data;
+    sound.percent = 0;
+    const started = performance.now();
+    const current = (session = new RecordingSession(ac, (id, percent) => {
+      if (current !== session || decoded.value) return;
+      if (id === "A" || id === "B")
+        sound.percent = Math.max(
+          sound.percent,
+          Math.round(id === "A" ? percent * 0.64 : 64 + percent * 0.36),
+        );
+    }));
+    // The twins may change sides on the very first mission.
+    void (async () => {
+      try {
+        await current.get("A");
+        await current.get("B");
+        if (current !== session) return;
         decoded.value = true;
         sound.buffering = false;
-      },
-      () => {
-        if (request !== controller) return;
+        measure("ready", started, { packs: 2 });
+        await current.background();
+      } catch {
+        if (current !== session) return;
+        current.close();
+        session = undefined;
         sound.buffering = false;
         sound.failure = true;
-        loading = undefined;
-      },
-    );
+      }
+    })();
   } catch {
     sound.failure = true;
-  }
-}
-async function download(ac: AudioContext, signal: AbortSignal) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      sound.percent = 0;
-      const bytes = await readRecording(recording, signal, (percent) => {
-        if (!signal.aborted) sound.percent = percent;
-      });
-      if (signal.aborted) throw new Error("已离房");
-      return await ac.decodeAudioData(bytes);
-    } catch (error) {
-      if (
-        signal.aborted ||
-        attempt >= 1 ||
-        document.hidden ||
-        !audible.value ||
-        error instanceof RecordingDenied
-      )
-        throw error;
-      await new Promise((resolve) => setTimeout(resolve, 650));
-      if (signal.aborted || !audible.value) throw error;
-    }
   }
 }
 export function retryAudio() {
   sound.failure = false;
   prepare(true);
 }
-function release() {
-  forget();
-  request?.abort();
-  request = undefined;
-  loading = undefined;
-  buffer = undefined;
+// Refresh in a separate session. Never retire a working set until the
+// replacement is complete, and never switch sets mid-game.
+export async function refreshAudio() {
+  if (
+    !audible.value ||
+    !ctx ||
+    cacheState.refreshing ||
+    sound.playing ||
+    table.value?.Phase !== "lobby"
+  )
+    return;
+  const old = session,
+    fresh = (refresh = new RecordingSession(ctx, () => {}, true));
+  cacheState.refreshing = true;
+  try {
+    for (const id of ["A", "B", "C", "D", "E"] as const) await fresh.get(id);
+    if (
+      fresh !== refresh ||
+      session !== old ||
+      table.value?.Phase !== "lobby" ||
+      sound.playing
+    )
+      return;
+    session = fresh;
+    refresh = undefined;
+    old?.close();
+    decoded.value = true;
+    sound.failure = false;
+    sound.buffering = false;
+    await inspectCache();
+  } finally {
+    if (refresh === fresh) {
+      fresh.close();
+      refresh = undefined;
+    }
+    cacheState.refreshing = false;
+  }
+}
+let refresh: RecordingSession | undefined;
+function release(leaving = true) {
+  if (leaving) forget();
+  else stop();
+  session?.close();
+  session = undefined;
+  refresh?.close();
+  refresh = undefined;
+  sound.waiting = false;
   decoded.value = unlocked.value = false;
   if (ctx) void ctx.close().catch(() => {});
   ctx = undefined;
@@ -236,9 +270,10 @@ function release() {
   sound.percent = 0;
 }
 watch(
-  audioRoom,
-  (_, old) => {
-    if (old) release();
+  [audioRoom, canListen],
+  ([room, allowed], [previous]) => {
+    if (previous && (previous !== room || !allowed)) release();
+    if (room && allowed && !audible.value) void inspectCache();
   },
   { flush: "sync" },
 );
@@ -246,6 +281,7 @@ watch(
   [audioRoom, audible],
   () => {
     if (audible.value) prepare();
+    else if (session && opening.value < 0) release(false);
   },
   { flush: "post", immediate: true },
 );
@@ -280,6 +316,7 @@ export function stop() {
   swapCue.value = "";
   opening.value = -1;
   sound.playing = false;
+  sound.waiting = false;
   sound.sample = "";
   gains();
 }
@@ -466,11 +503,37 @@ async function play(id: string, ticket: number, ritual: boolean) {
   const combined = id === "handoff";
   const key = combined ? "send" : id;
   const [, , duration, voiceAt, voiceLength, gap] = cues[key];
-  if (audible.value && selected(key) && !buffer) {
+  let buffer: AudioBuffer | undefined;
+  sound.waiting = false;
+  if (audible.value && selected(key)) {
     prepare();
-    try {
-      if (loading) await loading;
-    } catch {}
+    if (session) {
+      sound.waiting = true;
+      let timer = 0;
+      try {
+        const pending = session.get(partOf(key));
+        // A late ballot must not freeze later cues. Leave the fetch running.
+        buffer =
+          sound.sample || ritual
+            ? await pending
+            : await Promise.race([
+                pending,
+                new Promise<undefined>((resolve) => {
+                  timer = window.setTimeout(
+                    () => resolve(undefined),
+                    prompt(key) ? 1300 : 3200,
+                  );
+                }),
+              ]);
+        if (!buffer && ticket === epoch)
+          measure("late", performance.now(), { id: key });
+      } catch {
+        if (ticket === epoch) cacheState.failed = true;
+      } finally {
+        clearTimeout(timer);
+        if (ticket === epoch) sound.waiting = false;
+      }
+    }
   }
   if (ticket !== epoch) return;
   if (!audioRoom.value || document.hidden) {
@@ -483,7 +546,10 @@ async function play(id: string, ticket: number, ritual: boolean) {
   const done = () => {
     if (ticket !== epoch) return;
     active = "";
-    if (id === "night") opening.value = -1;
+    if (id === "night") {
+      opening.value = -1;
+      if (!audible.value && session) release(false);
+    }
     if (id === "swap") swapCue.value = "";
     if (!queue.length) stop();
     else later(next, id === "wind" ? 670 : 95);
@@ -529,7 +595,7 @@ async function play(id: string, ticket: number, ritual: boolean) {
   done();
 }
 function unlock() {
-  if (audible.value && (!loading || !unlocked.value)) prepare(true);
+  if (audible.value && (!session || !unlocked.value)) prepare(true);
 }
 document.addEventListener("pointerup", unlock);
 document.addEventListener("keydown", unlock);

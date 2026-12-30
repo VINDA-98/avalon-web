@@ -119,6 +119,11 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
   state.Config.N = 8;
   state.Phase = "early";
   await page.setViewportSize({ width: 320, height: 620 });
+  let retries = 0;
+  await page.route("**/roles.webp?retry=*", (r) => {
+    retries++;
+    return retries === 1 ? r.abort("failed") : r.continue();
+  });
   await page.route("**/roles.webp", (r) => r.abort());
   const art = page.waitForRequest("**/roles.webp", { timeout: 5000 });
   await page.goto(origin);
@@ -127,6 +132,20 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
     page.getByRole("button", { name, exact: true });
   await button("身份").tap();
   await expect(page.locator(".card b")).toHaveText("梅林");
+  await expect(page.locator(".persona .crest")).toBeVisible();
+  await expect(page.locator(".persona .paint:not(.alt)")).toBeVisible({
+    timeout: 4200,
+  });
+  expect(retries).toBe(2);
+  expect(
+    await page
+      .locator(".persona .paint")
+      .evaluate((el) =>
+        getComputedStyle(el, "::before").backgroundImage.startsWith(
+          'url("data:image/webp',
+        ),
+      ),
+  ).toBeTruthy();
   await expect(page.locator(".card")).toHaveCSS(
     "background-color",
     "rgb(11, 36, 68)",

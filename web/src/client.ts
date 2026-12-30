@@ -224,17 +224,30 @@ function openWS() {
 }
 export const audioRoom = computed(() => {
   const t = table.value;
-  return t && t.Control && t.Me > 0 && !t.Spectating && !t.Paused ? t.ID : "";
+  return connected.value &&
+    t &&
+    t.Control &&
+    t.Me > 0 &&
+    !t.Spectating &&
+    !t.Paused
+    ? t.ID
+    : "";
 });
 export class RecordingDenied extends Error {}
 export async function readRecording(
   kind: string,
+  cacheID: string,
   signal: AbortSignal,
-  onProgress: (percent: number) => void,
-): Promise<ArrayBuffer> {
+  onProgress?: (percent: number) => void,
+) {
   const room = audioRoom.value;
   if (!room || signal.aborted || document.hidden) throw Error("请先进入房间");
-  return request("peek", { Kind: kind, Room: room }, signal, onProgress);
+  return request(
+    "peek",
+    { Kind: kind, Room: room, CacheID: cacheID },
+    signal,
+    onProgress,
+  );
 }
 async function request(
   path: string,
@@ -261,7 +274,8 @@ async function request(
     if (audio) {
       if (r.status >= 400 && r.status < 500)
         throw new RecordingDenied("请检查当前房间和席位");
-      if (!r.ok || r.headers.get("Content-Type") !== "audio/mpeg")
+      if (!onProgress && r.ok) return await r.json();
+      if (!r.ok || r.headers.get("Content-Type") !== "application/octet-stream")
         throw Error("音频暂不可用");
       // The audio response can take longer than 20 seconds while the other
       // phones load the table. Time out only while the stream is idle.

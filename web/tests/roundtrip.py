@@ -49,7 +49,7 @@ for mode in ['early','normal']:
   assert v['Spectating'] and not v['Me'] and not v['Invite'] and not v['Code']
   assert not v.get('Checks') and not v.get('Votes') and len(v['Members'])==8
   w.peek(exp=403)
-  w.req('peek',dict(Room=v['ID'],Kind=recording),403)
+  w.req('peek',dict(Room=v['ID'],Kind=recording,CacheID='a'*32),403)
   w.act('deal',exp=409)
   w.act('close',exp=409,Code=code[-2:])
  host.act('watchCode',exp=409,Value=True)
@@ -79,7 +79,7 @@ for mode in ['early','normal']:
     recovery=second.act('recover',Code=code,Pass=pw,Name=old.name)
     host.act('approve',Code=recovery['Recovery'],Seat=3)
     assert old.sync() is None
-    old.req('peek',dict(Room=r['ID'],Kind=recording),403)
+    old.req('peek',dict(Room=r['ID'],Kind=recording,CacheID='a'*32),403)
     assert second.peek()['Role']==roles[2]['Role']
     players[2]=second
    many([players[n-1] for n in team],'mission',Value=True)

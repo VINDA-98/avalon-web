@@ -274,6 +274,13 @@ func main() {
 		log.Fatal("invalid origin")
 	}
 	a := newApp(db, origin, secret("create_hash"), secret("session_key"))
+	a.tracks = loadTracks()
+	if len(a.tracks) > 0 {
+		a.audioKey = []byte(secret("audio_key"))
+		if len(a.audioKey) < 32 {
+			log.Fatal("逐风专用密钥长度不足")
+		}
+	}
 	a.admin.hash = secret("admin_hash")
 	a.admin.otp = secret("admin_otp")
 	go a.cleanup()

@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { showConfirmDialog, showToast } from "vant";
+import { table } from "./client";
+import { cacheState, clearCache } from "./recordings";
+import { refreshAudio } from "./audio";
 import { onBeforeUnmount } from "vue";
 import { AudioLines, Mic, Feather, Play, Square } from "lucide-vue-next";
 import {
@@ -12,6 +16,33 @@ import {
   retryAudio,
 } from "./audio";
 import { less } from "./ux";
+async function clearLocal() {
+  try {
+    await showConfirmDialog({
+      title: "清除本机音频？",
+      message: "本局已加载的声音可继续播放。下次进入房间时会重新下载。",
+      confirmButtonText: "清除",
+      confirmButtonColor: "var(--van-danger-color)",
+      width: "min(310px,88vw)",
+    });
+  } catch {
+    return;
+  }
+  try {
+    await clearCache();
+    showToast("已清除本机音频");
+  } catch {
+    showToast("无法清除，请稍后重试");
+  }
+}
+async function reload() {
+  try {
+    await refreshAudio();
+    if (table.value?.Phase === "lobby") showToast("逐风主持已重新加载");
+  } catch {
+    if (table.value) showToast("加载中断，已保留可用资源");
+  }
+}
 const tracks = [
   { label: "中文主持", icon: Mic, toggle: "voice", level: "volume" },
   { label: "场景音效", icon: AudioLines, toggle: "effects", level: "fxVolume" },
@@ -104,7 +135,7 @@ onBeforeUnmount(() => {
         @click="sample(ids)"
       >
         <van-loading
-          v-if="sound.sample === ids && sound.buffering"
+          v-if="sound.sample === ids && (sound.waiting || sound.buffering)"
           size="13px"
           color="currentColor"
           aria-hidden="true"
@@ -119,7 +150,7 @@ onBeforeUnmount(() => {
     </div>
     <p class="small" role="status">
       {{
-        sound.buffering && sound.sample
+        (sound.waiting || sound.buffering) && sound.sample
           ? "正在加载，完成后自动播放。再次点选可取消。"
           : sound.failure
             ? "声音暂不可用，请检查网络后重试。"
@@ -144,5 +175,45 @@ onBeforeUnmount(() => {
   <div class="box" v-if="recent.length">
     <h3>最近播报</h3>
     <p v-for="(line, i) in recent" :key="i" class="small">{{ line }}</p>
+  </div>
+
+  <div class="box">
+    <h3>本机音频资源</h3>
+    <p class="small">
+      {{
+        !cacheState.available
+          ? "当前浏览器仅在本局保留声音"
+          : cacheState.cleared
+            ? "本机缓存已清除"
+            : cacheState.failed
+              ? "部分资源未就绪，将在使用时重试"
+              : cacheState.count === 5
+                ? "已缓存 · " + (cacheState.bytes / 1048576).toFixed(2) + " MiB"
+                : sound.buffering || audible
+                  ? "正在准备分段音频…"
+                  : cacheState.count
+                    ? "已缓存 " + cacheState.count + " / 5 组"
+                    : "尚未缓存"
+      }}
+    </p>
+    <p class="small">仅在有效房间内可使用，离房后保留加密文件。</p>
+    <div class="row mt-3">
+      <van-button
+        v-if="table?.Phase === 'lobby'"
+        size="small"
+        round
+        :loading="cacheState.refreshing"
+        :disabled="!audible || sound.buffering || sound.playing"
+        @click="reload"
+        >重新加载</van-button
+      >
+      <van-button
+        size="small"
+        round
+        :disabled="!cacheState.count || cacheState.refreshing"
+        @click="clearLocal"
+        >清除缓存</van-button
+      >
+    </div>
   </div>
 </template>

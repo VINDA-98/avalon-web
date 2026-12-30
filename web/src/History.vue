@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import Portrait from "./Portrait.vue";
 import { ref, computed } from "vue";
 import { ChevronDown, LockKeyhole } from "lucide-vue-next";
-import { roles, art, rules, hints, zh } from "./guide";
+import { roles, rules, hints, zh } from "./guide";
 import { publicTimeline } from "./round";
 import { table, show, toast, name as label, connected } from "./client";
 import Piece from "./Piece.vue";
@@ -13,19 +14,17 @@ const names = computed(() => ["", ...t.value.Members.map((m) => m.Name)]);
 const guest = computed(() => t.value.Spectating);
 const events = computed(() => publicTimeline(t.value));
 const rows = computed(() =>
-  (t.value.History || [])
-    .slice(p.latest ? -1 : 0)
-    .map((h) => ({
-      q: h.Quest,
-      a: h.Try,
-      lead: h.Leader,
-      team: h.Team,
-      opp: h.No || [],
-      yes: h.Yes || [],
-      pass: h.Pass,
-      result: h.Result,
-      bad: h.Result ? h.Fails : -1,
-    })),
+  (t.value.History || []).slice(p.latest ? -1 : 0).map((h) => ({
+    q: h.Quest,
+    a: h.Try,
+    lead: h.Leader,
+    team: h.Team,
+    opp: h.No || [],
+    yes: h.Yes || [],
+    pass: h.Pass,
+    result: h.Result,
+    bad: h.Result ? h.Fails : -1,
+  })),
 );
 const set = (ns: number[]) => ns.join("、");
 const n = computed(() => t.value.Config.N);
@@ -193,20 +192,7 @@ function secret() {
           :class="{ selected: focus === i }"
           @click="focus = i"
         >
-          <div
-            v-if="art[i] >= 0"
-            class="paint"
-            :style="{
-              backgroundPosition:
-                (art[i] % 2 ? '100%' : '0') +
-                ' ' +
-                (Math.floor(art[i] / 2) * 100) / 3 +
-                '%',
-            }"
-          ></div>
-          <div class="paint alt" v-else>
-            <Relic :kind="['bad', 'blade', 'flag'][i - 7]" :size="32" />
-          </div>
+          <Portrait :index="i" />
           <b :class="{ loss: i > 3 }">{{ r[0].replace("斯洛特", "") }}</b>
         </button>
       </div>

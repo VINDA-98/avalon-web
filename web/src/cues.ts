@@ -1,5 +1,6 @@
+import layout from "./pack-layout.json" with { type: "json" };
 // Seconds within the authenticated 48 kHz stereo recording. The two tracks never overlap.
-export const recording = "zhufeng-18a4496f0832";
+export const recording = "zhufeng-packs-v1";
 export type Cue = [
   text: string,
   effectAt: number,
@@ -8,7 +9,7 @@ export type Cue = [
   voiceLength: number,
   gap: number,
 ];
-export const cues: Record<string, Cue> = {
+const master: Record<string, Cue> = {
   wind: [
     "风往哪儿吹，我知道。人心嘛，难说。",
     0.1,
@@ -158,3 +159,26 @@ export const cues: Record<string, Cue> = {
   yes: ["组队通过。", 40.8945, 0.56, 47.8895, 1.21, 0.09],
   no: ["组队未通过。", 20.8125, 0.83, 39.5005, 1.294, 0.09],
 };
+
+export type Part = keyof typeof layout;
+export const parts = Object.keys(layout) as Part[];
+export function partOf(id: string): Part {
+  if (["wind", "night", "recognize"].includes(id)) return "A";
+  if (["vote", "swap"].includes(id)) return "B";
+  if (/^(cnt|yes|no|ask)/.test(id)) return "C";
+  if (["success", "failure", "lake", "send", "early"].includes(id)) return "D";
+  return "E";
+}
+function offset(part: Part, at: number, len: number) {
+  let base = 0;
+  for (const [from, to] of layout[part]) {
+    if (at >= from && at + len <= to) return base + at - from;
+    base += to - from;
+  }
+  throw Error("片段超出音频包 " + part);
+}
+export const cues: Record<string, Cue> = {};
+for (const [id, [text, f, fx, v, voice, gap]] of Object.entries(master)) {
+  const p = partOf(id);
+  cues[id] = [text, offset(p, f, fx), fx, offset(p, v, voice), voice, gap];
+}

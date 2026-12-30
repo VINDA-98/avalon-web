@@ -5,7 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"embed"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -28,31 +28,13 @@ import (
 //go:embed deploy/schema.sql
 var schema string
 
-// A checkout without the private MP3 contains only the checksum and runs silently.
-//
-//go:embed media/zhufeng.*
-var recordings embed.FS
-
-var narrator, narratorID = loadNarrator()
-
-func loadNarrator() ([]byte, string) {
-	data, err := recordings.ReadFile("media/zhufeng.mp3")
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, ""
-	}
-	manifest, _ := recordings.ReadFile("media/zhufeng.sha256")
-	sum := fmt.Sprintf("%x", sha256.Sum256(data))
-	if err != nil || len(data) == 0 || !strings.HasPrefix(string(manifest), sum+" ") {
-		log.Fatal("逐风音频包校验失败")
-	}
-	return data, "zhufeng-" + sum[:12]
-}
-
 type limit struct {
 	at time.Time
 	n  int
 }
 type App struct {
+	tracks              map[string]track
+	audioKey            []byte
 	db                  *pgxpool.Pool
 	origin, key, pepper string
 	slots               chan struct{}
@@ -253,8 +235,8 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 				a.touch(sid)
 			}
 			view := a.project(&room, seat, tab)
-			if view.Control && !view.Paused {
-				view.Recording = narratorID
+			if view.Control && !view.Paused && len(a.tracks) > 0 {
+				view.Recording = recordingProtocol
 			}
 			v = &view
 		} else if i := room.spectator(sid); e == nil && i >= 0 {
@@ -305,18 +287,11 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			fail(w, 403, "请重新核对当前席位")
 			return
 		}
-		// This track has no private game data. It is also available in the lobby.
-		if narratorID != "" && c.Kind == narratorID {
-			if !a.permit("audio:"+sid, 8) {
-				fail(w, 429, "试听请求过于频繁，请稍后再试")
-				return
-			}
-			w.Header().Set("Content-Type", "audio/mpeg")
-			w.Header().Set("Content-Length", strconv.Itoa(len(narrator)))
-			w.Write(narrator)
+		if c.Kind != "" {
+			a.audio(w, c, sid)
 			return
 		}
-		if c.Kind != "" || room.Stage != c.Stage || len(room.Roles) == 0 {
+		if room.Stage != c.Stage || len(room.Roles) == 0 {
 			fail(w, 403, "请重新核对当前席位")
 			return
 		}

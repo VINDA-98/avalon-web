@@ -1,8 +1,9 @@
 import { ref, onUnmounted } from "vue";
 import type { ConfigProviderThemeVars } from "vant";
-import art from "./lake.webp";
+
 export const scene = {
-  backgroundImage: "url(" + art + ")",
+  backgroundImage:
+    "var(--art-lake,linear-gradient(#e7c39a,#78a1ac 28%,#103c54 53%,#061f34))",
   backgroundSize: "100% 100%",
   backgroundPosition: "center center",
 };

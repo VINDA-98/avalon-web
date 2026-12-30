@@ -149,6 +149,7 @@ type Room struct {
 	Winner, Reason                           string
 }
 type Command struct {
+	CacheID                               string `json:",omitempty"`
 	Kind, Name, Pass, Key, Code, Op, Room string
 	Seat, Other, Stage, Rev               int
 	Team                                  []int

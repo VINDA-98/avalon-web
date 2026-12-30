@@ -17,7 +17,7 @@ import { draw } from "./ux";
 import { publicBoard, recap, advance } from "./round";
 import Piece from "./Piece.vue";
 import Relic from "./Relic.vue";
-import dial from "./dial.webp";
+import { roundArt } from "./artwork";
 import {
   opening,
   mute,
@@ -475,20 +475,8 @@ function replayHost() {
   else if (!sound.enabled || !sound.line) show("audio");
   else replay();
 }
-const dialSrc = ref(dial),
-  dialLoaded = ref(false);
-let retries = 0,
-  dialTimer = 0;
-function retryDial() {
-  if (retries >= 2) return;
-  clearTimeout(dialTimer);
-  dialTimer = window.setTimeout(
-    () => {
-      dialSrc.value = dial + "?retry=" + ++retries;
-    },
-    retries === 0 ? 650 : 1800,
-  );
-}
+const dialSrc = roundArt.src;
+
 let swapTimer = 0;
 const swapWasQueued = ref(false);
 function finishSwap(ms: number) {
@@ -522,7 +510,6 @@ watch(
   { immediate: true, flush: "post" },
 );
 onUnmounted(() => {
-  clearTimeout(dialTimer);
   clearTimeout(swapTimer);
   draft.value = [];
 });
@@ -655,19 +642,11 @@ onUnmounted(() => {
       <section class="well" :inert="ritual">
         <div ref="grid" class="round seats">
           <div
-            v-if="!dialLoaded"
+            v-if="!dialSrc"
             class="face dialFallback"
             aria-hidden="true"
           ></div>
-          <img
-            :src="dialSrc"
-            class="face"
-            :style="{ visibility: dialLoaded ? 'visible' : 'hidden' }"
-            draggable="false"
-            alt=""
-            @load="dialLoaded = true"
-            @error="retryDial"
-          />
+          <img v-else :src="dialSrc" class="face" draggable="false" alt="" />
           <div class="spell" :key="k + t.Stage">
             <div
               v-if="k === 'swap'"

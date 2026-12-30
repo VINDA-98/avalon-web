@@ -6,7 +6,7 @@ import Spectators from "./Spectators.vue";
 import Entry from "./Entry.vue";
 import Board from "./Board.vue";
 import WatchBoard from "./WatchBoard.vue";
-import roleArt from "./roles.webp";
+import { portraits, roundArt } from "./artwork";
 import Rules from "./Rules.vue";
 import Manage from "./Manage.vue";
 import History from "./History.vue";
@@ -36,6 +36,7 @@ import {
   stop,
   canListen,
   startReady,
+  preparingOpening,
   audioStatus,
   retryAudio,
   mute,
@@ -208,14 +209,28 @@ watch(panel, async (key, old) => {
 watch(
   () => t.value?.ID,
   () => {
-    if (t.value && !t.value.Spectating) {
-      const image = new Image();
-      image.src = roleArt;
-      void image.decode().catch(() => {});
-    }
     cfg.value = { ...preset };
   },
   { immediate: true },
+);
+// On a cold host, two large illustrations can otherwise starve the opening.
+// Never delay images on a muted seat or for more than six seconds.
+watch(
+  [() => t.value?.ID, preparingOpening],
+  ([room, preparing], _, cleanup) => {
+    if (!room || t.value?.Spectating) return;
+    const load = () => {
+      void portraits.load();
+      void roundArt.load();
+    };
+    if (!preparing) {
+      load();
+      return;
+    }
+    const timer = setTimeout(load, 6000);
+    cleanup(() => clearTimeout(timer));
+  },
+  { immediate: true, flush: "post" },
 );
 </script>
 <template>
@@ -421,6 +436,12 @@ watch(
         <template v-if="pending?.kind === 'start' && !startReady" #default>
           <div class="px-4 py-3 text-center">
             <p class="text-sm" role="status">{{ audioStatus }}</p>
+            <van-progress
+              v-if="sound.buffering && sound.percent"
+              :percentage="sound.percent"
+              :show-pivot="false"
+              class="my-3 mx-5"
+            />
             <div class="row justify-center my-2">
               <van-loading v-if="sound.buffering" size="18px" />
               <van-button
