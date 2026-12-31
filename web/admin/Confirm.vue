@@ -16,7 +16,6 @@ const dialog = ref<HTMLDialogElement>(),
   pass = ref(""),
   secret = ref(""),
   again = ref(""),
-  code = ref(""),
   error = ref(""),
   reason = ref(p.reason || ""),
   mandatory = ref(true),
@@ -56,10 +55,6 @@ async function submit() {
   error.value = "";
   if (p.secret && (!secret.value || secret.value !== again.value)) {
     error.value = "两次密码输入不一致";
-    return;
-  }
-  if (p.code && code.value.trim().toUpperCase() !== p.code) {
-    error.value = "确认内容不一致";
     return;
   }
   saving.value = true;
@@ -125,12 +120,12 @@ async function submit() {
         </button>
       </div>
       <ul
-        v-if="p.closing"
-        class="close-list"
-        aria-label="待解散房间"
+        v-if="p.rooms"
+        class="room-preview"
+        aria-label="操作涉及的房间"
         tabindex="0"
       >
-        <li v-for="room in p.closing" :key="room.code">
+        <li v-for="room in p.rooms" :key="room.code">
           <div class="split wrap">
             <strong>{{ room.code }}</strong>
             <span class="status" :class="{ gold: room.paused }">{{
@@ -184,9 +179,6 @@ async function submit() {
             >
           </template></template
         >
-        <label v-if="p.code"
-          >输入完整房号确认<input v-model="code" autocomplete="off" required
-        /></label>
         <label
           >操作原因（选填）<input
             v-model="reason"

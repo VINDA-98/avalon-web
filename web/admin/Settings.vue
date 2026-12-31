@@ -7,6 +7,7 @@ import {
   pending,
   revision,
   roles,
+  roomPreview,
   time,
   errorText,
   tell,
@@ -110,7 +111,16 @@ function save() {
 }
 function publish() {
   const n = note.value;
+  const room =
+    n.scope === "room"
+      ? props.stats.Rooms.find((x) => x.Code === n.code)
+      : undefined;
+  if (n.scope === "room" && !room) {
+    tell("请选择当前可用的房间");
+    return;
+  }
   pending.value = {
+    rooms: room ? [roomPreview(room)] : undefined,
     path: "announcements/save",
     title: "发布公告",
     fields: {
@@ -118,13 +128,13 @@ function publish() {
       Rev: n.version,
       Text: n.message,
       Scope: n.scope,
-      Code: n.code.trim().toUpperCase(),
+      Code: room?.Code ?? "",
       Value: n.pinned,
       Start: +new Date(n.starts) / 1000,
       End: +new Date(n.ends) / 1000,
     },
     detail:
-      (n.scope === "room" ? n.code : n.scope === "hall" ? "大厅" : "全服") +
+      (room ? "指定房间" : n.scope === "hall" ? "大厅" : "全服") +
       " · " +
       n.message,
     after: () => (note.value = blank()),
@@ -297,16 +307,27 @@ const ratio = computed(() =>
           placeholder="输入要向玩家展示的内容，最多 240 字"
         ></textarea>
         <div class="actions">
-          <select v-model="note.scope">
+          <select aria-label="公告范围" v-model="note.scope">
             <option value="all">全服</option>
             <option value="hall">大厅</option>
             <option value="room">指定房间</option></select
-          ><input
+          ><select
             v-if="note.scope === 'room'"
             v-model="note.code"
+            aria-label="公告目标房间"
             required
-            placeholder="完整房号"
-          /><label class="check"
+          >
+            <option disabled value="">
+              {{ stats.Rooms.length ? "请选择房间" : "暂无可选房间" }}
+            </option>
+            <option
+              v-for="room in stats.Rooms"
+              :key="room.ID"
+              :value="room.Code"
+            >
+              {{ room.Code }} · {{ room.Title }}
+            </option></select
+          ><label class="check"
             ><input v-model="note.pinned" type="checkbox" />置顶</label
           >
         </div>

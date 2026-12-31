@@ -256,18 +256,94 @@ for (const width of [320, 1440]) {
     });
   });
 }
-test("other room actions still require their own confirmation code", async ({
-  page,
-}) => {
+for (const width of [320, 1440]) {
+  test(`room controls preview the target and submit without typing a code at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 700 });
+    const current = { ...room, WatchEnabled: true };
+    const writes = await consolePage(page, "operator", true, [current]);
+    await navigate(page, "房间管理");
+    await page.locator("button.roomline").first().click();
+    const dialog = page.getByRole("dialog");
+    const rotate = page.getByRole("button", { name: "更换房号", exact: true });
+    await rotate.click();
+    await dialog.getByRole("button", { name: "取消", exact: true }).click();
+    expect(writes).toHaveLength(0);
+    const actions = [
+      ["暂停对局", "pause", "保留当前进度", {}],
+      ["更换房号", "rotate", "旧邀请", {}],
+      ["移交房主", "transfer", "2 号 玩家2", { Seat: 2 }],
+      ["移除", "remove-spectator", "观众", { Seat: 1 }],
+      ["关闭观战", "watch", "移除全部观战者", { Value: false }],
+      ["撤销观战码", "revoke-watch", "继续观战", {}],
+    ] as const;
+    for (const [button, action, impact, fields] of actions) {
+      await page
+        .getByRole("button", { name: button, exact: true })
+        .first()
+        .click();
+      await expect(dialog).toContainText(room.Code);
+      await expect(dialog).toContainText("游戏中 · 组队表决");
+      await expect(dialog).toContainText("8 名玩家 · 1 名观战者");
+      await expect(dialog).toContainText(impact);
+      await expect(dialog.locator("input[required]")).toHaveCount(0);
+      await expect(dialog.getByLabel(/房号/)).toHaveCount(0);
+      expect(
+        await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      await confirm(page);
+      await expect(dialog).not.toBeVisible();
+      const path = "rooms/" + room.ID + "/" + action;
+      expect(writes.at(-1)).toMatchObject({
+        path,
+        body: { ...fields, Code: room.Code, Rev: room.Rev, Confirm: path },
+      });
+    }
+    expect(writes).toHaveLength(actions.length);
+  });
+}
+test("room credentials require the new value only", async ({ page }) => {
   const writes = await consolePage(page);
   await navigate(page, "房间管理");
   await page.locator("button.roomline").first().click();
-  await page.getByRole("button", { name: "更换房号" }).click();
+  await page.getByLabel("改密时锁房并换号").check();
+  await page.getByRole("button", { name: "重置房间密码" }).click();
   const d = page.getByRole("dialog");
-  await d.getByLabel("输入完整房号确认").fill("wrong");
+  await expect(d).toContainText("同时锁房并更换房号");
+  await expect(d.getByLabel(/房号/)).toHaveCount(0);
+  const value = randomUUID();
+  await d.getByLabel("新房间密码").fill(value);
+  await d.getByLabel("再次输入").fill(value);
   await confirm(page);
-  await expect(d.getByRole("alert")).toContainText("确认内容不一致");
-  expect(writes).toHaveLength(0);
+  await expect(d).not.toBeVisible();
+  expect(writes[0].body).toMatchObject({
+    Value: true,
+    Secret: value,
+    Code: room.Code,
+    Rev: room.Rev,
+  });
+});
+test("room announcement uses selected room and shows the same preview", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  const writes = await consolePage(page);
+  await navigate(page, "系统管理");
+  await page.locator("#announce textarea").fill("比赛提醒");
+  await page.getByLabel("公告范围").selectOption("room");
+  await page.getByLabel("公告目标房间").selectOption(room.Code);
+  await page.getByRole("button", { name: "发布公告" }).click();
+  const d = page.getByRole("dialog");
+  await expect(d).toContainText(room.Code);
+  await expect(d).toContainText("比赛提醒");
+  await expect(d.locator("input[required]")).toHaveCount(0);
+  await confirm(page);
+  await expect(d).not.toBeVisible();
+  expect(writes[0]).toMatchObject({
+    path: "announcements/save",
+    body: { Scope: "room", Code: room.Code, Text: "比赛提醒" },
+  });
 });
 test("admin desktop nickname and temporary credential keep seat revision", async ({
   page,

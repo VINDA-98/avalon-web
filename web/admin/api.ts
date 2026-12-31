@@ -93,15 +93,7 @@ export type Confirm = {
   title: string;
   detail: string;
   fields?: Record<string, unknown>;
-  code?: string;
-  closing?: {
-    code: string;
-    title: string;
-    state: string;
-    paused: boolean;
-    players: number;
-    watchers: number;
-  }[];
+  rooms?: ReturnType<typeof roomPreview>[];
   secret?: string;
   reason?: string;
   danger?: boolean;
@@ -135,6 +127,16 @@ export const phases: Record<string, string> = {
 };
 export function phase(r: Room) {
   return (r.Paused ? "已暂停 · " : "") + (phases[r.Phase] || "状态更新中");
+}
+export function roomPreview(room: Room) {
+  return {
+    code: room.Code,
+    title: room.Title,
+    state: (room.Live && !room.Paused ? "游戏中 · " : "") + phase(room),
+    paused: room.Paused,
+    players: room.Seats.filter((s) => !s.Left).length,
+    watchers: room.Watch.filter((s) => !s.Left).length,
+  };
 }
 export function time(v: string | number, short = false) {
   if (!v) return "—";

@@ -10,6 +10,7 @@ import {
 import {
   api,
   phase,
+  roomPreview,
   time,
   age,
   operate,
@@ -109,50 +110,32 @@ watch(
 function change(
   action: string,
   title: string,
-  extra: Record<string, unknown> = {},
-  danger = false,
-  tip = "",
+  extra: Record<string, unknown>,
+  danger: boolean,
+  detail: string,
 ) {
   const x = r.value!;
   pending.value = {
     path: "rooms/" + x.ID + "/" + action,
     title,
-    code: x.Code,
-    fields: { Rev: x.Rev, Code: x.Code, ...extra },
+    rooms: [roomPreview(x)],
+    fields: { ...extra, Rev: x.Rev, Code: x.Code },
     danger,
-    detail:
-      x.Title +
-      " · " +
-      x.Code +
-      "\n" +
-      phase(x) +
-      " · " +
-      x.Seats.length +
-      " 名玩家 · " +
-      x.Watch.length +
-      " 名观战者" +
-      (tip ? "\n" + tip : ""),
+    detail,
     secret: action === "reset-password" ? "新房间密码" : undefined,
   };
 }
 function closeRooms(single?: Room) {
   const rooms = single ? [single] : selected.value;
   if (!rooms.length) return;
-  const closing = rooms.map((x) => ({
-    code: x.Code,
-    title: x.Title,
-    state: (x.Live && !x.Paused ? "游戏中 · " : "") + phase(x),
-    paused: x.Paused,
-    players: x.Seats.filter((s) => !s.Left).length,
-    watchers: x.Watch.filter((s) => !s.Left).length,
-  }));
+  const previews = rooms.map(roomPreview);
   const live = rooms.filter((x) => x.Live).length;
-  const total = closing.reduce((sum, x) => sum + x.players + x.watchers, 0);
+  const total = previews.reduce((sum, x) => sum + x.players + x.watchers, 0);
   pending.value = {
     path: single ? "rooms/" + single.ID + "/close" : "rooms/batch-close",
     title: single ? "强制解散" : "批量解散",
     danger: true,
-    closing,
+    rooms: previews,
     detail:
       (single ? "" : `共 ${rooms.length} 间房，${total} 人。`) +
       (live ? `将立即终止 ${live} 场对局。\n` : "") +
@@ -328,6 +311,11 @@ const kinds: Record<string, string> = {
             change(
               r.Paused ? 'resume' : 'pause',
               r.Paused ? '恢复对局' : '暂停对局',
+              {},
+              false,
+              r.Paused
+                ? '玩家将从当前阶段继续游戏。'
+                : '保留当前进度，暂停后只能由管理员恢复。',
             )
           "
         >
@@ -336,9 +324,15 @@ const kinds: Record<string, string> = {
         <button
           v-if="r.Phase === 'lobby'"
           @click="
-            change('lock', r.Locked ? '解除锁房' : '锁定房间', {
-              Value: !r.Locked,
-            })
+            change(
+              'lock',
+              r.Locked ? '解除锁房' : '锁定房间',
+              { Value: !r.Locked },
+              false,
+              r.Locked
+                ? '新玩家可以加入空余席位。'
+                : '阻止新玩家入座，已入座玩家不受影响。',
+            )
           "
         >
           {{ r.Locked ? "解除锁房" : "锁定房间" }}
@@ -350,7 +344,7 @@ const kinds: Record<string, string> = {
               '更换房号',
               {},
               true,
-              '原房号、旧邀请、观战码和待处理换机申请将失效，当前对局继续。',
+              '原房号、旧邀请、观战码和待处理换机申请将失效。保留当前席位和进度。',
             )
           "
         >
@@ -363,7 +357,8 @@ const kinds: Record<string, string> = {
               '重置房间密码',
               { Value: lock },
               true,
-              lock ? '同时锁房并更换房号' : '已入座玩家保留',
+              (lock ? '同时锁房并更换房号，旧邀请失效。' : '') +
+                '保留原有席位，观战码和待处理换机申请失效。',
             )
           "
         >
@@ -416,7 +411,11 @@ const kinds: Record<string, string> = {
                   '移交房主',
                   { Seat: i + 1 },
                   true,
-                  '新房主 · ' + (i + 1) + ' 号 ' + s.Name,
+                  '新房主 · ' +
+                    (i + 1) +
+                    ' 号 ' +
+                    s.Name +
+                    '。观战码和待处理换机申请将失效。',
                 )
               "
             >
@@ -424,7 +423,15 @@ const kinds: Record<string, string> = {
             ><button
               class="link red"
               v-if="!r.Live"
-              @click="change('kick', '移除玩家', { Seat: i + 1 }, true, s.Name)"
+              @click="
+                change(
+                  'kick',
+                  '移除玩家',
+                  { Seat: i + 1 },
+                  true,
+                  '将移除 ' + (i + 1) + ' 号玩家 · ' + s.Name,
+                )
+              "
             >
               移除
             </button></template
@@ -444,7 +451,7 @@ const kinds: Record<string, string> = {
                 '移除观战者',
                 { Seat: i + 1 },
                 true,
-                s.Name,
+                '将移除观战者 · ' + s.Name + '，现有观战码将失效。',
               )
             "
           >
@@ -459,13 +466,23 @@ const kinds: Record<string, string> = {
                 r.WatchEnabled ? '关闭观战' : '开启观战',
                 { Value: !r.WatchEnabled },
                 r.WatchEnabled,
-                r.WatchEnabled ? '将移除全部观战者，并作废观战码。' : '',
+                r.WatchEnabled
+                  ? '将移除全部观战者，并作废观战码。'
+                  : '房主可以生成观战码并邀请观战者。',
               )
             "
           >
             {{ r.WatchEnabled ? "关闭观战" : "开启观战" }}</button><button
             v-if="r.WatchEnabled"
-            @click="change('revoke-watch', '撤销观战码')"
+            @click="
+              change(
+                'revoke-watch',
+                '撤销观战码',
+                {},
+                false,
+                '现有观战码将失效，已加入的观战者可以继续观战。',
+              )
+            "
           >
             撤销观战码
           </button>

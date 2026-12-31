@@ -626,7 +626,7 @@ dialog {
   max-height: 92dvh;
   box-shadow: 0 20px 90px #02152838;
 }
-.close-list {
+.room-preview {
   list-style: none;
   margin: 0;
   padding: 0 12px;
@@ -637,16 +637,16 @@ dialog {
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
 }
-.close-list li {
+.room-preview li {
   padding: 10px 0;
 }
-.close-list li + li {
+.room-preview li + li {
   border-top: 1px solid var(--line);
 }
-.close-list strong {
+.room-preview strong {
   letter-spacing: 0.06em;
 }
-.close-list small {
+.room-preview small {
   margin-top: 4px;
 }
 dialog::backdrop,
