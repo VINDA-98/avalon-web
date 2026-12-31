@@ -114,6 +114,60 @@ func TestLiveRoomClosure(t *testing.T) {
 	}
 }
 
+func TestHostAbortKeepsRoom(t *testing.T) {
+	a := newApp(nil, "", "", "")
+	for _, phase := range []string{"deal", "propose", "vote", "mission", "lady", "read", "early", "kill"} {
+		t.Run(phase, func(t *testing.T) {
+			r := sample()
+			r.ID, r.Code, r.Invite, r.Hash = "room", "ABCDEFGH", "link", "hash"
+			r.Host, r.Phase, r.Rev, r.Game = 1, phase, 5, 1
+			r.Members[0] = Member{Session: "owner", Tab: "current", Ready: true}
+			r.Members[1] = Member{Session: "other", Tab: "guest", Ready: true}
+			r.WatchEnabled = true
+			r.Spectators = []Spectator{{Session: "watcher"}}
+			r.Votes = map[int]bool{1: true}
+			cfg := r.Config
+			cmd := Command{Kind: "abort", Rev: r.Rev, Stage: r.Stage}
+			deny := func(seat int, tab string, c Command) {
+				t.Helper()
+				if a.manage(&r, seat, c, tab, "") == nil || r.Phase != phase {
+					t.Fatal("unexpected abort", seat, tab)
+				}
+			}
+			deny(2, "guest", cmd)
+			deny(1, "old-tab", cmd)
+			stale := cmd
+			stale.Rev--
+			deny(1, "current", stale)
+			stale = cmd
+			stale.Stage--
+			deny(1, "current", stale)
+			if err := a.manage(&r, 1, cmd, "current", ""); err != nil {
+				t.Fatal(err)
+			}
+			if r.Phase != "lobby" || !r.Locked || r.Paused || r.Stage <= cmd.Stage || r.Winner != "" || r.NoticeRev != r.Rev+1 {
+				t.Fatal("expected locked lobby without a result")
+			}
+			if r.ID != "room" || r.Code != "ABCDEFGH" || r.Invite != "link" || r.Hash != "hash" || r.Config != cfg || r.Host != 1 || r.Game != 1 {
+				t.Fatal("room changed")
+			}
+			if len(r.Members) != 8 || r.Members[0].Session != "owner" || r.Members[1].Session != "other" || !r.WatchEnabled || len(r.Spectators) != 1 || r.Spectators[0].Session != "watcher" {
+				t.Fatal("lost participants")
+			}
+			if r.Members[0].Ready || r.Members[1].Ready || len(r.Roles)+len(r.Plan)+len(r.Votes)+len(r.History)+len(r.Checks) != 0 {
+				t.Fatal("private data or ready state survived")
+			}
+			for _, invalid := range []string{"lobby", "result"} {
+				r.Phase = invalid
+				cmd.Stage = r.Stage
+				if a.manage(&r, 1, cmd, "current", "") == nil {
+					t.Fatalf("accepted abort in %s", invalid)
+				}
+			}
+		})
+	}
+}
+
 func TestReservedHost(t *testing.T) {
 	a := newApp(nil, "", "", "")
 	r := sample()
@@ -133,7 +187,7 @@ func TestReservedHost(t *testing.T) {
 		t.Fatal("return")
 	}
 	r.Phase = "vote"
-	if run("park", 1) == nil || run("abort", 1) == nil || run("pause", 2) == nil {
+	if run("park", 1) == nil || run("abort", 2) == nil || run("pause", 2) == nil {
 		t.Fatal("protected game")
 	}
 	if e := a.manage(&r, 1, Command{Kind: "pause", Value: true, Stage: r.Stage, Rev: r.Rev}, "host", ""); e != nil || run("abort", 1) != nil || !r.Locked || r.Phase != "lobby" {

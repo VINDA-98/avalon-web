@@ -342,11 +342,13 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		}
 		r.setPause(c.Value, false)
 	case "abort":
-		if r.AdminPaused || !r.Paused || !r.inGame() {
+		if r.AdminPaused || !r.inGame() {
 			return illegal
 		}
 		r.lobby()
 		r.Locked = true
+		r.NoticeRev = r.Rev + 1
+		r.Notice = "房主已中止本局，不计胜负。请重新准备。"
 	case "again":
 		if r.Phase != "result" {
 			return illegal

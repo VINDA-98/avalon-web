@@ -112,16 +112,19 @@ test("invites require control, survive QR errors and close on transfer", async (
   await expect(page.locator(".room-code")).toBeVisible();
 });
 
-for (const [width, phase] of [
-  [320, "lobby"],
-  [1280, "result"],
-  [320, "propose"],
-  [1280, "propose"],
+for (const [width, phase, action] of [
+  [320, "lobby", "close"],
+  [1280, "result", "close"],
+  [320, "propose", "close"],
+  [1280, "propose", "close"],
+  [320, "propose", "abort"],
+  [1280, "propose", "abort"],
 ] as const) {
-  test(`host reviews ${phase} room details and closes without typing at ${width}px`, async ({
+  test(`host reviews ${phase} room details before ${action} without typing at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: width === 320 ? 600 : 820 });
+    const abort = action === "abort";
     const settled = phase === "result";
     const live = phase === "propose";
     const view = {
@@ -152,12 +155,21 @@ for (const [width, phase] of [
       Roles: [],
       History: [],
     };
+    const after = abort
+      ? {
+          ...view,
+          Phase: "lobby",
+          Locked: true,
+          Stage: view.Stage + 2,
+          Rev: view.Rev + 2,
+        }
+      : null;
     const writes: Record<string, unknown>[] = [];
     await page.routeWebSocket("**/api/v1/events", () => {});
     await page.route("**/api/v1/view", (route) =>
       route.fulfill({
         json: {
-          View: writes.length ? null : view,
+          View: writes.length ? after : view,
           Account: { Name: "玩家1" },
           Hall: { Rooms: [], People: [] },
         },
@@ -168,16 +180,22 @@ for (const [width, phase] of [
       return route.fulfill({ json: true });
     });
     await page.goto(base);
-    const preview = page.getByLabel("待解散房间");
+    const preview = page.getByLabel(abort ? "待中止对局" : "待解散房间");
+    const confirm = button(page, abort ? "确认中止" : "确认解散");
     const open = async () => {
       await button(page, "房间管理").tap();
-      await button(page, "永久解散房间").tap();
+      if (!live) await expect(button(page, "中止本局")).toHaveCount(0);
+      await button(page, abort ? "中止本局" : "永久解散房间").tap();
       await expect(preview).toContainText(view.Code);
     };
     if (live) {
       await open();
       await expect(preview).toContainText("游戏中 · 队长组队");
       await expect(page.locator(".sheet")).toContainText("不计胜负");
+      if (abort) {
+        await expect(page.locator(".sheet")).toContainText("保留房号");
+        await expect(button(page, "确认解散")).toHaveCount(0);
+      }
     } else {
       await button(page, "返回大厅").tap();
       await button(page, "解散房间").tap();
@@ -209,19 +227,26 @@ for (const [width, phase] of [
     }
     await open();
     if (live) await expect(preview).toContainText("游戏中 · 组队表决");
-    await expect(button(page, "确认解散")).toBeInViewport();
+    await expect(confirm).toBeInViewport();
     expect(
       await preview.evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
-    await button(page, "确认解散").tap();
-    await expect(page.locator(".hallbody")).toBeVisible();
+    await confirm.tap();
+    if (abort) {
+      await expect(page.locator(".room-code")).toContainText(view.Code);
+      await button(page, "房间管理").tap();
+      await expect(
+        page.getByRole("switch", { name: "锁定房间" }),
+      ).toBeChecked();
+      await expect(button(page, "中止本局")).toHaveCount(0);
+    } else await expect(page.locator(".hallbody")).toBeVisible();
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject({
-      Kind: "close",
+      Kind: action,
       Room: view.ID,
       Rev: view.Rev,
       Stage: view.Stage,
-      Code: view.Code.slice(-2),
     });
+    if (!abort) expect(writes[0].Code).toBe(view.Code.slice(-2));
   });
 }

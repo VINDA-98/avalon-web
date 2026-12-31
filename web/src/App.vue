@@ -84,6 +84,7 @@ const title: Record<string, string> = {
   mission: "秘密出牌",
 
   read: "查验结果",
+  abort: "中止本局",
   close: "永久解散房间",
   pass: "修改房间密码",
   rename: "修改昵称",
@@ -487,9 +488,7 @@ watch(
           )[pending?.kind || ''] || '确认'
         "
         :confirm-button-color="
-          ['kill', 'early', 'abort', 'kick', 'leave'].includes(
-            pending?.kind || '',
-          )
+          ['kill', 'early', 'kick', 'leave'].includes(pending?.kind || '')
             ? 'var(--van-danger-color)'
             : 'var(--van-primary-color)'
         "

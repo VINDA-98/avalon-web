@@ -30,6 +30,7 @@ import {
   LockKeyhole,
   UserRoundMinus,
   Pause,
+  CircleStop,
   Play,
   ShieldCheck,
   KeyRound,
@@ -79,7 +80,10 @@ const canClose = computed(() => {
     !room.AdminPaused
   );
 });
-const closeStatus = computed(() => {
+const canAbort = computed(
+  () => canClose.value && !lobby.value && t.value?.Phase !== "result",
+);
+const roomStatus = computed(() => {
   const room = t.value;
   if (!room) return "";
   if (lobby.value) return room.Locked ? "等待开始 · 已锁房" : "等待开始";
@@ -101,16 +105,21 @@ const closeStatus = computed(() => {
 watch(
   () => t.value?.Rev,
   () => {
-    if (panel.value === "close" && !busy.value) {
+    if (panel.value === "close" || panel.value === "abort") {
+      const action = panel.value === "abort" ? "中止" : "解散";
       hide();
-      toast("房间已更新，请重新确认解散");
+      if (!busy.value) toast("房间已更新，请重新确认" + action);
     }
   },
 );
-function confirmClose() {
+function confirmRoomAction() {
   const room = t.value;
-  if (!room || !canClose.value || busy.value || !connected.value) return;
-  void act("close", { Code: room.Code.slice(-2) });
+  if (!room || busy.value || !connected.value) return;
+  if (panel.value === "abort" && canAbort.value) {
+    void act("abort");
+  } else if (panel.value === "close" && canClose.value) {
+    void act("close", { Code: room.Code.slice(-2) });
+  }
 }
 const canJoin = computed(
   () =>
@@ -384,18 +393,15 @@ async function copy(s: string) {
                   :size="19" /></template
             ></van-cell>
             <van-cell
-              v-if="t.Paused && !t.AdminPaused"
+              v-if="canAbort"
               title="中止本局"
+              label="保留房间，返回等候室"
+              aria-label="中止本局"
               is-link
-              @click="
-                emit(
-                  'ask',
-                  '中止本局？',
-                  '本局不计胜负、不亮牌，返回已锁定的等候室。',
-                  'abort',
-                )
-              "
-            /> </template
+              @click="show('abort')"
+              ><template #icon
+                ><CircleStop :size="19" class="rose mr-3" /></template
+            ></van-cell> </template
         ></van-cell-group>
         <van-cell-group inset>
           <van-cell
@@ -585,8 +591,15 @@ async function copy(s: string) {
         >取消指定</van-button
       >
     </template>
-    <template v-else-if="panel === 'close' && canClose">
-      <section class="surface p-4 stack" aria-label="待解散房间">
+    <template
+      v-else-if="
+        (panel === 'abort' && canAbort) || (panel === 'close' && canClose)
+      "
+    >
+      <section
+        class="surface p-4 stack"
+        :aria-label="panel === 'abort' ? '待中止对局' : '待解散房间'"
+      >
         <h3 class="book-title text-lg readable">{{ t.Title }}</h3>
         <dl class="stack text-sm">
           <div class="apart">
@@ -605,12 +618,16 @@ async function copy(s: string) {
           <div class="apart">
             <dt class="muted">游戏状态</dt>
             <dd class="ocean font-semibold">
-              {{ closeStatus }}
+              {{ roomStatus }}
             </dd>
           </div>
         </dl>
       </section>
-      <p class="rose text-sm leading-6 px-1">
+      <p v-if="panel === 'abort'" class="text-sm leading-6 px-1">
+        <strong class="rose">本局将立即中止，不亮牌、不计胜负。</strong>
+        全员返回锁定的等候室，保留房号、座位和设置。重新准备后即可开局。
+      </p>
+      <p v-else class="rose text-sm leading-6 px-1">
         <strong v-if="!lobby && t.Phase !== 'result'"
           >本局将立即结束，不计胜负。</strong
         >
@@ -623,8 +640,8 @@ async function copy(s: string) {
           type="danger"
           :disabled="!connected || busy"
           :loading="busy"
-          @click="confirmClose"
-          >确认解散</van-button
+          @click="confirmRoomAction"
+          >{{ panel === "abort" ? "确认中止" : "确认解散" }}</van-button
         >
       </div>
     </template>

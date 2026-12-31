@@ -17,10 +17,11 @@ const confirm = async (p: Page, s = "确认") => {
     .click();
 };
 test.use({ channel: "chrome", viewport: { width: 390, height: 844 } });
-for (const mode of ["early", "full", "close"] as const)
+for (const mode of ["abort", "early", "full", "close"] as const)
   test(
     "8 isolated browsers, " +
       {
+        abort: "host aborts a live game and redeals in the same room",
         early: "early assassination",
         full: "five missions and final assassination",
         close: "host closes a live game with a spectator",
@@ -258,6 +259,53 @@ for (const mode of ["early", "full", "close"] as const)
           }),
         );
         await expect(host.locator(".p-propose")).toBeVisible({ timeout: 9000 });
+        if (mode === "abort") {
+          await click(host, "房间管理");
+          await confirm(host, "中止本局");
+          const preview = host.getByLabel("待中止对局");
+          await expect(preview).toContainText(code);
+          await expect(preview).toContainText("8 名玩家 · 1 名观战者");
+          await expect(preview).toContainText("游戏中 · 队长组队");
+          await expect(host.locator(".sheet")).toContainText("保留房号");
+          await expect(host.locator(".sheet input")).toHaveCount(0);
+          await confirm(host, "确认中止");
+          await Promise.all(
+            [...pages, ...watchers].map((p) =>
+              expect(p.locator(".p-lobby")).toBeVisible({ timeout: 7000 }),
+            ),
+          );
+          await expect(host.locator(".room-code")).toContainText(code);
+          await expect(select(host, "观战 1 人")).toBeVisible();
+          const waiting = await states();
+          for (const [i, v] of waiting.entries()) {
+            expect(v).toMatchObject({
+              ID: views[i].ID,
+              Code: code,
+              Me: views[i].Me,
+              Phase: "lobby",
+              Locked: true,
+              Paused: false,
+              Config: views[i].Config,
+            });
+            expect(v.Members).toHaveLength(8);
+            expect(v.Members.every((m: any) => !m.Role && !m.Ready)).toBe(true);
+          }
+          await advance("我已就绪");
+          await click(host, "开始发牌");
+          await confirm(host, "开始发牌");
+          await expect(host.locator(".p-night")).toBeVisible();
+          const next = await states();
+          expect(
+            next.every(
+              (v) =>
+                v.ID === views[0].ID &&
+                v.Game === views[0].Game + 1 &&
+                v.Phase === "deal",
+            ),
+          ).toBe(true);
+          expect(err).toEqual([]);
+          return;
+        }
         await click(host, "房间管理");
         await confirm(host, "永久解散房间");
         const livePreview = host.getByLabel("待解散房间");

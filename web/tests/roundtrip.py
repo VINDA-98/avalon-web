@@ -33,7 +33,7 @@ class Player:
 def many(players,kind,**kw):
  with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
   list(executor.map(lambda p:p.act(kind,**kw),players))
-for mode in ['early','normal','live-close']:
+for mode in ['early','normal','live-close','live-abort']:
  players=[Player(f'测试{i+1}') for i in range(8)]
  host=players[0];pw=uid()
  host.act('create',Key='local-fixture-only',Pass=pw,Name=host.name,Config=dict(N=8,First=1,Early=True,Lady=True,Twins=True,Morgana=True,Assassin=mode=='normal',Percy=True))
@@ -67,6 +67,32 @@ for mode in ['early','normal','live-close']:
  players[1].act('leave',exp=409)
  players[1].act('logout',exp=409)
  many(players,'deal')
+ if mode=='live-abort':
+  r=host.sync()
+  players[r['Leader']-1].act('propose',Team=list(range(1,r['Sizes'][0]+1)))
+  vote=host.sync()
+  assert vote['Phase']=='vote' and not vote['Paused']
+  watchers[0].act('abort',exp=409)
+  players[1].act('abort',exp=409)
+  players[1].act('vote',Value=True)
+  host.req('action',dict(Kind='abort',Op=uid(),Room=r['ID'],Stage=vote['Stage'],Rev=vote['Rev']),409)
+  assert host.sync()['Count']==1
+  host.act('abort')
+  for p in players+watchers:
+   v=p.sync()
+   assert v['ID']==r['ID'] and v['Phase']=='lobby' and v['Locked'] and not v['Paused']
+   assert not v['Winner'] and not v['History'] and not v['Count']
+   assert len(v['Members'])==8 and len(v['Spectators'])==2
+   assert all(not m.get('Role') and not m['Ready'] for m in v['Members'])
+  assert host.v['Code']==code and host.v['Invite']==r['Invite'] and host.v['Config']==r['Config']
+  host.peek(exp=403)
+  host.req('peek',dict(Room=r['ID'],Stage=vote['Stage']),403)
+  host.act('start',exp=409)
+  many(players,'ready',Value=True);host.act('start')
+  assert all(p.sync()['Game']==r['Game']+1 and p.v['Phase']=='deal' for p in players+watchers)
+  host.act('close',Code=code[-2:])
+  print(mode,'partial ballot cleared, stale request rejected, 8 seats and 2 spectators retained for redeal OK')
+  continue
  if mode=='live-close':
   r=host.sync()
   assert r['Phase']=='propose' and not r['Paused'] and r['Invite']
