@@ -626,6 +626,29 @@ dialog {
   max-height: 92dvh;
   box-shadow: 0 20px 90px #02152838;
 }
+.close-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  max-height: 34dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.close-list li {
+  padding: 10px 0;
+}
+.close-list li + li {
+  border-top: 1px solid var(--line);
+}
+.close-list strong {
+  letter-spacing: 0.06em;
+}
+.close-list small {
+  margin-top: 4px;
+}
 dialog::backdrop,
 .shade {
   background: #04162c88;

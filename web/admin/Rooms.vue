@@ -33,7 +33,7 @@ const id = ref(props.initial),
   filter = ref(""),
   draft = ref(""),
   lock = ref(false),
-  marked = ref<Room[]>([]),
+  marked = ref<string[]>([]),
   results = ref<Result["Results"]>(),
   order = ref("recent"),
   cutoff = ref("");
@@ -73,6 +73,11 @@ const list = computed(() =>
           ? +new Date(a.Changed) - +new Date(b.Changed)
           : 0,
     ),
+);
+// Resolve selections from the latest dashboard, then freeze the data displayed
+// at confirmation time. A later change is rejected by the server's Rev check.
+const selected = computed(() =>
+  list.value.filter((x) => marked.value.includes(x.ID)),
 );
 watch([filter, search, cutoff], () => {
   marked.value = [];
@@ -130,33 +135,35 @@ function change(
     secret: action === "reset-password" ? "新房间密码" : undefined,
   };
 }
-function toggle(x: Room) {
-  marked.value = marked.value.some((y) => y.ID === x.ID)
-    ? marked.value.filter((y) => y.ID !== x.ID)
-    : [...marked.value, x];
-}
-function batch() {
-  const m = marked.value,
-    live = m.filter((x) => x.Live).length;
+function closeRooms(single?: Room) {
+  const rooms = single ? [single] : selected.value;
+  if (!rooms.length) return;
+  const closing = rooms.map((x) => ({
+    code: x.Code,
+    title: x.Title,
+    state: (x.Live && !x.Paused ? "游戏中 · " : "") + phase(x),
+    paused: x.Paused,
+    players: x.Seats.filter((s) => !s.Left).length,
+    watchers: x.Watch.filter((s) => !s.Left).length,
+  }));
+  const live = rooms.filter((x) => x.Live).length;
+  const total = closing.reduce((sum, x) => sum + x.players + x.watchers, 0);
   pending.value = {
-    path: "rooms/batch-close",
-    title: "批量解散",
-    check: String(m.length),
+    path: single ? "rooms/" + single.ID + "/close" : "rooms/batch-close",
+    title: single ? "强制解散" : "批量解散",
     danger: true,
+    closing,
     detail:
-      "选中 " +
-      m.length +
-      " 间，含 " +
-      live +
-      " 场进行中的对局，共 " +
-      m.reduce((n, x) => n + x.Seats.length + x.Watch.length, 0) +
-      " 个席位。关闭后无法恢复。\n" +
-      m.map((x) => x.Code + " · " + phase(x)).join("\n"),
-    fields: {
-      Rooms: m.map(({ ID, Code, Rev }) => ({ ID, Code, Rev })),
-      Value: live > 0,
-      Text: String(m.length),
-    },
+      (single ? "" : `共 ${rooms.length} 间房，${total} 人。`) +
+      (live ? `将立即终止 ${live} 场对局。\n` : "") +
+      "所有人将退出，房号作废，无法恢复。",
+    fields: single
+      ? { Code: single.Code, Rev: single.Rev, Value: single.Live }
+      : {
+          Rooms: rooms.map(({ ID, Code, Rev }) => ({ ID, Code, Rev })),
+          Value: live > 0,
+          Text: String(rooms.length),
+        },
     after: (o) => {
       results.value = o.Results;
       marked.value = [];
@@ -223,17 +230,21 @@ const kinds: Record<string, string> = {
           </h2>
           <div class="actions" v-if="operate">
             <button
-              @click="marked = marked.length ? [] : list.filter((x) => !x.Live)"
-              :disabled="!marked.length && !list.some((x) => !x.Live)"
+              @click="
+                marked = selected.length
+                  ? []
+                  : list.filter((x) => !x.Live).map((x) => x.ID)
+              "
+              :disabled="!selected.length && !list.some((x) => !x.Live)"
             >
               {{
-                marked.length ? "取消选择" : "选择非游戏房间"
+                selected.length ? "取消选择" : "选择非游戏房间"
               }}</button><button
               class="red"
-              :disabled="!marked.length"
-              @click="batch"
+              :disabled="!selected.length"
+              @click="closeRooms()"
             >
-              批量解散 ({{ marked.length }})
+              批量解散 ({{ selected.length }})
             </button>
           </div>
         </div>
@@ -252,8 +263,8 @@ const kinds: Record<string, string> = {
             v-if="operate"
             type="checkbox"
             :aria-label="'选择 ' + x.Code"
-            :checked="marked.some((y) => y.ID === x.ID)"
-            @change="toggle(x)"
+            v-model="marked"
+            :value="x.ID"
           />
           <button class="roomline" @click="id = x.ID">
             <span
@@ -478,20 +489,7 @@ const kinds: Record<string, string> = {
         >
           中止本局
         </button>
-        <button
-          class="danger"
-          @click="
-            change(
-              'close',
-              '强制解散',
-              { Value: r.Live },
-              true,
-              '立即终止对局，所有玩家与观战者退出。房号和邀请永久失效，无法恢复。',
-            )
-          "
-        >
-          强制解散房间
-        </button>
+        <button class="danger" @click="closeRooms(r)">强制解散房间</button>
       </div>
     </section>
   </template>

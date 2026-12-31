@@ -44,6 +44,11 @@ function success(out: Result) {
   revision.value++;
   p.after?.(out);
   if (p.path.startsWith("auth/")) me.value = undefined;
+  if (out.Results) {
+    const failed = out.Results.filter((row) => !row.OK).length;
+    tell(`已解散 ${out.Results.length - failed} 间，未解散 ${failed} 间`);
+    return;
+  }
   tell(out.NewCode ? "已更新，新房号 " + out.NewCode : p.title + "已完成");
 }
 async function submit() {
@@ -53,10 +58,7 @@ async function submit() {
     error.value = "两次密码输入不一致";
     return;
   }
-  if (
-    (p.code || p.check) &&
-    code.value.trim().toUpperCase() !== (p.code || p.check)
-  ) {
+  if (p.code && code.value.trim().toUpperCase() !== p.code) {
     error.value = "确认内容不一致";
     return;
   }
@@ -122,6 +124,25 @@ async function submit() {
           <X />
         </button>
       </div>
+      <ul
+        v-if="p.closing"
+        class="close-list"
+        aria-label="待解散房间"
+        tabindex="0"
+      >
+        <li v-for="room in p.closing" :key="room.code">
+          <div class="split wrap">
+            <strong>{{ room.code }}</strong>
+            <span class="status" :class="{ gold: room.paused }">{{
+              room.state
+            }}</span>
+          </div>
+          <small
+            >{{ room.title }} · {{ room.players }} 名玩家 ·
+            {{ room.watchers }} 名观战者</small
+          >
+        </li>
+      </ul>
       <div class="summary" :class="{ warn: p.danger }">{{ p.detail }}</div>
       <template v-if="!unknown">
         <label v-if="changingPassword"
@@ -163,9 +184,8 @@ async function submit() {
             >
           </template></template
         >
-        <label v-if="p.code || p.check"
-          >{{ p.code ? "输入完整房号确认" : "输入选中数量确认"
-          }}<input v-model="code" autocomplete="off" required
+        <label v-if="p.code"
+          >输入完整房号确认<input v-model="code" autocomplete="off" required
         /></label>
         <label
           >操作原因（选填）<input

@@ -36,7 +36,12 @@ const user = {
   total: 1,
   devices: [],
 };
-async function consolePage(page: Page, role = "root", signedIn = true) {
+async function consolePage(
+  page: Page,
+  role = "root",
+  signedIn = true,
+  rooms = [room],
+) {
   const writes: { path: string; body: Record<string, unknown> }[] = [];
   const data: Record<string, unknown> = {
     "auth/me": {
@@ -45,7 +50,7 @@ async function consolePage(page: Page, role = "root", signedIn = true) {
       Until: Math.floor(Date.now() / 1000) + 600,
     },
     dashboard: {
-      Rooms: [room],
+      Rooms: rooms,
       Limit: 20,
       Users: 8,
       Online: 8,
@@ -155,12 +160,13 @@ test("admin mobile navigation and live room confirmation", async ({ page }) => {
   await page.getByRole("button", { name: "强制解散房间" }).click();
   const d = page.getByRole("dialog");
   await expect(d).toContainText("8 名玩家 · 1 名观战者");
-  const input = d.getByLabel("输入完整房号确认");
-  await input.fill("wrong");
-  await confirm(page);
-  await expect(d.getByRole("alert")).toContainText("确认内容不一致");
+  await expect(d).toContainText(room.Code);
+  await expect(d).toContainText("游戏中 · 组队表决");
+  await expect(d.locator("input[required]")).toHaveCount(0);
+  await expect(d.getByLabel(/房号|选中数量/)).toHaveCount(0);
+  await d.getByRole("button", { name: "取消", exact: true }).click();
   expect(writes).toHaveLength(0);
-  await input.fill(room.Code);
+  await page.getByRole("button", { name: "强制解散房间" }).click();
   await confirm(page);
   await expect(d).not.toBeVisible();
   expect(writes).toHaveLength(1);
@@ -173,6 +179,95 @@ test("admin mobile navigation and live room confirmation", async ({ page }) => {
       Code: room.Code,
     },
   });
+});
+for (const width of [320, 1440]) {
+  test(`batch close previews latest rooms without typing at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 640 });
+    const lobby = {
+      ...room,
+      ID: "fixture-room-002",
+      Code: "XYZ23456",
+      Phase: "lobby",
+      Live: false,
+      Seats: room.Seats.slice(0, 2),
+      Online: 2,
+      Watch: [],
+    };
+    const paused = {
+      ...room,
+      ID: "fixture-room-003",
+      Code: "JKL23456",
+      Paused: true,
+      Phase: "mission",
+      Rev: 6,
+      Watch: [],
+    };
+    const rooms = [room, lobby, paused];
+    const writes = await consolePage(page, "operator", true, rooms);
+    await navigate(page, "房间管理");
+    await page.getByRole("button", { name: "选择非游戏房间" }).click();
+    await expect(page.getByLabel("选择 " + lobby.Code)).toBeChecked();
+    await expect(page.getByLabel("选择 " + room.Code)).not.toBeChecked();
+    await page.getByLabel("选择 " + paused.Code).check();
+    const open = page.getByRole("button", { name: "批量解散 (2)" });
+    await open.click();
+    const d = page.getByRole("dialog");
+    await expect(d).toContainText("共 2 间房，10 人");
+    await expect(d).not.toContainText(room.Code);
+    await d.getByRole("button", { name: "取消", exact: true }).click();
+    expect(writes).toHaveLength(0);
+
+    // A player joins after selection, before opening a new confirmation.
+    lobby.Rev++;
+    lobby.Seats.push(room.Seats[2]);
+    await page.getByRole("button", { name: "刷新", exact: true }).click();
+    await expect(
+      page.locator("button.roomline").filter({ hasText: lobby.Code }),
+    ).toContainText("/ 3");
+    await open.click();
+    const items = d.getByRole("listitem");
+    await expect(items).toHaveCount(2);
+    await expect(items.first()).toContainText(lobby.Code);
+    await expect(items.first()).toContainText("等待开始");
+    await expect(items.first()).toContainText("3 名玩家 · 0 名观战者");
+    await expect(items.last()).toContainText(paused.Code);
+    await expect(items.last()).toContainText("已暂停 · 任务执行");
+    await expect(items.last()).toContainText("8 名玩家 · 0 名观战者");
+    await expect(d).toContainText("共 2 间房，11 人");
+    await expect(d).toContainText("将立即终止 1 场对局");
+    await expect(d.locator("input[required]")).toHaveCount(0);
+    await expect(d.getByLabel(/房号|选中数量/)).toHaveCount(0);
+    expect(await d.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await confirm(page);
+    await expect(d).not.toBeVisible();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      path: "rooms/batch-close",
+      body: {
+        Confirm: "rooms/batch-close",
+        Value: true,
+        Text: "2",
+        Rooms: [lobby, paused].map(({ ID, Rev, Code }) => ({ ID, Rev, Code })),
+      },
+    });
+  });
+}
+test("other room actions still require their own confirmation code", async ({
+  page,
+}) => {
+  const writes = await consolePage(page);
+  await navigate(page, "房间管理");
+  await page.locator("button.roomline").first().click();
+  await page.getByRole("button", { name: "更换房号" }).click();
+  const d = page.getByRole("dialog");
+  await d.getByLabel("输入完整房号确认").fill("wrong");
+  await confirm(page);
+  await expect(d.getByRole("alert")).toContainText("确认内容不一致");
+  expect(writes).toHaveLength(0);
 });
 test("admin desktop nickname and temporary credential keep seat revision", async ({
   page,

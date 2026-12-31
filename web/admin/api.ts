@@ -94,7 +94,14 @@ export type Confirm = {
   detail: string;
   fields?: Record<string, unknown>;
   code?: string;
-  check?: string;
+  closing?: {
+    code: string;
+    title: string;
+    state: string;
+    paused: boolean;
+    players: number;
+    watchers: number;
+  }[];
   secret?: string;
   reason?: string;
   danger?: boolean;
