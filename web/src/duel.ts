@@ -7,6 +7,12 @@ import { measure } from "./timing";
 // kept for the lifetime of this document. The normal HTTP cache handles reloads.
 function scene(name: string, url: string) {
   const art = ref("");
+  const hint = "avalon.scene." + name;
+  let warm = false;
+  try {
+    warm = localStorage.getItem(hint) === url;
+  } catch {}
+  let selectedAt = 0;
   let desired = false,
     attempt = 0,
     timer = 0;
@@ -63,6 +69,10 @@ function scene(name: string, url: string) {
       if (controller.signal.aborted || !image.naturalWidth) throw Error();
       art.value = 'url("' + objectURL + '")';
       objectURL = "";
+      warm = true;
+      try {
+        localStorage.setItem(hint, url);
+      } catch {}
       measure(name, start, { result: "ready", attempt, bytes: size });
     } catch {
       const reason = controller.signal.reason;
@@ -102,9 +112,28 @@ function scene(name: string, url: string) {
     attempt = 0;
     timer = window.setTimeout(
       load,
-      name === "duel" ? 100 + Math.random() * 250 : 0,
+      warm
+        ? 0
+        : name === "duel"
+          ? 350 + Math.random() * 400
+          : 400 + Math.random() * 500,
     );
   }
+  // Leave the connection available when a returning player fills both
+  // fields immediately. Never defer the original indefinitely while typing.
+  if (name === "duel")
+    document.addEventListener("input", () => {
+      if (
+        !desired ||
+        warm ||
+        active ||
+        attempt ||
+        performance.now() - selectedAt > 1600
+      )
+        return;
+      clearTimeout(timer);
+      timer = window.setTimeout(load, 1250);
+    });
   document.addEventListener("visibilitychange", schedule);
   window.addEventListener("online", schedule);
   window.addEventListener("offline", schedule);
@@ -113,6 +142,7 @@ function scene(name: string, url: string) {
     select(value: boolean) {
       if (desired === value) return;
       desired = value;
+      selectedAt = performance.now();
       schedule();
     },
   };

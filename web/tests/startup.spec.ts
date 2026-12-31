@@ -46,6 +46,19 @@ test("early session is consumed once, retries a failed cover, and leaves room mo
     ),
   ).toBe(1);
 });
+test("stalled entry preloads get one boot-only retry", async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/api/v1/view", (r) =>
+    r.fulfill({ json: { View: null, Account: null } }),
+  );
+  await page.route("**/src/main.ts*", async (r) => {
+    if (++attempts === 1) return;
+    await r.continue();
+  });
+  await page.goto(base, { waitUntil: "commit" });
+  await expect(page.locator(".authpanel")).toBeVisible({ timeout: 15500 });
+  expect(attempts).toBe(2);
+});
 test("a failed entry script can recover once without repeating a command", async ({
   page,
 }) => {

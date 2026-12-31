@@ -27,7 +27,9 @@ const castle = useScenes(
       ? ""
       : account.value || table.value
         ? "hall"
-        : "auth",
+        : busy.value || sessionCheck.value
+          ? ""
+          : "auth",
   ),
 );
 watch(castle, (value) => {

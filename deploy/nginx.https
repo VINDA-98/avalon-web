@@ -1,9 +1,17 @@
-# Only full-resolution scene art is paced. Reserve the initial burst for
-# HTML, scripts and the session read, regardless of other vhosts' keepalives.
+# Bound the aggregate burst of three parallel entry assets, only at high
+# pressure. Session reads, actions, WS and other vhosts are never paced.
+map $connections_active $avalon_boot_rate {
+    default 12k;
+    ~^[0-6]$ 0;
+}
+map $uri $avalon_text_rate {
+    default 0;
+    ~^/assets/(main|vue)-[^/]+\.(js|css)(\.(gz|br))?$ $avalon_boot_rate;
+}
 map $connections_active $avalon_cover_rate {
-    default 56k;
+    default 36k;
     ~^[0-3]$ 0;
-    ~^[4-6]$ 96k;
+    ~^[4-6]$ 72k;
 }
 map "$uri:$http_upgrade" $avalon_upgrade {
     default "";
@@ -117,11 +125,13 @@ server {
             try_files $uri =404;
         }
         location ~ \.js$ {
+            limit_rate $avalon_text_rate;
             gzip off;
             types { application/javascript js br gz; }
             try_files $uri$avalon_variant $uri =404;
         }
         location ~ \.css$ {
+            limit_rate $avalon_text_rate;
             gzip off;
             types { text/css css br gz; }
             try_files $uri$avalon_variant $uri =404;
