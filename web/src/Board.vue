@@ -761,7 +761,7 @@ const portraitsSrc = portraits.src;
             <button
               class="outline"
               v-if="!guest && !lobby && !finished"
-              :disabled="blocked"
+              :disabled="blocked || busy"
               @pointerdown="hold"
               @click.prevent="peek"
               @contextmenu.prevent
@@ -777,7 +777,7 @@ const portraitsSrc = portraits.src;
           <button
             class="mobile identity"
             v-if="!guest && !lobby && !finished"
-            :disabled="blocked"
+            :disabled="blocked || busy"
             @pointerdown="hold"
             @click.prevent="peek"
             @contextmenu.prevent

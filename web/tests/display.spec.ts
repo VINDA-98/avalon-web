@@ -123,12 +123,12 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
   state.Phase = "early";
   await page.setViewportSize({ width: 320, height: 620 });
   let retries = 0;
-  await page.route("**/roles.webp?retry=*", (r) => {
+  await page.route("**/roles*.webp?retry=*", (r) => {
     retries++;
     return retries === 1 ? r.abort("failed") : r.continue();
   });
-  await page.route("**/roles.webp", (r) => r.abort());
-  const art = page.waitForRequest("**/roles.webp", { timeout: 5000 });
+  await page.route("**/roles*.webp", (r) => r.abort());
+  const art = page.waitForRequest("**/roles*.webp", { timeout: 5000 });
   await page.goto(origin);
   await art;
   const button = (name: string) =>
@@ -239,10 +239,14 @@ test("a delayed proposal response cannot swallow the captain's vote", async ({
     await button("反对").click();
     await expect(button("确认反对")).toBeVisible({ timeout: 1400 });
     await expect(button("确认反对")).toBeDisabled();
+    // A WebSocket update may show the new round before the preceding
+    // action has finished. A hold would be ignored during that interval.
+    await expect(page.locator("button.mobile.identity")).toBeDisabled();
   } finally {
     release();
   }
   await button("确认反对").click();
   await expect(page.locator(".spell h2")).toHaveText("已表决");
+  await expect(page.locator("button.mobile.identity")).toBeEnabled();
   expect(votes).toBe(1);
 });
