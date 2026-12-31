@@ -39,7 +39,9 @@ function artwork(name: string, url: string) {
       const limit = window.setTimeout(() => abort.abort(), 90000);
       let error = "transfer";
       try {
-        const res = await fetch(attempt ? url + "?retry=" + attempt : url, {
+        const res = await fetch(url, {
+          priority: "low",
+          cache: attempt ? "reload" : "default",
           signal: abort.signal,
         });
         if (!res.ok) {
@@ -63,7 +65,14 @@ function artwork(name: string, url: string) {
           });
         } else bytes = await res.blob();
         clearTimeout(timeout);
-        if (!bytes.size) throw Error();
+        const total = Number(res.headers.get("content-length"));
+        if (
+          !bytes.size ||
+          (total &&
+            !res.headers.has("content-encoding") &&
+            total !== bytes.size)
+        )
+          throw Error();
         error = "decode";
         const image = new Image();
         // A shared blob URL avoids base64 expansion on every component render.

@@ -10,9 +10,30 @@ import (
 
 // Only durations are collected. No SQL, parameters, client IDs or game data.
 type requestTiming struct {
-	pool  atomic.Int64
-	queue atomic.Int64
+	pool                              atomic.Int64
+	queue                             atomic.Int64
+	sql, verify, lock, commit, encode atomic.Int64
 }
+type queryKey struct{}
+
+func recordDuration(ctx context.Context, phase string, at time.Time) {
+	t := timing(ctx)
+	if t == nil {
+		return
+	}
+	elapsed := time.Since(at).Microseconds()
+	switch phase {
+	case "sql":
+		t.sql.Add(elapsed)
+	case "verify":
+		t.verify.Add(elapsed)
+	case "room":
+		t.lock.Add(elapsed)
+	case "commit":
+		t.commit.Add(elapsed)
+	}
+}
+
 type timingKey struct{}
 type acquisitionKey struct{}
 type poolTiming struct{}
@@ -22,9 +43,16 @@ func timing(ctx context.Context) *requestTiming {
 	return t
 }
 func (poolTiming) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
-	return ctx
+	if timing(ctx) == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, queryKey{}, time.Now())
 }
-func (poolTiming) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+func (poolTiming) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
+	if t, ok := ctx.Value(queryKey{}).(time.Time); ok {
+		recordDuration(ctx, "sql", t)
+	}
+}
 func (poolTiming) TraceAcquireStart(ctx context.Context, _ *pgxpool.Pool, _ pgxpool.TraceAcquireStartData) context.Context {
 	if timing(ctx) == nil {
 		return ctx

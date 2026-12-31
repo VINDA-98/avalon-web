@@ -142,6 +142,7 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 		fail(w, 429, "验证排队中，请稍后再试")
 		return
 	}
+	verifyAt := time.Now()
 	var id, stored, replacement string
 	var must bool
 	cfg := a.policy()
@@ -179,6 +180,7 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 			replacement = hash(c.NewPass, token(16))
 		}
 	}
+	recordDuration(ctx, "verify", verifyAt)
 	tx, e := a.db.Begin(ctx)
 	if e != nil {
 		dbfail(w, e)
@@ -272,8 +274,11 @@ func (a *App) lobby(ctx context.Context, u account) (hall, error) {
 }
 
 func (a *App) hallFor(ctx context.Context, u account, invite string) (hall, error) {
+	return a.hallQuery(ctx, u, invite, "")
+}
+func (a *App) hallQuery(ctx context.Context, u account, invite, code string) (hall, error) {
 	h := hall{Rooms: []hallRoom{}, People: []hallPlayer{}}
-	rows, e := a.db.Query(ctx, `SELECT r.doc, COALESCE((SELECT m.sid FROM members m WHERE m.room=r.id AND m.account=$1),'') FROM rooms r ORDER BY r.changed DESC`, u.ID)
+	rows, e := a.db.Query(ctx, `SELECT r.doc, COALESCE((SELECT m.sid FROM members m WHERE m.room=r.id AND m.account=$1),'') FROM rooms r WHERE $2::text='' OR r.code=$2 ORDER BY r.changed DESC`, u.ID, code)
 	if e != nil {
 		return h, e
 	}
@@ -294,7 +299,7 @@ func (a *App) hallFor(ctx context.Context, u account, invite string) (hall, erro
 		}
 		h.Rooms = append(h.Rooms, hallRoom{r.Title, r.Code, r.Members[r.Host-1].Name, phase, len(r.Members), c.N, len(r.Spectators), r.Locked, r.watchEnabled(), c.Twins, c.Lady, c.Early, mine != "", r.spectator(mine) >= 0, invite != "" && invite == r.Invite, r.seat(mine)})
 	}
-	if e = rows.Err(); e != nil {
+	if e = rows.Err(); e != nil || code != "" {
 		return h, e
 	}
 	rows, e = a.db.Query(ctx, `SELECT a.name,CASE WHEN r.id IS NULL OR (r.doc->>'HostAway'='true' AND r.doc->'Members'->((r.doc->>'Host')::int - 1)->>'Session'=m.sid) THEN '在大厅' WHEN r.doc->>'Phase' IN ('lobby','result') THEN '房间中' ELSE '游戏中' END

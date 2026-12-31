@@ -4,6 +4,7 @@ import { computed, ref, watch, nextTick, onUnmounted } from "vue";
 import {
   account,
   authenticate,
+  lookupRoom,
   operationHint,
   sessionCheck,
   needsPassword,
@@ -309,7 +310,15 @@ function back() {
     err.value = "";
   } else dismiss();
 }
-defineExpose({ modal, back, refreshing });
+const locating = ref(false);
+const entering = ref(false);
+watch([query, modal, refreshing], ([q, m, refresh], _, clean) => {
+  entering.value = !!refresh || !!q || ["create", "join", "number"].includes(m);
+  if (!entering.value) return;
+  const idle = setTimeout(() => (entering.value = false), 4500);
+  clean(() => clearTimeout(idle));
+});
+defineExpose({ modal, back, entering });
 const handoff = ref(false);
 async function returnSeat() {
   if (!table.value || !connected.value || working.value) return;
@@ -345,10 +354,57 @@ function normalizeCode(event: Event) {
     .replace(/[^A-Z0-9]/g, "")
     .slice(0, 8);
 }
+let lookup: AbortController | undefined;
+function cancelLookup() {
+  lookup?.abort();
+  lookup = undefined;
+  locating.value = false;
+}
+onUnmounted(cancelLookup);
+async function locate(code: string, open: boolean) {
+  cancelLookup();
+  const controller = (lookup = new AbortController());
+  locating.value = true;
+  try {
+    if (!rooms.value.some((r) => r.id === code))
+      await lookupRoom(code, controller.signal);
+    if (
+      controller.signal.aborted ||
+      !open ||
+      modal.value !== "number" ||
+      code !== number.value
+    )
+      return;
+    const r = rooms.value.find((x) => x.id === code);
+    if (r) openRoom(r);
+    else err.value = "房间不存在或房号已更换";
+  } catch (e) {
+    if (!controller.signal.aborted) {
+      const msg =
+        e instanceof Error && e.name === "Error"
+          ? e.message
+          : "查询超时，请重新查找";
+      if (open) err.value = msg;
+      else toast(msg);
+    }
+  } finally {
+    if (lookup === controller) cancelLookup();
+  }
+}
+watch([query, modal, me, number], ([q, m, user], _, clean) => {
+  cancelLookup();
+  if (m || !user || parked.value || !/^[a-z0-9]{8}$/i.test(q)) return;
+  const timer = setTimeout(() => void locate(q.toUpperCase(), false), 100);
+  clean(() => clearTimeout(timer));
+});
 function byNumber() {
-  const r = rooms.value.find((x) => x.id === number.value.toUpperCase());
-  if (r) openRoom(r);
-  else err.value = "房间不存在或房号已更换";
+  if (locating.value) return;
+  if (number.value.length !== 8) {
+    err.value = "请输入八位房号";
+    return;
+  }
+  err.value = "";
+  void locate(number.value, true);
 }
 function startCreate() {
   watchOnCreate.value = false;
@@ -691,7 +747,13 @@ watch(modal, async (v) => {
           </button>
           <div v-if="!matches.length" class="empty">
             <h3>
-              {{ rooms.length ? "没找到相符的房间" : "今晚的第一桌，等你开启" }}
+              {{
+                locating
+                  ? "正在查找圆桌…"
+                  : rooms.length
+                    ? "没找到相符的房间"
+                    : "今晚的第一桌，等你开启"
+              }}
             </h3>
             <button
               v-if="rooms.length"
@@ -777,7 +839,9 @@ watch(modal, async (v) => {
             /></label>
             <p class="error" v-if="err">{{ err }}</p>
             <div class="end">
-              <button class="primary cta"><span>查找房间</span></button>
+              <button class="primary cta" :disabled="locating">
+                <span>{{ locating ? "查找中…" : "查找房间" }}</span>
+              </button>
             </div>
           </form>
           <form v-if="modal === 'join'" class="arrival" @submit.prevent="join">

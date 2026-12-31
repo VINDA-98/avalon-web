@@ -42,6 +42,7 @@ type App struct {
 	seen                            map[string]time.Time
 	limits                          map[string]limit
 	streams                         map[chan bool]string
+	feeds                           map[chan bool]*roomFeed
 	offline                         map[string]time.Time
 	admin                           consoleState
 }
@@ -112,12 +113,16 @@ func (a *App) online(sid string, n int) bool {
 	defer a.mu.Unlock()
 	return sid != "" && time.Since(a.seen[sid]) < time.Duration(n)*time.Second
 }
-func (a *App) touch(s string) { a.mu.Lock(); a.seen[s] = time.Now(); a.mu.Unlock() }
-func (a *App) broadcast(ids map[string]bool) {
+func (a *App) touch(s string)                { a.mu.Lock(); a.seen[s] = time.Now(); a.mu.Unlock() }
+func (a *App) broadcast(ids map[string]bool) { a.publish(ids, nil) }
+func (a *App) publish(ids map[string]bool, r *Room) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for ch, sid := range a.streams {
 		if ids[sid] {
+			if f := a.feeds[ch]; f != nil {
+				f.offer(r)
+			}
 			select {
 			case ch <- true:
 			default:
@@ -155,12 +160,16 @@ func (a *App) stream(w http.ResponseWriter, q *http.Request, sid string) {
 	ch := make(chan bool, 1)
 	a.streams[ch] = sid
 	a.mu.Unlock()
-	defer func() { a.mu.Lock(); delete(a.streams, ch); a.mu.Unlock() }()
-	conn, e := websocket.Accept(w, q, nil)
+	defer func() { a.mu.Lock(); delete(a.streams, ch); delete(a.feeds, ch); a.mu.Unlock() }()
+	conn, e := websocket.Accept(w, q, &websocket.AcceptOptions{Subprotocols: []string{feedProtocol}})
 	if e != nil {
 		return
 	}
 	defer conn.CloseNow()
+	if conn.Subprotocol() == feedProtocol {
+		a.runFeed(q.Context(), conn, ch, sid)
+		return
+	}
 	ctx := conn.CloseRead(q.Context())
 	beat := time.NewTicker(15 * time.Second)
 	defer beat.Stop()
@@ -183,7 +192,16 @@ func (a *App) stream(w http.ResponseWriter, q *http.Request, sid string) {
 }
 func reply(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(v)
+	start := time.Now()
+	data, err := json.Marshal(v)
+	if err != nil {
+		fail(w, 500, "暂时无法读取，请重新同步")
+		return
+	}
+	if s, ok := w.(*responseStats); ok {
+		s.stats.encode.Store(time.Since(start).Microseconds())
+	}
+	_, _ = w.Write(append(data, '\n'))
 }
 func fail(w http.ResponseWriter, n int, s string) {
 	w.Header().Set("Content-Type", "application/json")
@@ -348,6 +366,25 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		fail(w, 401, "请重新登录")
 		return
 	}
+	// Exact lookup uses the same authenticated projection as the hall.
+	if path == "action" && c.Kind == "lookup" {
+		code := strings.ToUpper(strings.TrimSpace(c.Code))
+		if len(code) != 8 || strings.Trim(code, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "" {
+			fail(w, 400, "请填写完整房号")
+			return
+		}
+		if !a.permit("lookup:"+sid, 30) {
+			fail(w, 429, "查询过快，请稍后再试")
+			return
+		}
+		h, err := a.hallQuery(ctx, u, "", code)
+		if err != nil {
+			dbfail(w, err)
+			return
+		}
+		reply(w, h.Rooms)
+		return
+	}
 	if path == "peek" {
 		var room Room
 		e := a.db.QueryRow(ctx, "SELECT doc FROM rooms r JOIN members m ON m.room=r.id WHERE m.sid=$1 AND r.id=$2 AND EXISTS(SELECT FROM sessions WHERE sid=$1 AND revoked_at IS NULL)", sid, c.Room).Scan(&room)
@@ -388,12 +425,16 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			fail(w, 400, "密码不能为空或过长")
 			return
 		}
+		queued := time.Now()
 		select {
 		case a.slots <- struct{}{}:
+			recordQueue(ctx, queued)
 		case <-time.After(3 * time.Second):
+			recordQueue(ctx, queued)
 			fail(w, 429, "验证排队中，请稍后重试")
 			return
 		}
+		verifyAt := time.Now()
 		switch c.Kind {
 		case "create", "pass":
 			ok := c.Kind != "create" || validHash(c.Key, cfg.create)
@@ -418,6 +459,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 				return
 			}
 		}
+		recordDuration(ctx, "verify", verifyAt)
 	}
 	tx, e := a.db.Begin(ctx)
 	if e != nil {
@@ -517,11 +559,13 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		if !entry {
 			roomID = c.Room
 		}
+		lockAt := time.Now()
 		if entry {
 			e = tx.QueryRow(ctx, "SELECT doc FROM rooms WHERE id=$1 FOR UPDATE", roomID).Scan(&r)
 		} else {
 			e = tx.QueryRow(ctx, "SELECT doc FROM rooms WHERE id=$1 AND EXISTS(SELECT 1 FROM members WHERE room=$1 AND sid=$2) FOR UPDATE", roomID, sid).Scan(&r)
 		}
+		recordDuration(ctx, "room", lockAt)
 		if e != nil {
 			if errors.Is(e, pgx.ErrNoRows) {
 				fail(w, 403, "房间或席位已失效")
@@ -630,14 +674,22 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		dbfail(w, e)
 		return
 	}
+	commitAt := time.Now()
 	if e = tx.Commit(ctx); e != nil {
 		dbfail(w, e)
 		return
 	}
+	recordDuration(ctx, "commit", commitAt)
 	if c.Kind != "recover" {
 		a.touch(sid)
 	}
-	a.broadcast(old)
+	a.publish(old, &r)
+	if q.Header.Get("X-Avalon-Snapshot") == "1" && snapshotAction(c.Kind) {
+		if v := a.playerFrame(&r, sid, tab); v != nil {
+			reply(w, v)
+			return
+		}
+	}
 	reply(w, result)
 }
 func sliceRequests(req []Recovery, sid string, target int) []Recovery {

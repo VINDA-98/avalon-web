@@ -13,6 +13,12 @@ map $connections_active $avalon_cover_rate {
     ~^[0-3]$ 0;
     ~^[4-6]$ 72k;
 }
+# Cold portraits and dial sheets are large. Pace only this site's images,
+# never its authenticated state, private audio, or upgraded connections.
+map $connections_active $avalon_table_rate {
+    default 24k;
+    ~^[0-6]$ 0;
+}
 map "$uri:$http_upgrade" $avalon_upgrade {
     default "";
     ~*^/api/v1/events:websocket$ websocket;
@@ -122,6 +128,10 @@ server {
         try_files $uri =404;
         location ~ ^/assets/(duel|avalon)-[^/]+\.webp$ {
             limit_rate $avalon_cover_rate;
+            try_files $uri =404;
+        }
+        location ~ ^/assets/(roles|dial|flags)-[^/]+\.webp$ {
+            limit_rate $avalon_table_rate;
             try_files $uri =404;
         }
         location ~ \.js$ {

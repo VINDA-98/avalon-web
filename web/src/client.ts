@@ -300,29 +300,127 @@ export function name(i: number) {
   return p ? i + " " + p.Name : i + " 号";
 }
 export const list = (ns: number[] | null) => ns?.map(name).join("、") || "无";
+export const pendingDelivery = shallowRef<number[]>([]);
+let useLegacy = false;
+function acknowledge(ws: WebSocket, r: Table) {
+  if (
+    ws === socket &&
+    ws.readyState === 1 &&
+    ws.protocol === "avalon.v2" &&
+    r.Phase === "deal" &&
+    r.Control &&
+    !r.Spectating &&
+    !document.hidden
+  )
+    ws.send(JSON.stringify({ Game: r.Game, Stage: r.Stage }));
+}
+// Direct frames contain public table data for this controller only. They
+// cannot renew a session, take control or restore a tab in the background.
+function receive(r: Table, source: "stream" | "action", entering = false) {
+  const current = table.value;
+  if (
+    !account.value ||
+    !connected.value ||
+    document.hidden ||
+    changingSession.value ||
+    !r?.Control ||
+    r.Parked ||
+    r.Spectating ||
+    !Number.isSafeInteger(r.Rev)
+  )
+    return false;
+  if (current) {
+    if (
+      !current.Control ||
+      current.Parked ||
+      current.Spectating ||
+      current.ID !== r.ID
+    )
+      return false;
+    if (
+      r.Rev <= current.Rev ||
+      r.Game < current.Game ||
+      (r.Game === current.Game && r.Stage < current.Stage)
+    ) {
+      if (socket && current.Rev === r.Rev) acknowledge(socket, current);
+      return true;
+    }
+  } else if (!entering) return false;
+  if (!current) {
+    currentRead?.abort();
+    void reserveSeat(r.ID);
+    hall.value = { Rooms: [], People: [] };
+    bulletins.value = [];
+  }
+  const start = performance.now();
+  applyTable(r, { Account: account.value });
+  measure(source, start, { phase: r.Phase, rev: r.Rev });
+  // Pull room announcements independently of the entrance path.
+  if (!current) void sync();
+  return true;
+}
 function openWS() {
-  if (!table.value || socket || Date.now() < retryAt || document.hidden) return;
+  const room = table.value;
+  if (!room || socket || Date.now() < retryAt || document.hidden) return;
+  const direct =
+    !!room.Control && !room.Parked && !room.Spectating && !useLegacy;
   const ws = new WebSocket(
     (location.protocol === "https:" ? "wss" : "ws") +
       "://" +
       location.host +
       "/api/v1/events",
+    direct ? ["avalon.v2"] : [],
   );
   socket = ws;
   wsTime = Date.now();
+  let opened = false;
+  const hello = performance.now();
+  const watchdog = window.setTimeout(() => {
+    if (socket === ws && !opened) ws.close();
+  }, 5000);
   ws.onopen = () => {
     if (socket !== ws) return;
+    opened = true;
+    clearTimeout(watchdog);
     wait = 1000;
-    void sync();
+    measure("socket", hello, { direct: Number(ws.protocol === "avalon.v2") });
+    if (ws.protocol === "avalon.v2")
+      ws.send(JSON.stringify({ Room: room.ID, Tab: tab }));
+    else void sync();
   };
   ws.onmessage = (event) => {
-    if (socket !== ws) return;
+    if (socket !== ws || document.hidden) return;
     wsTime = Date.now();
-    if (event.data !== "heartbeat" || wsTime - last >= 24000) void sync();
+    if (event.data === "heartbeat") {
+      if (wsTime - last >= 24000) void sync();
+      return;
+    }
+    if (event.data === "update") {
+      void sync();
+      return;
+    }
+    try {
+      const msg = JSON.parse(event.data);
+      if (msg.Heartbeat) {
+        if (msg.Rev > (table.value?.Rev ?? -1) || wsTime - last >= 24000)
+          void sync();
+      } else if (Array.isArray(msg.Missing)) {
+        if (
+          host.value &&
+          table.value?.Phase === "deal" &&
+          table.value.Stage === msg.Stage
+        )
+          pendingDelivery.value = msg.Missing;
+      } else if (!receive(msg.View, "stream")) void sync();
+    } catch {
+      void sync();
+    }
   };
   ws.onclose = () => {
+    clearTimeout(watchdog);
     if (socket === ws) {
       socket = null;
+      if (direct && !opened) useLegacy = true;
       retryAt = Date.now() + wait + Math.random() * 400;
       wait = Math.min(15000, wait * 2);
       void sync();
@@ -410,7 +508,12 @@ async function request(
       ? 5500
       : path === "action" && changingSession.value
         ? 12000
-        : 10500;
+        : path === "view" &&
+            table.value &&
+            !table.value.Parked &&
+            !table.value.Spectating
+          ? 4300
+          : 10500;
   let timeout = window.setTimeout(
     () => {
       timedOut = true;
@@ -433,6 +536,7 @@ async function request(
           ? { "X-Recovery": recovery.value }
           : {}),
         ...(path === "view" && returning ? { "X-Resume": "1" } : {}),
+        ...(path === "action" ? { "X-Avalon-Snapshot": "1" } : {}),
         "X-CSRF": csrf,
         "Content-Type": "application/json",
       },
@@ -535,7 +639,137 @@ async function drain() {
     reading = undefined;
   }
 }
+function applyTable(
+  r: Table | null,
+  data: { Account: unknown; Closed?: boolean; PendingRecovery?: boolean },
+  checking = "",
+  target = "",
+) {
+  const old = table.value;
+  if (
+    old &&
+    (old.ID !== r?.ID ||
+      old.Stage !== r?.Stage ||
+      old.Control !== r?.Control ||
+      old.Host !== r?.Host ||
+      old.Parked !== r?.Parked ||
+      old.Done !== r?.Done ||
+      r.Paused !== old.Paused)
+  ) {
+    // Arrivals and departures reset ready status and bump Stage. Seats can
+    // renumber, so compare ownership rather than just the host's old index.
+    const isOwner = !!r && r.Host === r.Me;
+    const wasOwner = old.Host === old.Me;
+    const sameTable =
+      r &&
+      r.ID === old.ID &&
+      r.Control === old.Control &&
+      isOwner === wasOwner &&
+      r.Parked === old.Parked &&
+      r.Game === old.Game &&
+      r.Paused === old.Paused;
+    const rosterChange =
+      old.Phase === "lobby" &&
+      r?.Phase === "lobby" &&
+      ((panel.value === "invite" && !!r.Invite) ||
+        (panel.value === "depart" && isOwner) ||
+        (panel.value === "confirm" && confirmingLeave.value));
+    if (
+      !sameTable ||
+      (!rosterChange && !["history", "latest"].includes(panel.value))
+    )
+      hide();
+    if (!r && !busy.value && data.Account && !data.Closed)
+      toast("本桌已结束或座位已变更，已返回大厅");
+    if (r && wasOwner && !isOwner) toast("管理权已移交，可从左上角返回大厅");
+    if (r && old.Stage !== r.Stage)
+      document.getElementById("screen")?.scrollTo(0, 0);
+  }
+  if (
+    r &&
+    old &&
+    r.ID === old.ID &&
+    r.Game === old.Game &&
+    r.NoticeRev &&
+    r.NoticeRev !== old.NoticeRev &&
+    r.Notice &&
+    !panel.value
+  )
+    toast(r.Notice);
+  if (panel.value === "invite" && !r?.Invite) hide();
+  if (
+    old?.ID !== r?.ID ||
+    old?.Stage !== r?.Stage ||
+    old?.Control !== r?.Control ||
+    old?.Host !== r?.Host
+  )
+    pendingDelivery.value = [];
+  if (
+    socket &&
+    (!r ||
+      old?.ID !== r.ID ||
+      old?.Control !== r.Control ||
+      old?.Parked !== r.Parked ||
+      old?.Spectating !== r.Spectating)
+  ) {
+    const ws = socket;
+    socket = null;
+    ws.close();
+    retryAt = 0;
+  }
+  if (r && (old?.Phase !== r.Phase || old?.Game !== r.Game))
+    measure("phase", performance.now(), { phase: r.Phase, rev: r.Rev });
+  table.value = r;
+  if (socket && r) acknowledge(socket, r);
+  if (
+    !r &&
+    checking &&
+    recovery.value === checking &&
+    data.PendingRecovery === false
+  ) {
+    recovery.value = "";
+    until.value = 0;
+    toast("换机申请已失效，请重新申请");
+  }
+  if (
+    !r &&
+    data.Account &&
+    invite.value &&
+    target === invite.value &&
+    !hall.value.Rooms.some((room) => room.Invited)
+  ) {
+    forgetInvite();
+    toast("邀请已失效，请在大厅重新选择");
+  }
+  if (
+    old &&
+    r &&
+    r.ID === old.ID &&
+    !r.Spectating &&
+    old.Control &&
+    r.Control
+  ) {
+    const before = old.Spectators ?? [],
+      after = r.Spectators ?? [];
+    if (before.length !== after.length && panel.value !== "spectators")
+      toast(
+        !r.WatchEnabled
+          ? "房主已关闭观战"
+          : (after.length > before.length ? "有人加入观战" : "有人离开观战") +
+              " · 观战 " +
+              after.length +
+              "/" +
+              limits.value.Watchers,
+      );
+  }
+  if (r) {
+    if (invite.value) forgetInvite();
+    recovery.value = "";
+    openWS();
+  }
+}
 async function readView() {
+  const requestedAt = table.value;
   const readingNow = (currentRead = new AbortController());
   const view = () =>
     request("view", undefined, undefined, undefined, readingNow.signal);
@@ -576,12 +810,15 @@ async function readView() {
         data = await request("view");
       }
     }
-    const r: Table | null = data.View,
-      old = table.value;
-    if (document.hidden) return;
+    const r: Table | null = data.View;
+    const outdated = () =>
+      document.hidden ||
+      readingNow.signal.aborted ||
+      !!(r && table.value?.ID === r.ID && r.Rev < table.value.Rev);
+    if (outdated()) return;
     if (r?.Control) await reserveSeat(r.ID);
     else releaseSeat();
-    if (document.hidden) return;
+    if (outdated()) return;
     initialFailure.value = false;
     csrf = data.CSRF;
     if (data.Limits) limits.value = data.Limits;
@@ -599,108 +836,7 @@ async function readView() {
     if (data.Closed) toast("房间已由管理员解散，已返回大厅");
     hall.value = data.Hall || { Rooms: [], People: [] };
 
-    if (
-      old &&
-      (old.ID !== r?.ID ||
-        old.Stage !== r?.Stage ||
-        old.Control !== r?.Control ||
-        old.Host !== r?.Host ||
-        old.Parked !== r?.Parked ||
-        old.Done !== r?.Done ||
-        r.Paused !== old.Paused)
-    ) {
-      // Arrivals and departures reset ready status and bump Stage. Seats can
-      // renumber, so compare ownership rather than just the host's old index.
-      const isOwner = !!r && r.Host === r.Me;
-      const wasOwner = old.Host === old.Me;
-      const sameTable =
-        r &&
-        r.ID === old.ID &&
-        r.Control === old.Control &&
-        isOwner === wasOwner &&
-        r.Parked === old.Parked &&
-        r.Game === old.Game &&
-        r.Paused === old.Paused;
-      const rosterChange =
-        old.Phase === "lobby" &&
-        r?.Phase === "lobby" &&
-        ((panel.value === "invite" && !!r.Invite) ||
-          (panel.value === "depart" && isOwner) ||
-          (panel.value === "confirm" && confirmingLeave.value));
-      if (
-        !sameTable ||
-        (!rosterChange && !["history", "latest"].includes(panel.value))
-      )
-        hide();
-      if (!r && !busy.value && data.Account && !data.Closed)
-        toast("本桌已结束或座位已变更，已返回大厅");
-      if (r && wasOwner && !isOwner) toast("管理权已移交，可从左上角返回大厅");
-      if (r && old.Stage !== r.Stage)
-        document.getElementById("screen")?.scrollTo(0, 0);
-    }
-    if (
-      r &&
-      old &&
-      r.ID === old.ID &&
-      r.Game === old.Game &&
-      r.NoticeRev &&
-      r.NoticeRev !== old.NoticeRev &&
-      r.Notice &&
-      !panel.value
-    )
-      toast(r.Notice);
-    if (panel.value === "invite" && !r?.Invite) hide();
-    table.value = r;
-    if (
-      !r &&
-      checking &&
-      recovery.value === checking &&
-      data.PendingRecovery === false
-    ) {
-      recovery.value = "";
-      until.value = 0;
-      toast("换机申请已失效，请重新申请");
-    }
-    if (
-      !r &&
-      data.Account &&
-      invite.value &&
-      target === invite.value &&
-      !hall.value.Rooms.some((room) => room.Invited)
-    ) {
-      forgetInvite();
-      toast("邀请已失效，请在大厅重新选择");
-    }
-    if (
-      old &&
-      r &&
-      r.ID === old.ID &&
-      !r.Spectating &&
-      old.Control &&
-      r.Control
-    ) {
-      const before = old.Spectators ?? [],
-        after = r.Spectators ?? [];
-      if (before.length !== after.length && panel.value !== "spectators")
-        toast(
-          !r.WatchEnabled
-            ? "房主已关闭观战"
-            : (after.length > before.length ? "有人加入观战" : "有人离开观战") +
-                " · 观战 " +
-                after.length +
-                "/" +
-                limits.value.Watchers,
-        );
-    }
-    if (r) {
-      if (invite.value) forgetInvite();
-      recovery.value = "";
-      openWS();
-    } else if (socket) {
-      const ws = socket;
-      socket = null;
-      ws.close();
-    }
+    applyTable(r, data, checking, target);
     if (
       sessionCheck.value &&
       !busy.value &&
@@ -714,6 +850,18 @@ async function readView() {
     last = Date.now();
   } catch {
     if (readingNow.signal.aborted) return;
+    // A failed old presence check must not take a newly delivered table
+    // offline or close its current ballot. The next poll still validates auth.
+    if (
+      requestedAt &&
+      table.value?.ID === requestedAt.ID &&
+      table.value.Rev > requestedAt.Rev &&
+      connected.value &&
+      !sessionCheck.value
+    ) {
+      last = Date.now();
+      return;
+    }
     cover();
     if (["invite", "audio", "depart"].includes(panel.value)) hide();
     connected.value = false;
@@ -809,6 +957,24 @@ export async function authenticate(
   }
 }
 
+export async function lookupRoom(code: string, signal: AbortSignal) {
+  const rooms: HallRoom[] = await request(
+    "action",
+    { Kind: "lookup", Code: code },
+    undefined,
+    undefined,
+    signal,
+  );
+  if (signal.aborted || !account.value || table.value || !Array.isArray(rooms))
+    return;
+  const room = rooms.find((x) => x.Code === code);
+  if (room)
+    hall.value = {
+      ...hall.value,
+      Rooms: [room, ...hall.value.Rooms.filter((x) => x.Code !== code)],
+    };
+  return room;
+}
 export async function act(kind: string, args: object = {}) {
   if (busy.value || !connected.value) return false;
   if (["vote", "mission", "early", "read", "deal"].includes(kind)) cover();
@@ -862,7 +1028,11 @@ export async function act(kind: string, args: object = {}) {
       !(kind === "watchMode" && panel.value === "spectators")
     )
       hide();
-    await sync();
+    if (
+      !res?.View ||
+      !receive(res.View, "action", !t && (kind === "create" || kind === "join"))
+    )
+      await sync();
     return true;
   } catch (e) {
     if (stillAtSource()) cover();

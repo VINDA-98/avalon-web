@@ -4,11 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestLastBallotRetry(t *testing.T) {
@@ -54,6 +59,33 @@ func TestLastBallotRetry(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer db.Exec(ctx, "DELETE FROM rooms WHERE id=$1", r.ID)
+	srv := httptest.NewServer(app.routes())
+	defer srv.Close()
+	app.origin = srv.URL
+	live, stop := context.WithTimeout(ctx, 12*time.Second)
+	defer stop()
+	header := http.Header{}
+	header.Set("Cookie", "avalon="+raw+"."+sign(app.pepper, "cookie"+raw))
+	header.Set("Origin", srv.URL)
+	ws, _, err := websocket.Dial(live, "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/v1/events", &websocket.DialOptions{HTTPHeader: header, Subprotocols: []string{feedProtocol}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	if err = wsjson.Write(live, ws, map[string]string{"Room": r.ID, "Tab": tab}); err != nil {
+		t.Fatal(err)
+	}
+	checkFrame := func(phase string, rev int) {
+		t.Helper()
+		var msg playerUpdate
+		if err := wsjson.Read(live, ws, &msg); err != nil {
+			t.Fatal(err)
+		}
+		if msg.View == nil || msg.View.Rev != rev || msg.View.Phase != phase || msg.View.Me != 8 || msg.View.Members[7].Role != "" {
+			t.Fatal("incorrect projected frame")
+		}
+	}
+	checkFrame("vote", r.Rev)
 	cmd := Command{Op: token(20), Kind: "vote", Value: false, Room: r.ID, Stage: r.Stage}
 	post := func(body Command, tab string) int {
 		payload, _ := json.Marshal(body)
@@ -80,6 +112,7 @@ func TestLastBallotRetry(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+	checkFrame("mission", r.Rev+1)
 	cmd.Op = token(20)
 	if post(cmd, tab) != 409 {
 		t.Fatal("stale command accepted")

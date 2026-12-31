@@ -29,7 +29,7 @@ const castle = useScenes(
     !loaded.value ||
     changingSession.value ||
     sessionCheck.value === "logout" ||
-    (!atTable.value && (busy.value || entry.value?.refreshing))
+    (!atTable.value && (busy.value || entry.value?.entering))
       ? ""
       : account.value || table.value
         ? "hall"

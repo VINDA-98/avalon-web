@@ -249,7 +249,11 @@ function prepare(gesture = false) {
         decoded.value = true;
         sound.buffering = false;
         measure("ready", started, { packs: 2 });
-        await current.background();
+        // Reserve the first idle window for arrivals and the room bundle.
+        // get() still services a real cue immediately, sharing any pending work.
+        if (table.value?.Phase === "lobby" && performance.now() - started > 900)
+          await new Promise((resolve) => setTimeout(resolve, 1800));
+        if (current === session) await current.background();
       } catch {
         if (current !== session) return;
         current.close();

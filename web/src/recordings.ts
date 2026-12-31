@@ -42,7 +42,7 @@ watch(
     } catch {}
     setCleared(cleared);
   },
-  { flush: "sync", immediate:true },
+  { flush: "sync", immediate: true },
 );
 type Metadata = { used: number; bytes: number };
 const metaKey = (id: Part) => "info:" + id;
@@ -396,6 +396,7 @@ export class RecordingSession {
   async background() {
     if (cacheState.cleared) return;
     for (const id of ["C", "D", "E"] as const) {
+      if (id !== "C") await new Promise((resolve) => setTimeout(resolve, 180));
       if (this.signal.aborted || cacheState.cleared) return;
       try {
         await this.get(id);

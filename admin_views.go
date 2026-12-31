@@ -33,6 +33,20 @@ func (s *responseStats) WriteHeader(code int) {
 	// Internal only. The public proxy strips these two response headers.
 	s.Header().Set("X-Avalon-Pool-Us", strconv.FormatInt(s.stats.pool.Load(), 10))
 	s.Header().Set("X-Avalon-Queue-Us", strconv.FormatInt(s.stats.queue.Load(), 10))
+	// Same-origin, duration-only. SQL can overlap verification and room locking.
+	if code < 400 {
+		t := s.stats
+		for _, metric := range []struct {
+			name string
+			us   int64
+		}{
+			{"pool", t.pool.Load()}, {"queue", t.queue.Load()}, {"sql", t.sql.Load()}, {"verify", t.verify.Load()}, {"lock", t.lock.Load()}, {"commit", t.commit.Load()}, {"encode", t.encode.Load()},
+		} {
+			if metric.us > 0 {
+				s.Header().Add("Server-Timing", metric.name+";dur="+strconv.FormatFloat(float64(metric.us)/1000, 'f', 2, 64))
+			}
+		}
+	}
 	if code >= 500 {
 		s.app.admin.failures.Add(1)
 	}

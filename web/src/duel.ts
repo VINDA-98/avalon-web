@@ -107,7 +107,14 @@ function scene(name: string, url: string) {
     clearTimeout(timer);
     if (!desired || document.hidden || !navigator.onLine) {
       // Don't throw away the last few packets of a nearly complete image.
-      if (fraction < 0.88 || !navigator.onLine) active?.abort("retired");
+      // Let a running castle transfer finish across hall/search/seat changes.
+      // Aborting a shared HTTP/2 stream wastes bytes and can stall the next read.
+      if (
+        !navigator.onLine ||
+        (fraction < 0.88 &&
+          (fraction === 0 || document.hidden || name === "duel"))
+      )
+        active?.abort("retired");
       return;
     }
     attempt = 0;
@@ -117,9 +124,11 @@ function scene(name: string, url: string) {
     const cost =
       performance.getEntriesByName("avalon.interactive")[0]?.duration ?? 0;
     const delay =
-      afterSession && cost > 1400
-        ? 1650 + Math.random() * 750
-        : 350 + Math.random() * 450;
+      name === "castle" && cost > 1400
+        ? 6500 + Math.random() * 2200
+        : afterSession && cost > 1400
+          ? 1650 + Math.random() * 750
+          : 350 + Math.random() * 450;
     timer = window.setTimeout(load, warm ? 0 : delay);
   }
   // Leave the connection available when a returning player fills both

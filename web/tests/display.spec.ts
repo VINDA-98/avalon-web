@@ -122,12 +122,14 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
   state.Config.N = 8;
   state.Phase = "early";
   await page.setViewportSize({ width: 320, height: 620 });
-  let retries = 0;
-  await page.route("**/roles*.webp?retry=*", (r) => {
+  let retries = -1;
+  // Retries must reuse the canonical URL so the successful transfer can
+  // populate the ordinary fingerprinted cache for the next visit.
+  await page.route("**/roles*.webp", (r) => {
+    if (r.request().resourceType() !== "fetch") return r.continue();
     retries++;
-    return retries === 1 ? r.abort("failed") : r.continue();
+    return retries < 2 ? r.abort("failed") : r.continue();
   });
-  await page.route("**/roles*.webp", (r) => r.abort());
   const art = page.waitForRequest("**/roles*.webp", { timeout: 5000 });
   await page.goto(origin);
   await art;

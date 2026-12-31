@@ -346,10 +346,21 @@ watch(
     const seat = t.value;
     if (!room || !seat || seat.Spectating || seat.Parked) return;
     const guest = seat.Me !== seat.Host;
-    const stagger = guest ? seat.Me * 150 : 0;
-    const wait = lobby && (preparing || guest) ? 8500 : 0;
+    const stagger = guest ? seat.Me * 220 : 0;
+    const slow =
+      (performance.getEntriesByName("avalon.interactive")[0]?.duration ?? 0) >
+      1400;
+    const wait = lobby
+      ? guest
+        ? 14500
+        : preparing
+          ? 8500
+          : slow
+            ? 9600
+            : 0
+      : 0;
     const timers = [portraits, roundArt].map((art, i) => {
-      const delay = art.seen() ? 0 : wait + stagger + i * (guest ? 850 : 0);
+      const delay = art.seen() ? 0 : wait + stagger + i * (guest ? 3600 : 1800);
       return setTimeout(() => void art.load(), delay);
     });
     cleanup(() => timers.forEach(clearTimeout));

@@ -25,7 +25,7 @@
 超管手机          ── 独立验证 ───────>  管理接口 ──> 运行摘要与审计
 ~~~
 
-HTTP 负责所有写入，WebSocket 只下发更新通知和心跳。浏览器收到通知后拉取自己的最新视图，合并短时间内多次提醒。WebSocket 不通时每 3 秒走一次带版本号的 HTTPS 同步。网络恢复以服务器状态为准。屏幕进入后台时停止显示机密，回前台主动同步，不依赖浏览器倒计时。参考 [MDN 页面可见性](https://developer.mozilla.org/en-US/docs/Web/API/Page_Visibility_API)。
+HTTP 负责所有游戏写入。玩家控制页通过 WebSocket 收取事务提交后的席位视图，发牌送达回执只用于重发和提示，不代表查看或确认身份。旧版和观战页收到通知后重新拉取自己的视图。连接异常时回退至 HTTPS 读取，网络恢复以服务器状态为准。屏幕进入后台时停止显示机密，回前台主动同步，不依赖浏览器倒计时。参考 [MDN 页面可见性](https://developer.mozilla.org/en-US/docs/Web/API/Page_Visibility_API)。
 
 ## 2　服务端状态如何推进
 

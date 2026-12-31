@@ -4,6 +4,8 @@ import { ref, computed, watch, onUnmounted, nextTick } from "vue";
 import {
   table,
   host,
+  pendingDelivery,
+  sync,
   act,
   peek as privateView,
   toast,
@@ -178,6 +180,37 @@ const active = computed(() =>
 );
 const doneCount = computed(() => s.value.people.filter((p) => p.ready).length);
 const ready = computed(() => t.value.Members[me.value - 1].Ready);
+const delayedDeal = ref(false);
+// Two bounded reads cover a silent socket around the only hand-off where
+// every phone is waiting for the host. Never replay "ready" or "start".
+watch(
+  () =>
+    lobby.value &&
+    !host.value &&
+    !guest.value &&
+    t.value.Control &&
+    !t.value.Paused &&
+    ready.value &&
+    doneCount.value === seats.value &&
+    connected.value,
+  (waiting, _, cleanup) => {
+    delayedDeal.value = false;
+    if (!waiting) return;
+    const first = setTimeout(() => void sync(), 3200 + me.value * 85);
+    const next = setTimeout(
+      () => {
+        delayedDeal.value = true;
+        void sync();
+      },
+      8000 + me.value * 120,
+    );
+    cleanup(() => {
+      clearTimeout(first);
+      clearTimeout(next);
+    });
+  },
+  { immediate: true },
+);
 const seatAlert = computed(() => {
   if (!lobby.value || !host.value || !t.value.Control) return "";
   const left = t.value.Members.flatMap((p, i) => (p.Left ? [i + 1] : []));
@@ -1137,6 +1170,9 @@ watch(
             查看记录
           </button>
           <template v-else-if="lobby">
+            <button v-if="delayedDeal" class="textaction" @click="sync()">
+              同步进度
+            </button>
             <button
               v-if="host"
               class="textaction"
@@ -1384,6 +1420,12 @@ watch(
           </button>
           <small class="helper">请遮住屏幕，独自查看</small>
         </template>
+        <small
+          v-if="host && pendingDelivery.length"
+          class="helper"
+          role="status"
+          >正在同步 {{ pendingDelivery.join("、") }} 号位</small
+        >
       </main>
     </template>
     <div v-if="strike && finished && mayReveal" class="finale" role="status">
