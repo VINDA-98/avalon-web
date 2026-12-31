@@ -345,14 +345,21 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         await expect(livePreview).toHaveCount(0);
         const trigger = select(host, "身份");
         await expect(trigger).toBeEnabled();
+        const identityPanel = host.locator('[data-panel="identity"]');
+        await expect(identityPanel).toHaveCount(0);
         await trigger.hover();
         const rect = await trigger.boundingBox();
         await host.mouse.move(rect!.x + 10, rect!.y + 12);
         await host.mouse.down();
-        await expect(host.locator(".card b")).toBeVisible();
+        await expect(
+          identityPanel.locator("[data-private] b").first(),
+        ).toBeInViewport();
         await host.mouse.up();
-        await expect(host.locator(".card b")).toHaveCount(0);
-        await host.waitForTimeout(400);
+        await expect(
+          identityPanel.locator("[data-private]").first(),
+        ).toBeHidden();
+        await expect(identityPanel).toHaveCount(0);
+        await trigger.click({ trial: true });
         await click(host, "身份");
         await expect(host.locator(".card b")).not.toBeEmpty();
         await host.evaluate(() => window.dispatchEvent(new Event("blur")));

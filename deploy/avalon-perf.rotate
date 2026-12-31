@@ -1,0 +1,9 @@
+/var/log/nginx/avalon-perf.stats {
+    daily
+    maxsize 2M
+    rotate 3
+    missingok
+    notifempty
+    compress
+    copytruncate
+}

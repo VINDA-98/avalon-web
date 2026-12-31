@@ -6,7 +6,6 @@ import {
   host,
   act,
   peek as privateView,
-  cover,
   toast,
   show,
   busy,
@@ -455,53 +454,80 @@ const helper = computed(() => {
       );
   }
 });
-// A completed hold must not double as a tap. A fresh pointerdown or a
-// keyboard activation can always open the identity again without waiting.
-let consumedHold = false;
+// A tap belongs to a single pointer sequence. Losing focus, the seat or
+// the current stage invalidates both the hold and its compatibility click.
+let allowTap = false;
 let endHold: (() => void) | undefined;
-onUnmounted(() => endHold?.());
-function hold(e: PointerEvent) {
-  if (e.button !== 0 || !e.isPrimary || busy.value || blocked.value) return;
+function cancelGesture() {
+  allowTap = false;
   endHold?.();
-  consumedHold = false;
+}
+watch(
+  () =>
+    [
+      table.value?.ID,
+      table.value?.Game,
+      table.value?.Stage,
+      table.value?.Control,
+      table.value?.Done,
+      table.value?.Paused,
+      connected.value,
+    ].join(":"),
+  cancelGesture,
+  { flush: "sync" },
+);
+onUnmounted(cancelGesture);
+function hold(e: PointerEvent) {
+  if (
+    e.button !== 0 ||
+    !e.isPrimary ||
+    busy.value ||
+    blocked.value ||
+    panel.value
+  )
+    return;
+  cancelGesture();
   const trigger = e.currentTarget as HTMLButtonElement;
   trigger.setPointerCapture?.(e.pointerId);
-  const phase = t.value.Stage;
-  let showing = false;
+  const listeners = new AbortController();
+  const options = { capture: true, signal: listeners.signal };
+  let release: (() => void) | undefined;
   const delay = window.setTimeout(() => {
     if (
       !trigger.isConnected ||
-      phase !== table.value?.Stage ||
       document.hidden ||
-      !!panel.value ||
+      panel.value ||
       busy.value ||
       blocked.value
     )
-      return;
-    showing = true;
-    identity();
+      return cancelGesture();
+    release = privateView();
   }, 245);
-  const finish = (up?: Event) => {
-    if (up instanceof PointerEvent && up.pointerId !== e.pointerId) return;
+  function finish(event?: Event) {
+    if (event instanceof PointerEvent && event.pointerId !== e.pointerId)
+      return;
     endHold = undefined;
     clearTimeout(delay);
-    trigger.removeEventListener("lostpointercapture", finish);
-    window.removeEventListener("pointerup", finish, true);
-    window.removeEventListener("pointercancel", finish, true);
-    window.removeEventListener("blur", finish, false);
-    if (showing) {
-      consumedHold = true;
-      cover();
-    }
-  };
+    listeners.abort();
+    allowTap =
+      !release &&
+      event?.type === "pointerup" &&
+      event.timeStamp - e.timeStamp < 245 &&
+      !document.hidden &&
+      !panel.value;
+    release?.();
+  }
   endHold = finish;
-  trigger.addEventListener("lostpointercapture", finish);
-  window.addEventListener("pointerup", finish, true);
-  window.addEventListener("pointercancel", finish, true);
-  window.addEventListener("blur", finish, false);
+  trigger.addEventListener("lostpointercapture", finish, options);
+  window.addEventListener("blur", finish, { signal: listeners.signal });
+  for (const type of ["pointerup", "pointercancel", "pagehide", "offline"])
+    window.addEventListener(type, finish, options);
+  document.addEventListener("visibilitychange", finish, options);
 }
 function peek(event: MouseEvent) {
-  if (!consumedHold || event.detail === 0) identity();
+  const ok = allowTap || event.detail === 0;
+  allowTap = false;
+  if (ok && !document.hidden && !panel.value) identity();
 }
 function description(n: number) {
   return [

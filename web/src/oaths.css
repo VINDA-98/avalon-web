@@ -1,5 +1,14 @@
 /* Private decisions share the table's gold trim. The entire viewport remains
    covered, even when only a single legal mission action is available. */
+/* The neutral shell may fade. A retired decision must never show its contents. */
+.van-popup .sheet[inert] .content,
+.van-popup .sheet[inert] [data-private],
+.van-popup[class*="-leave-active"] .oathSheet .content {
+  visibility: hidden !important;
+}
+.van-popup[class*="-leave-active"] .sheet {
+  pointer-events: none;
+}
 .court .van-popup.oathPopup {
   height: 100dvh;
   max-width: none;

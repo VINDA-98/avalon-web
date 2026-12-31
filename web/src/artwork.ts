@@ -24,11 +24,12 @@ function artwork(name: string, url: string) {
     loading = false;
   async function load() {
     requested = true;
-    if (src.value || loading) return;
+    if (src.value || loading || document.hidden || !navigator.onLine) return;
     loading = true;
     for (const [attempt, delay] of [0, 600, 1800, 4000].entries()) {
       if (delay)
         await new Promise((r) => setTimeout(r, delay + Math.random() * 280));
+      if (document.hidden || !navigator.onLine) break;
       cameOnline = false;
       const start = performance.now();
       const abort = new AbortController();
@@ -100,6 +101,9 @@ function artwork(name: string, url: string) {
     loading = false;
     if (cameOnline && !src.value) void load();
   }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && requested && !src.value) void load();
+  });
   window.addEventListener("online", () => {
     cameOnline = true;
     if (requested && !src.value) void load();

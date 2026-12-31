@@ -26,7 +26,7 @@ test("early session is consumed once, retries a failed cover, and leaves room mo
     await r.fulfill({ json: { Account: null, View: null } });
   });
   await page.route("**/duel.webp*", async (r) => {
-    if (r.request().resourceType() === "image" && ++images === 1)
+    if (r.request().resourceType() === "fetch" && ++images === 1)
       return r.abort();
     await r.continue();
   });
@@ -34,10 +34,7 @@ test("early session is consumed once, retries a failed cover, and leaves room mo
   await page.getByRole("button", { name: "注册", exact: true }).tap();
   await expect(page.locator(".invitation")).toBeVisible();
   await expect.poll(() => images).toBe(2);
-  await expect(page.locator(".duel")).toHaveCSS(
-    "background-image",
-    /duel\.webp\?retry=1/,
-  );
+  await expect(page.locator(".duel")).toHaveCSS("background-image", /blob:/);
   expect(reads).toBe(1);
   expect(unexpected).toEqual([]);
   await expect(

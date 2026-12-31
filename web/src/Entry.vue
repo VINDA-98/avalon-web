@@ -3,6 +3,9 @@ import { limits } from "./client";
 import { computed, ref, watch, nextTick, onUnmounted } from "vue";
 import {
   account,
+  authenticate,
+  operationHint,
+  sessionCheck,
   needsPassword,
   table,
   parked,
@@ -29,7 +32,7 @@ import HouseMark from "./HouseMark.vue";
 import Emblem from "./Emblem.vue";
 import Secret from "./PassInput.vue";
 import { delayed } from "./lazy";
-import { useDuel } from "./duel";
+import { duelArt as duel } from "./duel";
 const Rules = delayed(() => import("./Rules.vue"));
 const Guide = delayed(() => import("./GuidePanel.vue"));
 import {
@@ -67,7 +70,7 @@ function resetPasswordForm() {
 const me = computed(() => account.value?.Name || "");
 const people = computed(() => hall.value.People.map((x) => [x.Name, x.Status]));
 const screen = computed(() => (me.value ? "hall" : "auth"));
-const duel = useDuel(screen);
+
 const rooms = computed(() =>
   hall.value.Rooms.map((x: HallRoom) => {
     const spec = [
@@ -232,13 +235,6 @@ function home() {
 }
 async function auth() {
   if (working.value || accountCool.value) return;
-  if (!connected.value) {
-    await sync();
-    if (!connected.value) {
-      err.value = "网络未连接，请稍后重试";
-      return;
-    }
-  }
   const name = form.value.name.trim().normalize("NFKC"),
     { pass, code } = form.value,
     reg = authTab.value === "注册";
@@ -259,7 +255,7 @@ async function auth() {
     err.value = "请填写两次一致的新密码";
     return;
   }
-  const ok = await act(
+  const ok = await authenticate(
     reg ? "register" : "login",
     {
       Name: name,
@@ -268,7 +264,8 @@ async function auth() {
       ...(needsPassword.value ? { NewPass: replacement.value } : {}),
     },
     async () => {
-      form.value = { name: "", pass: "", code: "" };
+      form.value.pass = "";
+      form.value.code = "";
       resetPasswordForm();
       unlocking.value = true;
       if (!quiet.value)
@@ -402,11 +399,12 @@ async function join() {
   } else if (recovery.value) show("recover");
 }
 async function logout() {
-  if (await act("logout")) {
+  if (await authenticate("logout")) {
     modal.value = "";
     forgetInvite();
     authMode("登录");
-    home();
+    filter.value = "全部";
+    window.scrollTo(0, 0);
   } else err.value = rejection.value;
 }
 watch(
@@ -415,6 +413,7 @@ watch(
     door.value = "";
     watchCode.value = "";
     modal.value = "";
+    if (me.value) form.value = { name: "", pass: "", code: "" };
     if (me.value && invited.value)
       openRoom(rooms.value.find((r) => r.id === invited.value));
     if (!me.value) {
@@ -554,14 +553,17 @@ watch(modal, async (v) => {
           <button
             class="cta primary"
             type="submit"
-            :disabled="working || accountCool > 0"
+            :disabled="working || !!sessionCheck || accountCool > 0"
           >
             <Ornament kind="trim" /><span>{{
-              unlocking
-                ? "开启圆桌"
-                : authTab === "登录"
-                  ? "进入大厅"
-                  : "注册并进入"
+              operationHint ||
+              (sessionCheck
+                ? "正在核对登录状态…"
+                : unlocking
+                  ? "开启圆桌"
+                  : authTab === "登录"
+                    ? "进入大厅"
+                    : "注册并进入")
             }}</span
             ><Ornament kind="trim" />
           </button>
@@ -955,7 +957,7 @@ watch(modal, async (v) => {
               已保留房主座位，移交并退房或解散后可退出登录。
             </p>
             <button v-else class="line" @click="logout" :disabled="working">
-              退出登录<LogOut :size="17" />
+              {{ operationHint || "退出登录" }}<LogOut :size="17" />
             </button>
             <p class="error" v-if="err">{{ err }}</p></template
           >

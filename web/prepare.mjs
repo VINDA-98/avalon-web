@@ -17,3 +17,8 @@ await sharp(new URL("./src/duel.webp", import.meta.url).pathname)
   .resize(48)
   .webp({ quality: 45 })
   .toFile(new URL("./src/duel-preview.webp", import.meta.url).pathname);
+
+await sharp(new URL("./src/avalon.webp", import.meta.url).pathname)
+  .resize(48)
+  .webp({ quality: 45 })
+  .toFile(new URL("./src/castle-preview.webp", import.meta.url).pathname);

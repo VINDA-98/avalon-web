@@ -1,63 +1,133 @@
 import { ref, watch, type ComputedRef } from "vue";
-import url from "./duel.webp";
+import duel from "./duel.webp";
+import castle from "./avalon.webp";
 import { measure } from "./timing";
 
-// Decode without blocking input. The full image replaces the tiny preview only
-// after a successful decode. A failed transfer can be retried without reloading.
-export function useDuel(screen: ComputedRef<string>) {
+// A single checked download per original. Only public, fingerprinted art is
+// kept for the lifetime of this document. The normal HTTP cache handles reloads.
+function scene(name: string, url: string) {
   const art = ref("");
+  let desired = false,
+    attempt = 0,
+    timer = 0;
+  let active: AbortController | undefined;
+  let fraction = 0;
+  async function load() {
+    if (!desired || document.hidden || !navigator.onLine || active || art.value)
+      return;
+    const start = performance.now();
+    const controller = (active = new AbortController());
+    fraction = 0;
+    let idle = 0;
+    const progress = () => {
+      clearTimeout(idle);
+      idle = window.setTimeout(() => controller.abort("timeout"), 16000);
+    };
+    progress();
+    let size = 0,
+      objectURL = "";
+    try {
+      const res = await fetch(url, {
+        signal: controller.signal,
+        priority: "low",
+        cache: attempt ? "reload" : "default",
+      });
+      if (!res.ok) throw Error();
+      const total = Number(res.headers.get("content-length"));
+      const parts: BlobPart[] = [];
+      if (res.body) {
+        const reader = res.body.getReader();
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          progress();
+          size += value.length;
+          if (total > 0) fraction = size / total;
+          parts.push(value as Uint8Array<ArrayBuffer>);
+        }
+      } else {
+        const bytes = await res.blob();
+        parts.push(bytes);
+        size = bytes.size;
+      }
+      clearTimeout(idle);
+      if (
+        !size ||
+        (total && !res.headers.has("content-encoding") && total !== size)
+      )
+        throw Error();
+      objectURL = URL.createObjectURL(new Blob(parts, { type: "image/webp" }));
+      const image = new Image();
+      image.src = objectURL;
+      await image.decode();
+      if (controller.signal.aborted || !image.naturalWidth) throw Error();
+      art.value = 'url("' + objectURL + '")';
+      objectURL = "";
+      measure(name, start, { result: "ready", attempt, bytes: size });
+    } catch {
+      const reason = controller.signal.reason;
+      const cancelled = reason === "retired";
+      measure(name, start, {
+        result: cancelled
+          ? "cancel"
+          : reason === "timeout"
+            ? "timeout"
+            : "error",
+        attempt,
+        bytes: size,
+      });
+      if (
+        desired &&
+        !document.hidden &&
+        navigator.onLine &&
+        (cancelled || ++attempt <= 3)
+      )
+        timer = window.setTimeout(
+          load,
+          cancelled ? 0 : 400 * 2 ** attempt + Math.random() * 400,
+        );
+    } finally {
+      if (objectURL) URL.revokeObjectURL(objectURL);
+      clearTimeout(idle);
+      active = undefined;
+    }
+  }
+  function schedule() {
+    clearTimeout(timer);
+    if (!desired || document.hidden || !navigator.onLine) {
+      // Don't throw away the last few packets of a nearly complete image.
+      if (fraction < 0.88 || !navigator.onLine) active?.abort("retired");
+      return;
+    }
+    attempt = 0;
+    timer = window.setTimeout(
+      load,
+      name === "duel" ? 100 + Math.random() * 250 : 0,
+    );
+  }
+  document.addEventListener("visibilitychange", schedule);
+  window.addEventListener("online", schedule);
+  window.addEventListener("offline", schedule);
+  return {
+    art,
+    select(value: boolean) {
+      if (desired === value) return;
+      desired = value;
+      schedule();
+    },
+  };
+}
+const login = scene("duel", duel),
+  hall = scene("castle", castle);
+export function useScenes(screen: ComputedRef<string>) {
   watch(
     screen,
-    (mode, _, cleanup) => {
-      if (mode !== "auth" || art.value) return;
-      const started = performance.now();
-      let timer = 0,
-        attempt = 0,
-        cancelled = false,
-        loading = false;
-      const load = async () => {
-        if (
-          loading ||
-          cancelled ||
-          art.value ||
-          document.hidden ||
-          !navigator.onLine
-        )
-          return;
-        loading = true;
-        const image = new Image();
-        image.fetchPriority = "low";
-        image.decoding = "async";
-        image.src = attempt ? url + "?retry=" + attempt : url;
-        try {
-          await image.decode();
-          if (cancelled) return;
-          art.value = 'url("' + image.src + '")';
-          measure("duel", started, { attempt, result: "ready" });
-        } catch {
-          if (cancelled) return;
-          measure("duel", started, { attempt, result: "error" });
-          if (++attempt <= 3)
-            timer = window.setTimeout(
-              load,
-              500 * 2 ** attempt + Math.random() * 400,
-            );
-        } finally {
-          loading = false;
-        }
-      };
-      window.addEventListener("online", load);
-      document.addEventListener("visibilitychange", load);
-      const frame = requestAnimationFrame(() => void load());
-      cleanup(() => {
-        cancelled = true;
-        cancelAnimationFrame(frame);
-        clearTimeout(timer);
-        window.removeEventListener("online", load);
-        document.removeEventListener("visibilitychange", load);
-      });
+    (mode) => {
+      login.select(mode === "auth");
+      hall.select(mode === "hall");
     },
     { immediate: true },
   );
-  return art;
+  return hall.art;
 }
+export const duelArt = login.art;

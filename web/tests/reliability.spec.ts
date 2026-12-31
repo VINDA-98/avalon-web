@@ -74,6 +74,71 @@ async function fixture(page: Page, opts: object = {}) {
     },
   };
 }
+test("a cancelled identity press cannot turn into a tap or dismiss the next vote", async ({
+  page,
+}) => {
+  const f = await fixture(page, { Phase: "propose", Quest: 1 });
+  const trigger = f.btn("身份");
+  const card = page.locator("[data-panel=identity]");
+  let reads = 0;
+  let respond!: () => void;
+  const pending = new Promise<void>((resolve) => (respond = resolve));
+  await page.route("**/api/v1/peek", async (route) => {
+    reads++;
+    await pending;
+    await route.fulfill({ json: { Role: "忠臣" } }).catch(() => {});
+  });
+  for (const reason of ["blur", "visibilitychange", "pointercancel"]) {
+    await trigger.hover();
+    await page.mouse.down();
+    await page.evaluate((reason) => {
+      if (reason === "blur") window.dispatchEvent(new Event(reason));
+      else if (reason === "visibilitychange")
+        document.dispatchEvent(new Event(reason));
+      else window.dispatchEvent(new PointerEvent(reason, { pointerId: 1 }));
+    }, reason);
+    await page.mouse.up();
+    await expect(card).toHaveCount(0);
+    expect(reads).toBe(0);
+  }
+  await trigger.hover();
+  await page.mouse.down();
+  await expect.poll(() => reads).toBe(1);
+  await f.update({ Phase: "vote", Stage: 14, Team: [1, 2, 3] });
+  await expect(page.locator("[data-panel=vote]")).toBeVisible();
+  await page.mouse.up();
+  respond();
+  await expect(
+    page.getByRole("button", { name: "赞成", exact: true }),
+  ).toBeVisible();
+  await expect(card).toHaveCount(0);
+  expect(f.actions).toEqual([]);
+});
+test("hold release hides private text before the neutral shell exits", async ({
+  page,
+}) => {
+  const { btn } = await fixture(page, { Phase: "propose", Quest: 1 });
+  const trigger = btn("身份");
+  for (let i = 0; i < 3; i++) {
+    await trigger.hover();
+    await page.mouse.down();
+    await expect(
+      page.locator("[data-panel=identity] .card b"),
+    ).toBeInViewport();
+    await page.mouse.up();
+    expect(
+      await page.evaluate(() =>
+        [...document.querySelectorAll("[data-private]")].every(
+          (x) =>
+            getComputedStyle(x).visibility === "hidden" ||
+            !x.getClientRects().length,
+        ),
+      ),
+    ).toBeTruthy();
+    await expect(page.locator(".oathPopup")).toHaveCount(0);
+    await trigger.click({ trial: true });
+  }
+});
 test("sensitive confirmation and watcher roster expire without sending choices", async ({
   page,
 }) => {

@@ -134,7 +134,7 @@
       #020b19a6 50%,
       transparent 100%
     ),
-    #061021 url(./avalon.webp) center center/cover;
+    #061021 var(--castle, url(./castle-preview.webp)) center center/cover;
 }
 .private .land,
 .scene-kill .land {
@@ -1511,7 +1511,7 @@
   :where(.world) .land {
     background:
       linear-gradient(#04102355, #06132793 37%, #040e1bd9 74%, #04112170),
-      url(./avalon.webp) 96% center/cover;
+      var(--castle, url(./castle-preview.webp)) 96% center/cover;
   }
   .entry main {
     min-height: 100svh;
@@ -1936,7 +1936,7 @@
   .world:not(.entry) .land {
     background-image:
       linear-gradient(#04102377, #06132799 37%, #040e1bd9 74%, #0411219c),
-      url(./avalon.webp);
+      var(--castle, url(./castle-preview.webp));
   }
 }
 @media (max-height: 745px) and (max-width: 760px) {
@@ -2064,7 +2064,7 @@
 .scene-night .land {
   background:
     linear-gradient(#02091988, #06133055, #02091688),
-    url(./avalon.webp) center top/auto 150%;
+    var(--castle, url(./castle-preview.webp)) center top/auto 150%;
   filter: brightness(0.65);
 }
 @media (min-aspect-ratio: 2/1) {
@@ -2492,7 +2492,7 @@ body:has(.world .backdrop) {
   gap: 35px;
   background:
     radial-gradient(ellipse, #15345aca, #041126f2),
-    url(./avalon.webp) center/cover;
+    var(--castle, url(./castle-preview.webp)) center/cover;
   border: 1px solid var(--dim);
   border-radius: 49% 49% 40px 40px;
   box-shadow:

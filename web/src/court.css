@@ -36,7 +36,7 @@ body,
 .van-theme-dark .court :is(.van-popup, .sheet-head, .van-dialog) {
   background:
     linear-gradient(145deg, #10243af5, #08182cfa),
-    url("./avalon.webp") center/cover;
+    var(--castle, url(./castle-preview.webp)) center/cover;
 }
 .van-theme-dark .court .van-dialog .van-button {
   background: #152941;
@@ -61,7 +61,7 @@ body,
 .nw .panel.secret-panel {
   background:
     linear-gradient(152deg, #132b46f8, #09162df2),
-    url("./avalon.webp") center/cover;
+    var(--castle, url(./castle-preview.webp)) center/cover;
   color: #f4f6fb;
 }
 .nw .panel :is(.actions .primary, .actions .plain, .assassin),

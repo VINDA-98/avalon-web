@@ -128,6 +128,7 @@ func main() {
 		log.Fatal("invalid DB configuration")
 	}
 	config.MaxConns = int32(number("DB_MAX_OPEN_CONNS", 6))
+	config.ConnConfig.Tracer = poolTiming{}
 	db, e := pgxpool.NewWithConfig(ctx, config)
 	if e != nil {
 		log.Fatal("pool init failed")

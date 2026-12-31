@@ -2,6 +2,7 @@ import { reserveSeat, releaseSeat } from "./seatLock";
 import { closeToast, showToast } from "vant";
 import "vant/es/toast/style/index.mjs";
 import { initialView, tab } from "./session";
+import { measure } from "./timing";
 import { ref, shallowRef, computed } from "vue";
 export type Config = {
   N: number;
@@ -238,6 +239,8 @@ let csrf = "",
   wsTime = 0,
   wait = 1000,
   retryAt = 0;
+let activePeek: AbortController | undefined;
+let owner: symbol | undefined;
 let generation = 0,
   cardTimer = 0,
   acting = 0;
@@ -246,6 +249,8 @@ export function toast(s: string) {
 }
 export function shield() {
   generation++;
+  activePeek?.abort();
+  activePeek = undefined;
   privateCard.value = null;
   clearTimeout(cardTimer);
 }
@@ -255,6 +260,7 @@ export function holdCard(ms: number) {
   cardTimer = window.setTimeout(shield, ms);
 }
 export function cover() {
+  owner = undefined;
   shield();
   if (
     [
@@ -364,19 +370,60 @@ let coolUntil = 0;
 function retryTick() {
   retrySeconds.value = Math.max(0, Math.ceil((coolUntil - Date.now()) / 1000));
 }
+class Refused extends Error {}
+let changingSession = false;
+let currentRead: AbortController | undefined;
+let entrance: Promise<void> | undefined;
+export const sessionCheck = ref<"" | "login" | "logout">("");
+export const operationHint = ref("");
+let retries = 0,
+  retryTimer = 0;
+function clearRetry() {
+  clearTimeout(retryTimer);
+  retryTimer = 0;
+}
+function scheduleRead() {
+  clearRetry();
+  if (document.hidden || !navigator.onLine || retries >= 3) return;
+  const delay = 600 * 2 ** retries++ + Math.random() * 380;
+  retryTimer = window.setTimeout(() => {
+    retryTimer = 0;
+    if (!reading && !connected.value) void sync();
+  }, delay);
+}
 async function request(
   path: string,
   body?: unknown,
   audio?: AbortSignal,
   onProgress?: (percent: number) => void,
+  cancel?: AbortSignal,
 ) {
   const ac = new AbortController();
+  const start = performance.now();
+  let status = 0,
+    timedOut = false,
+    complete = false,
+    trace = "";
   const abort = () => ac.abort();
-  let timeout = window.setTimeout(abort, audio ? 20000 : 10500);
+  const deadline =
+    path === "view" && sessionCheck.value
+      ? 5500
+      : path === "action" && changingSession
+        ? 12000
+        : 10500;
+  let timeout = window.setTimeout(
+    () => {
+      timedOut = true;
+      abort();
+    },
+    audio ? 20000 : deadline,
+  );
+  cancel?.addEventListener("abort", abort, { once: true });
   audio?.addEventListener("abort", abort, { once: true });
   try {
     const r = await fetch("/api/v1/" + path, {
       method: body ? "POST" : "GET",
+      priority: audio ? "low" : "high",
       headers: {
         "X-Tab": tab,
         ...(path === "view" && invite.value
@@ -393,6 +440,9 @@ async function request(
       cache: "no-store",
       signal: ac.signal,
     });
+    status = r.status;
+    const id = r.headers.get("X-Avalon-Trace");
+    if (id && /^[a-f0-9]{32}$/.test(id)) trace = id;
     if (audio) {
       if (r.status === 429)
         throw new RecordingBusy(
@@ -439,9 +489,24 @@ async function request(
     }
 
     if (r.status === 428) needsPassword.value = true;
-    if (!r.ok) throw new Error(data.Error || "操作失败");
+    complete = true;
+    if (!r.ok) throw new Refused(data.Error || "操作失败");
     return data;
   } finally {
+    if (!audio)
+      measure("api", start, {
+        path,
+        status,
+        trace,
+        result: timedOut
+          ? "timeout"
+          : ac.signal.aborted
+            ? "cancel"
+            : complete
+              ? "response"
+              : "network",
+      });
+    cancel?.removeEventListener("abort", abort);
     audio?.removeEventListener("abort", abort);
     clearTimeout(timeout);
   }
@@ -451,7 +516,8 @@ async function request(
 let reading: Promise<void> | undefined;
 let dirty = false;
 export async function sync() {
-  if (document.hidden) return;
+  if (document.hidden || changingSession) return;
+  clearRetry();
   if (reading) {
     dirty = true;
     return reading;
@@ -470,6 +536,9 @@ async function drain() {
   }
 }
 async function readView() {
+  const readingNow = (currentRead = new AbortController());
+  const view = () =>
+    request("view", undefined, undefined, undefined, readingNow.signal);
   try {
     const resumeRequest = returning;
     if (invite.value && Date.now() >= inviteUntil) {
@@ -479,11 +548,14 @@ async function readView() {
     const checking = recovery.value;
     const target = invite.value;
     const opening = initialView();
-    let data = await (opening ?? request("view"));
+    let data = await (opening ?? view());
+    if (readingNow.signal.aborted) return;
     if (opening && target && data.Account && !data.View) {
       csrf = data.CSRF;
-      data = await request("view");
+      data = await view();
     }
+    if (entrance) await entrance;
+    if (readingNow.signal.aborted) return;
     const first: Table | null = data.View;
     if (!loaded.value && first && !first.Control && !document.hidden) {
       restoring.value = true;
@@ -520,7 +592,7 @@ async function readView() {
     if (account.value && !data.Account) {
       hide();
       recovery.value = "";
-      if (!busy.value) toast("登录已到期，请重新登录");
+      if (!busy.value && !sessionCheck.value) toast("登录已到期，请重新登录");
     }
     account.value = data.Account;
     bulletins.value = data.Announcements || [];
@@ -629,24 +701,115 @@ async function readView() {
       socket = null;
       ws.close();
     }
+    if (
+      sessionCheck.value &&
+      !busy.value &&
+      (sessionCheck.value === "logout") === !!data.Account
+    )
+      toast(data.Account ? "尚未退出，请重新操作" : "未确认登录，请重新登录");
+    sessionCheck.value = "";
+    retries = 0;
     connected.value = true;
     loaded.value = true;
     last = Date.now();
   } catch {
+    if (readingNow.signal.aborted) return;
     cover();
     if (["invite", "audio", "depart"].includes(panel.value)) hide();
     connected.value = false;
     if (!loaded.value) initialFailure.value = true;
     last = Date.now();
+    scheduleRead();
   } finally {
+    if (currentRead === readingNow) currentRead = undefined;
     restoring.value = false;
   }
 }
-export async function act(
-  kind: string,
+// Authentication rotates the browser session. Discard reads from the old
+// session and reconcile an uncertain write exclusively with fresh GETs.
+export async function authenticate(
+  kind: "login" | "register" | "logout",
   args: object = {},
-  onSuccess?: () => Promise<void>,
+  animate?: () => Promise<void>,
 ) {
+  if (busy.value || sessionCheck.value) return false;
+  busy.value = true;
+  acting = Date.now();
+  rejection.value = "";
+  const logout = kind === "logout";
+  const hint = window.setTimeout(() => {
+    operationHint.value = logout ? "正在退出登录…" : "正在验证身份…";
+  }, 2000);
+  try {
+    if (!connected.value) {
+      operationHint.value = "正在重新连接…";
+      await sync();
+      if (!connected.value || document.hidden) {
+        rejection.value = "暂时无法连接，操作尚未发送";
+        return false;
+      }
+      if (logout !== !!account.value) return true;
+    }
+    if (table.value) {
+      rejection.value = "请先离开房间";
+      return false;
+    }
+    changingSession = true;
+    dirty = false;
+    currentRead?.abort();
+    let accepted = false;
+    try {
+      await request("action", { Kind: kind, Op: crypto.randomUUID(), ...args });
+      accepted = true;
+    } catch (e) {
+      if (e instanceof Refused && !logout) {
+        rejection.value = e.message;
+        if (!needsPassword.value && !retrySeconds.value) {
+          changingSession = false;
+          void sync();
+        }
+        return false;
+      }
+      if (e instanceof Refused) rejection.value = e.message;
+    } finally {
+      changingSession = false;
+    }
+    clearTimeout(hint);
+    sessionCheck.value = logout ? "logout" : "login";
+    operationHint.value = logout
+      ? "正在确认退出…"
+      : accepted
+        ? "正在进入圆桌…"
+        : "正在核对登录状态…";
+    if (logout && accepted) {
+      account.value = null;
+      hall.value = { Rooms: [], People: [] };
+      bulletins.value = [];
+      forgetInvite();
+      recovery.value = "";
+      csrf = "";
+    }
+    if (!logout && accepted) entrance = animate?.();
+    await sync();
+    if (sessionCheck.value) {
+      if (!connected.value) rejection.value = "正在核对会话，请勿重复操作";
+      return false;
+    }
+    if (logout !== !!account.value) {
+      if (logout) forgetInvite();
+      return true;
+    }
+    rejection.value ||= logout ? "尚未退出，请重试" : "未确认登录，请重新登录";
+    return false;
+  } finally {
+    clearTimeout(hint);
+    entrance = undefined;
+    operationHint.value = "";
+    busy.value = false;
+  }
+}
+
+export async function act(kind: string, args: object = {}) {
   if (busy.value || !connected.value) return false;
   if (["vote", "mission", "early", "read", "deal"].includes(kind)) cover();
   rejection.value = "";
@@ -661,6 +824,16 @@ export async function act(
   busy.value = true;
   acting = Date.now();
   if (kind === "vote" || kind === "mission") pendingBallot.value = t;
+  const hints: Record<string, string> = {
+    vote: "正在封存…",
+    mission: "正在提交…",
+    propose: "正在传令…",
+  };
+  const pendingHint = hints[kind]
+    ? window.setTimeout(() => {
+        if (stillAtSource()) operationHint.value = hints[kind];
+      }, 2000)
+    : 0;
   const verifyTimer = ["vote", "mission"].includes(kind)
     ? window.setTimeout(() => {
         if (stillAtSource() && !table.value?.Done) verifying.value = true;
@@ -675,7 +848,6 @@ export async function act(
       Op: crypto.randomUUID(),
       ...args,
     });
-    if (onSuccess) await onSuccess();
     if (res?.Recovery) {
       recovery.value = res.Recovery;
       until.value = res.Until;
@@ -714,41 +886,94 @@ export async function act(
     }
     return false;
   } finally {
+    clearTimeout(pendingHint);
+    operationHint.value = "";
     clearTimeout(verifyTimer);
     verifying.value = false;
     pendingBallot.value = null;
     busy.value = false;
   }
 }
-export async function peek(p = "identity") {
+export function peek(p = "identity") {
   const r = table.value;
-  if (!r || !r.Control || !connected.value || document.hidden) return;
-  if (r.Parked || r.Paused || busy.value) return;
+  if (
+    !r?.Control ||
+    !connected.value ||
+    document.hidden ||
+    r.Parked ||
+    r.Paused ||
+    busy.value ||
+    activePeek
+  )
+    return () => {};
   shield();
   const id = generation;
-  try {
-    const card: Secret = await request("peek", { Room: r.ID, Stage: r.Stage });
-    if (
-      id !== generation ||
-      document.hidden ||
-      !connected.value ||
-      table.value?.ID !== r.ID ||
-      table.value.Stage !== r.Stage ||
-      table.value.Done !== r.Done ||
-      !table.value?.Control
-    )
+  const token = (owner = Symbol());
+  const controller = (activePeek = new AbortController());
+  const source = panel.value;
+  const started = performance.now();
+  const hint = window.setTimeout(() => {
+    if (id === generation) operationHint.value = "正在揭牌…";
+  }, 2000);
+  controller.signal.addEventListener(
+    "abort",
+    () => {
+      clearTimeout(hint);
+      if (operationHint.value === "正在揭牌…") operationHint.value = "";
+    },
+    { once: true },
+  );
+  void request(
+    "peek",
+    { Room: r.ID, Stage: r.Stage },
+    undefined,
+    undefined,
+    controller.signal,
+  )
+    .then((card: Secret) => {
+      const current = table.value;
+      if (
+        id !== generation ||
+        document.hidden ||
+        !connected.value ||
+        source !== panel.value ||
+        current?.ID !== r.ID ||
+        current.Game !== r.Game ||
+        current.Stage !== r.Stage ||
+        current.Done !== r.Done ||
+        !current.Control ||
+        current.Paused ||
+        current.Parked
+      )
+        return;
+      closeToast();
+      privateCard.value = card;
+      panel.value = p;
+      cardTimer = window.setTimeout(shield, p === "mission" ? 15500 : 5000);
+      measure("private", started, { state: "opened" });
+    })
+    .catch(() => {
+      if (id !== generation) return;
+      toast("暂时无法查看，请刷新桌面");
+      void sync();
+    })
+    .finally(() => {
+      clearTimeout(hint);
+      if (activePeek === controller) {
+        activePeek = undefined;
+        if (operationHint.value === "正在揭牌…") operationHint.value = "";
+      }
+    });
+  return () => {
+    if (owner !== token || (panel.value !== source && panel.value !== p))
       return;
-    closeToast();
-    privateCard.value = card;
-    panel.value = p;
-    cardTimer = window.setTimeout(shield, p === "mission" ? 15500 : 5000);
-  } catch {
-    if (id !== generation) return;
-    toast("暂时无法查看，请刷新桌面");
-    void sync();
-  }
+    cover();
+    measure("private", started, { state: "released" });
+  };
 }
 function background() {
+  clearRetry();
+  currentRead?.abort();
   hide();
   connected.value = false;
   if (socket) {
@@ -758,7 +983,8 @@ function background() {
   }
 }
 function resume() {
-  if (document.hidden || (reading && returning)) return;
+  if (document.hidden || (reading && returning && !currentRead?.signal.aborted))
+    return;
   if (!connected.value || Date.now() - lastResume > 1200) returning = true;
   void sync();
 }
@@ -781,16 +1007,19 @@ window.setInterval(() => {
   if (socket && Date.now() - wsTime > 42000) socket.close();
   if (connected.value && table.value) openWS();
   if (
+    !reading &&
+    !retryTimer &&
+    !changingSession &&
     Date.now() - last >
-    (socket?.readyState === 1
-      ? 32000
-      : recovery.value
-        ? 3000
-        : table.value || !connected.value
-          ? 6000
-          : account.value
-            ? 12000
-            : Infinity)
+      (connected.value && socket?.readyState === 1
+        ? 32000
+        : recovery.value
+          ? 3000
+          : table.value || !connected.value
+            ? 6000
+            : account.value
+              ? 12000
+              : Infinity)
   )
     void sync();
   if (invite.value && Date.now() >= inviteUntil) {

@@ -132,10 +132,13 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 		fail(w, 429, "尝试过多，请稍后再试")
 		return
 	}
+	queueStart := time.Now()
 	select {
 	case a.slots <- struct{}{}:
+		recordQueue(ctx, queueStart)
 		defer func() { <-a.slots }()
 	case <-time.After(3 * time.Second):
+		recordQueue(ctx, queueStart)
 		fail(w, 429, "验证排队中，请稍后再试")
 		return
 	}

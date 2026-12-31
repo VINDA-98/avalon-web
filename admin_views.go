@@ -13,10 +13,26 @@ import (
 
 type responseStats struct {
 	http.ResponseWriter
-	app *App
+	app   *App
+	stats *requestTiming
+	sent  bool
 }
 
-func (s responseStats) WriteHeader(code int) {
+func (s *responseStats) Write(data []byte) (int, error) {
+	if !s.sent {
+		s.WriteHeader(http.StatusOK)
+	}
+	return s.ResponseWriter.Write(data)
+}
+
+func (s *responseStats) WriteHeader(code int) {
+	if s.sent {
+		return
+	}
+	s.sent = true
+	// Internal only. The public proxy strips these two response headers.
+	s.Header().Set("X-Avalon-Pool-Us", strconv.FormatInt(s.stats.pool.Load(), 10))
+	s.Header().Set("X-Avalon-Queue-Us", strconv.FormatInt(s.stats.queue.Load(), 10))
 	if code >= 500 {
 		s.app.admin.failures.Add(1)
 	}
@@ -31,7 +47,8 @@ func (a *App) measured(w http.ResponseWriter, r *http.Request) {
 		a.api(w, r)
 		return
 	}
-	a.api(responseStats{w, a}, r)
+	stats := new(requestTiming)
+	a.api(&responseStats{ResponseWriter: w, app: a, stats: stats}, r.WithContext(context.WithValue(r.Context(), timingKey{}, stats)))
 }
 
 func (a *App) playerMessages(ctx context.Context, sid string, v *View, response object) error {

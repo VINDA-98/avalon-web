@@ -1,19 +1,41 @@
-# A short burst of simultaneous visitors can crowd out TLS and session reads.
-# The worker pool's active connection count is only a pressure signal. Only
-# first-screen files on this host are paced. Never rate-limit API/WS or audio.
-map $connections_active $avalon_boot_rate {
-    default 10k;
-    ~^[0-4]$ 0;
-}
-map $uri $avalon_text_rate {
-    default 0;
-    ~^/assets/(main|vue)-[^/]+\.(js|css) $avalon_boot_rate;
-}
+# Only full-resolution scene art is paced. Reserve the initial burst for
+# HTML, scripts and the session read, regardless of other vhosts' keepalives.
 map $connections_active $avalon_cover_rate {
-    default 38k;
+    default 56k;
     ~^[0-3]$ 0;
-    ~^[4-6]$ 72k;
+    ~^[4-6]$ 96k;
 }
+map "$uri:$http_upgrade" $avalon_upgrade {
+    default "";
+    ~*^/api/v1/events:websocket$ websocket;
+}
+map $avalon_upgrade $avalon_connection {
+    default "";
+    websocket upgrade;
+}
+# Allow-list only fixed categories. Never log a URL, query, cookie or IP.
+map $uri $avalon_route {
+    default "";
+    /index.html entry;
+    /api/v1/view view;
+    /api/v1/action action;
+    /api/v1/peek private;
+    /api/v1/events events;
+    ~^/assets/duel- duel;
+    ~^/assets/avalon- castle;
+    ~^/assets/.*\.(js|css)(\.(gz|br))?$ bundle;
+    ~^/assets/.*\.webp$ image;
+}
+map "$avalon_route:$status:$request_time:$request_id" $avalon_log {
+    default 0;
+    ~^: 0;
+    ~^[a-z]+:[45] 1;
+    ~^[a-z]+:[0-9]+:[1-9] 1;
+    ~:0[0-9a-f]+$ 1;
+}
+log_format avalon_perf '$msec $request_id $connection $server_protocol $avalon_route '
+    '$status $request_completion $request_time $upstream_response_time '
+    '$body_bytes_sent $limit_rate $upstream_http_x_avalon_queue_us $upstream_http_x_avalon_pool_us';
 # This include runs in the http context. Only the Avalon vhost uses these variables.
 map $http_accept_encoding $avalon_variant {
     default "";
@@ -52,7 +74,8 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/DOMAIN_NAME/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     root /srv/avalon/current;
-    access_log off;
+    access_log /var/log/nginx/avalon-perf.stats avalon_perf buffer=16k flush=5s if=$avalon_log;
+    add_header X-Avalon-Trace $request_id always;
     error_log /var/log/nginx/avalon-error.log warn;
     client_max_body_size 8k;
     add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' wss://DOMAIN_NAME; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" always;
@@ -69,8 +92,10 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
+        proxy_set_header Upgrade $avalon_upgrade;
+        proxy_set_header Connection $avalon_connection;
+        proxy_hide_header X-Avalon-Pool-Us;
+        proxy_hide_header X-Avalon-Queue-Us;
         proxy_read_timeout 90s;
         proxy_send_timeout 90s;
         proxy_buffering off;
@@ -87,18 +112,16 @@ server {
         gzip_comp_level 4;
         gzip_types application/javascript text/javascript text/css;
         try_files $uri =404;
-        location ~ ^/assets/duel-[^/]+\.webp$ {
+        location ~ ^/assets/(duel|avalon)-[^/]+\.webp$ {
             limit_rate $avalon_cover_rate;
             try_files $uri =404;
         }
         location ~ \.js$ {
-            limit_rate $avalon_text_rate;
             gzip off;
             types { application/javascript js br gz; }
             try_files $uri$avalon_variant $uri =404;
         }
         location ~ \.css$ {
-            limit_rate $avalon_text_rate;
             gzip off;
             types { text/css css br gz; }
             try_files $uri$avalon_variant $uri =404;

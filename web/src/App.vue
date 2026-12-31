@@ -33,6 +33,7 @@ import {
   table as t,
   connected,
   verifying,
+  operationHint,
   confirmingLeave,
   parked,
   loaded,
@@ -105,7 +106,12 @@ const decisions = [
   "confirmLady",
   "earlyConfirm",
 ];
-const immersive = computed(() => decisions.includes(panel.value));
+// Keep the same transition while Vant retires a full-screen sheet.
+const immersive = computed<boolean>((last) =>
+  panel.value && panel.value !== "confirm"
+    ? decisions.includes(panel.value)
+    : !!last,
+);
 const styled = [
   ...decisions,
   "roster",
@@ -284,6 +290,13 @@ window.addEventListener("keydown", esc);
 onUnmounted(() => window.removeEventListener("keydown", esc));
 let opener: HTMLElement | null = null;
 watch(panel, async (key, old) => {
+  if (old && old !== key) {
+    // A closing vnode can outlive the data for the duration of the transition.
+    const exiting = document.querySelector<HTMLElement>(
+      ".van-popup .sheet:not([inert])",
+    );
+    if (exiting) exiting.inert = true;
+  }
   if (!old && key) opener = document.activeElement as HTMLElement;
   previous.value =
     (old === "menu" && key !== "confirm") ||
@@ -295,7 +308,8 @@ watch(panel, async (key, old) => {
     confirmingLeave.value = false;
   }
   await nextTick();
-  const sheet = document.querySelector<HTMLElement>(".sheet");
+  if (panel.value !== key) return;
+  const sheet = document.querySelector<HTMLElement>(".sheet:not([inert])");
   if (key) {
     sheet?.scrollTo(0, 0);
     if (key !== "confirm") sheet?.focus({ preventScroll: true });
@@ -364,11 +378,17 @@ watch(
           ></van-button
         >
         <div
-          v-else-if="offline || verifying"
+          v-else-if="offline || verifying || operationHint"
           role="status"
           class="absolute z-10 top-14 left-1/2 -translate-x-1/2 bg-[#152442] text-white rounded-full text-xs py-1 px-3 whitespace-nowrap pointer-events-none"
         >
-          {{ offline ? "正在恢复连接…" : "正在核对你的选择…" }}
+          {{
+            offline
+              ? "正在恢复连接…"
+              : verifying
+                ? "正在核对你的选择…"
+                : operationHint
+          }}
         </div>
         <div id="screen">
           <Board

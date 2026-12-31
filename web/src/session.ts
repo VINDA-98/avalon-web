@@ -23,6 +23,7 @@ let pending = document.hidden
   ? undefined
   : fetch("/api/v1/view", {
       cache: "no-store",
+      priority: "high",
       signal: abort.signal,
       headers: {
         "X-Tab": tab,
