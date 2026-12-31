@@ -227,11 +227,23 @@ function authMode(tab: string) {
   signal.value = "";
   err.value = "";
 }
+// A user-initiated refresh takes precedence over the lobby artwork. Keep
+// background presence checks independent so they never starve the artwork.
+const refreshing = ref(false);
+async function refreshRooms() {
+  if (refreshing.value) return;
+  refreshing.value = true;
+  try {
+    await sync();
+  } finally {
+    refreshing.value = false;
+  }
+}
 function home() {
   query.value = "";
   filter.value = "全部";
   window.scrollTo(0, 0);
-  void sync();
+  void refreshRooms();
 }
 async function auth() {
   if (working.value || accountCool.value) return;
@@ -297,7 +309,7 @@ function back() {
     err.value = "";
   } else dismiss();
 }
-defineExpose({ modal, back });
+defineExpose({ modal, back, refreshing });
 const handoff = ref(false);
 async function returnSeat() {
   if (!table.value || !connected.value || working.value) return;
@@ -608,7 +620,13 @@ watch(modal, async (v) => {
           >
             <SlidersHorizontal />
           </button>
-          <button aria-label="刷新房间" @click="sync()"><RefreshCw /></button>
+          <button
+            aria-label="刷新房间"
+            :aria-busy="refreshing"
+            @click="refreshRooms"
+          >
+            <RefreshCw />
+          </button>
         </div>
         <div v-if="filtersOpen || filter !== '全部'" class="tabs">
           <button

@@ -9,7 +9,7 @@ map $uri $avalon_text_rate {
     ~^/assets/(main|vue)-[^/]+\.(js|css)(\.(gz|br))?$ $avalon_boot_rate;
 }
 map $connections_active $avalon_cover_rate {
-    default 36k;
+    default 28k;
     ~^[0-3]$ 0;
     ~^[4-6]$ 72k;
 }

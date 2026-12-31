@@ -110,6 +110,30 @@ test("leaving the lobby releases its pending background before logout completes"
   await cancelled;
   await expect(page.locator(".authpanel")).toBeVisible();
 });
+test("manual room refresh yields a pending cover and then restores it", async ({
+  page,
+}) => {
+  let count = 0;
+  await page.route("**/avalon.webp*", (r) => {
+    if (r.request().resourceType() === "fetch" && ++count === 1) return;
+    return r.continue();
+  });
+  const m = await session(page, true);
+  await button(page, "关闭").tap();
+  await expect.poll(() => count).toBe(1);
+  const cancel = page.waitForEvent("requestfailed", {
+    predicate: (r) => r.url().includes("/avalon.webp"),
+  });
+  m.slow = true;
+  const refresh = button(page, "刷新房间");
+  await refresh.tap();
+  await cancel;
+  await refresh.tap();
+  await expect(refresh).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => count).toBe(2);
+  expect(m.posts).toBe(0);
+  expect(m.reads).toBe(2);
+});
 test("slow initial read has no polling duplicate", async ({ page }) => {
   let count = 0;
   await page.route("**/api/v1/view", async (r) => {

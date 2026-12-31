@@ -22,13 +22,18 @@ import { less } from "./ux";
 import { measure } from "./timing";
 
 import { useScenes } from "./duel";
+const entry = ref<InstanceType<typeof Entry>>();
+const atTable = computed(() => !!table.value && !parked.value);
 const castle = useScenes(
   computed(() =>
-    !loaded.value || changingSession.value || sessionCheck.value === "logout"
+    !loaded.value ||
+    changingSession.value ||
+    sessionCheck.value === "logout" ||
+    (!atTable.value && (busy.value || entry.value?.refreshing))
       ? ""
       : account.value || table.value
         ? "hall"
-        : busy.value || sessionCheck.value
+        : sessionCheck.value
           ? ""
           : "auth",
   ),
@@ -38,8 +43,6 @@ watch(castle, (value) => {
 });
 const dismissed = ref("");
 const Room = delayed(() => import("./App.vue"));
-const entry = ref<InstanceType<typeof Entry>>();
-const atTable = computed(() => !!table.value && !parked.value);
 const offline = ref(false);
 watch(
   [connected, loaded],
