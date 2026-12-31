@@ -359,7 +359,9 @@ watch(
             : 0
       : 0;
     const timers = [portraits, roundArt].map((art, i) => {
-      const delay = art.seen() ? 0 : wait + stagger + i * (guest ? 3600 : 1800);
+      const delay = art.seen()
+        ? 0
+        : wait + stagger + i * (slow ? 9200 : guest ? 3600 : 1800);
       return setTimeout(() => void art.load(), delay);
     });
     cleanup(() => timers.forEach(clearTimeout));

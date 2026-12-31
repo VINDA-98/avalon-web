@@ -1,5 +1,6 @@
 import { ref, watch, type ComputedRef } from "vue";
 import duel from "./duel.webp";
+import { imageTurn } from "./imageQueue";
 import castle from "./avalon.webp";
 import { measure, protectArrival } from "./timing";
 
@@ -19,9 +20,30 @@ function scene(name: string, url: string) {
     timer = 0;
   let active: AbortController | undefined;
   let fraction = 0;
+  let queued = false;
   async function load() {
-    if (!desired || document.hidden || !navigator.onLine || active || art.value)
+    if (
+      !desired ||
+      document.hidden ||
+      !navigator.onLine ||
+      active ||
+      art.value ||
+      queued
+    )
       return;
+    queued = true;
+    const release = await imageTurn();
+    queued = false;
+    if (
+      !desired ||
+      document.hidden ||
+      !navigator.onLine ||
+      active ||
+      art.value
+    ) {
+      release();
+      return;
+    }
     const start = performance.now();
     const controller = (active = new AbortController());
     fraction = 0;
@@ -101,6 +123,7 @@ function scene(name: string, url: string) {
       if (objectURL) URL.revokeObjectURL(objectURL);
       clearTimeout(idle);
       active = undefined;
+      release();
     }
   }
   function schedule() {

@@ -1,6 +1,7 @@
 import { ref } from "vue";
 
 import roles from "./roles.webp";
+import { imageTurn } from "./imageQueue";
 import dial from "./dial.webp";
 
 import { measure } from "./timing";
@@ -30,6 +31,11 @@ function artwork(name: string, url: string) {
       if (delay)
         await new Promise((r) => setTimeout(r, delay + Math.random() * 280));
       if (document.hidden || !navigator.onLine) break;
+      const release = await imageTurn();
+      if (document.hidden || !navigator.onLine) {
+        release();
+        break;
+      }
       cameOnline = false;
       const start = performance.now();
       const abort = new AbortController();
@@ -103,6 +109,7 @@ function artwork(name: string, url: string) {
           result: abort.signal.aborted ? "timeout" : error,
         });
       } finally {
+        release();
         clearTimeout(limit);
         clearTimeout(timeout);
       }

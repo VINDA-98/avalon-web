@@ -363,6 +363,7 @@ function receive(r: Table, source: "stream" | "action", entering = false) {
       () => {
         if (
           table.value?.ID === r.ID &&
+          table.value.Phase === "lobby" &&
           last < entered &&
           !reading &&
           connected.value

@@ -167,3 +167,42 @@ test("a cached login script does not classify a cold board as fast", async ({
   });
   expect(protectedEntry).toBe(true);
 });
+test("role and dial originals serialize even if the first role transfer is lost", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/view", (r) =>
+    r.fulfill({ json: { Account: null, View: null } }),
+  );
+  let active = false,
+    parallel = false,
+    roles = 0,
+    dial = 0;
+  await page.route(/\/(roles|dial)\.webp$/, async (r) => {
+    if (r.request().resourceType() !== "fetch") return r.continue();
+    if (r.request().url().endsWith("dial.webp")) {
+      dial++;
+      parallel ||= active;
+      return r.continue();
+    }
+    roles++;
+    if (roles !== 1) return r.continue();
+    active = true;
+    await page.waitForTimeout(350);
+    active = false;
+    await r.abort("failed");
+  });
+  await page.goto(base);
+  await expect(page.locator(".authpanel")).toBeVisible();
+  const loaded = await page.evaluate(async () => {
+    const url = new URL("/src/artwork.ts", location.href).href;
+    const { portraits, roundArt } = await import(url);
+    await Promise.all([portraits.load(), roundArt.load()]);
+    return [!!portraits.src.value, !!roundArt.src.value];
+  });
+  expect(loaded).toEqual([true, true]);
+  expect({ parallel, roles, dial }).toEqual({
+    parallel: false,
+    roles: 2,
+    dial: 1,
+  });
+});
