@@ -13,7 +13,13 @@ import "vant/es/stepper/style/index.mjs";
 import "vant/es/switch/style/index.mjs";
 import "virtual:uno.css";
 import { computed, ref } from "vue";
-import { Crown, UsersRound } from "lucide-vue-next";
+import {
+  Crown,
+  UsersRound,
+  Swords,
+  Flower2,
+  ShieldHalf,
+} from "lucide-vue-next";
 import { options, preset, type Config, busy } from "./client";
 import { primary } from "./ui";
 type Preferences = Pick<Config, "Twins" | "Lady" | "Mordred" | "Oberon">;
@@ -183,24 +189,27 @@ function setFirst(i: number) {
         </button>
       </div>
     </div>
-    <div class="row between">
-      <h4>本桌扩展</h4>
+    <div class="row between presets">
       <button class="text" @click="applyPreset(true)">标准局</button
       ><button class="text" @click="applyPreset()" aria-label="恢复推荐">
         恢复推荐 · {{ cfg.N }} 人
       </button>
     </div>
-    <div class="pills">
-      <button
-        v-for="k in groups[0].keys"
-        :disabled="locked(k)"
-        :aria-pressed="cfg[k]"
-        :class="{ on: cfg[k] }"
-        @click="toggle(k)"
-      >
-        {{ options[k] }}
-      </button>
-    </div>
+    <button
+      v-for="(k, i) in groups[0].keys"
+      :key="k"
+      class="line"
+      :disabled="locked(k)"
+      :aria-pressed="cfg[k]"
+      @click="toggle(k)"
+    >
+      <span
+        ><component :is="[Swords, Flower2, ShieldHalf][i]" />{{
+          options[k]
+        }}</span
+      ><i class="toggle" :aria-checked="cfg[k]"></i>
+    </button>
+    <slot />
     <small v-if="small">双兰和湖中女神需 7 人以上</small>
     <details>
       <summary>首任队长与角色 · 蓝 {{ cfg.N - red }} / 红 {{ red }}</summary>
@@ -236,11 +245,12 @@ function setFirst(i: number) {
     </p>
     <div class="end">
       <button
-        class="primary"
+        class="cta primary"
+        aria-label="创建房间"
         :disabled="busy || !!issue"
         @click="emit('save', { ...cfg }, { ...pending })"
       >
-        创建房间
+        <span><Crown />召集圆桌</span>
       </button>
     </div>
   </div>

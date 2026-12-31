@@ -23,6 +23,9 @@ import {
   type HallRoom,
 } from "./client";
 import { less as quiet, dark } from "./ux";
+import Scenery from "./Scenery.vue";
+import Ornament from "./Ornament.vue";
+import HouseMark from "./HouseMark.vue";
 import Emblem from "./Emblem.vue";
 import Secret from "./PassInput.vue";
 import { delayed } from "./lazy";
@@ -34,10 +37,12 @@ import {
   Crown,
   BookOpen,
   ChevronRight,
-  ChevronDown,
+  UserRound,
+  KeyRound,
+  Shield,
+  SlidersHorizontal,
   Clock3,
   ArrowRight,
-  Sparkle,
   Plus,
   Hash,
   Search,
@@ -50,6 +55,8 @@ import {
   MonitorSmartphone,
 } from "lucide-vue-next";
 defineProps<{ cfg: Config }>();
+const watchOnCreate = ref(false);
+const filtersOpen = ref(false);
 const replacement = ref(""),
   repeated = ref("");
 function resetPasswordForm() {
@@ -335,6 +342,7 @@ function byNumber() {
   else err.value = "房间不存在或房号已更换";
 }
 function startCreate() {
+  watchOnCreate.value = false;
   draft.value = { name: "", key: "", pass: "" };
   show("create");
 }
@@ -348,8 +356,23 @@ async function create(Config: Config) {
     err.value = "请使用与建房口令不同的密码";
     return;
   }
-  if (!(await act("create", { Key: key, Pass: pass, Title: name, Config })))
+  const watchRequested = watchOnCreate.value && limits.value.Watchers > 0;
+  if (!(await act("create", { Key: key, Pass: pass, Title: name, Config }))) {
     err.value = rejection.value;
+    return;
+  }
+  if (watchRequested) {
+    const room = table.value;
+    if (
+      !room ||
+      room.Me !== room.Host ||
+      room.Parked ||
+      !room.Control ||
+      room.Phase !== "lobby" ||
+      !(await act("watchMode", { Value: true }))
+    )
+      toast("房间已建好，请在观战设置中确认是否开启");
+  }
 }
 async function join() {
   if (blockedReason.value || working.value || !connected.value) return;
@@ -413,8 +436,9 @@ watch(modal, async (v) => {
 <template>
   <div
     id="citadel"
+    class="world"
     :class="[
-      screen,
+      screen === 'auth' ? 'entry' : 'hall',
       signal,
       {
         still: quiet,
@@ -425,436 +449,272 @@ watch(modal, async (v) => {
     ]"
     @keydown.esc.prevent="back"
   >
+    <Scenery />
     <header :inert="!!modal">
-      <div class="wrap bar">
-        <button class="brand" @click="home" aria-label="阿瓦隆首页">
-          <svg
-            viewBox="0 0 54 58"
-            class="logo"
-            fill="none"
-            stroke="currentColor"
-            stroke-linejoin="round"
-          >
-            <path
-              d="M27 2 32 13 48 8 46 24 40 41 27 54 14 41 8 24 6 8 22 13Z"
-              stroke-width="1.5"
-            />
-            <path d="M12 15 19 19 27 10 35 19 42 15 40 24 27 45 14 24Z" />
-            <path d="M17 34 27 12 37 34 27 27Z" fill="currentColor" />
-            <path d="m24 34 3 7 3-7-3-3Z" fill="currentColor" /></svg
-          ><span>阿瓦隆<small>AVALON</small></span>
+      <HouseMark @click="home" aria-label="阿瓦隆首页" />
+      <nav>
+        <button aria-label="圆桌手册" @click="show('guide')">
+          <BookOpen /><span>玩法手册</span>
         </button>
-        <div class="links" v-if="screen === 'hall'">
-          <button class="selected" @click="home">
-            <Castle
-              class="ico"
-              :size="19"
-              :stroke-width="1.7"
-            />圆桌大厅</button
-          ><button @click="show('guide')">
-            <BookOpen class="ico" :size="19" :stroke-width="1.7" />圆桌手册
-          </button>
-        </div>
-        <span class="spacer"></span>
-        <template v-if="screen === 'hall'"
-          ><button class="user" @click="show('user')">
-            <emblem :k="0" round /><span>{{ me }}</span
-            ><ChevronDown class="ico" :size="15" :stroke-width="1.7" /></button
-        ></template>
-        <button class="tool" aria-label="圆桌手册" @click="show('guide')">
-          <BookOpen :size="19" />
+        <button v-if="me" class="user" @click="show('user')">
+          <UserRound />{{ me }}
         </button>
-      </div>
+      </nav>
     </header>
-    <section
-      class="duel"
-      :style="duel ? { '--duel': duel } : undefined"
-      v-if="screen === 'auth'"
-      :inert="!!modal"
-      aria-label="阵营对弈"
-    >
-      <div class="aurora"></div>
-      <svg class="route" viewBox="0 0 1000 1000" fill="none" stroke-width="2">
-        <g class="way azure">
-          <path d="M0 817 H303 L370 738 H500" />
-          <path d="M84 682 L304 682 421 731 H500" />
-          <path d="M166 899 L256 817 H375 L438 740 H500" />
-          <circle r="5" cx="303" cy="817" />
-          <circle r="4" cx="370" cy="738" />
-        </g>
-        <g class="way ruby">
-          <path d="M1000 817 H697 L630 738 H500" />
-          <path d="M916 682 L696 682 579 731 H500" />
-          <path d="M834 899 L744 817 H625 L562 740 H500" />
-          <circle r="5" cx="697" cy="817" />
-          <circle r="4" cx="630" cy="738" />
-        </g>
-        <path
-          class="clash"
-          d="m500 701 8 27 32 10-32 8-8 27-8-27-32-8 32-10Z"
-          fill="#fff7d3"
-        />
-      </svg>
-      <i class="gleam blueeye"></i><i class="gleam rubyeye"></i>
-      <div aria-hidden="true" class="sparks">
-        <i
-          v-for="n in 32"
-          :class="n % 2 ? 'cold' : 'warm'"
-          :style="{
-            left: (n % 2 ? 1 + ((17 * n) % 38) : 62 + ((13 * n) % 36)) + '%',
-            top: 20 + ((n * 7) % 53) + '%',
-            animationDelay: -n * 0.26 + 's',
-            animationDuration: 2.5 + (n % 7) * 0.46 + 's',
-          }"
-        ></i>
-      </div>
-      <button
-        class="chess left"
-        aria-label="蓝方骑士"
-        @click="revealSide('knight')"
-      ></button>
-      <button
-        class="chess right"
-        aria-label="红方王棋"
-        @click="revealSide('king')"
-      ></button>
-    </section>
-    <main :inert="!!modal" v-if="screen === 'auth'" class="wrap authwrap enter">
-      <div class="fireflies nightdust" aria-hidden="true">
-        <i
-          v-for="n in 21"
-          :style="{
-            '--i': n,
-            left: ((n * 37) % 97) + '%',
-            top: ((n * 19) % 50) + 12 + '%',
-          }"
-        ></i>
-      </div>
-      <div class="authpic">
-        <div class="eyebrow">A V A L O N</div>
-        <h1>阿瓦隆</h1>
-        <div class="filigree"></div>
-        <p>
-          <span :key="saying" class="motto" aria-live="polite">{{
-            saying
-          }}</span>
-        </p>
-      </div>
-      <form
-        class="panel authpanel"
-        :class="{ invalid: err }"
-        @submit.prevent="auth"
-        @input="err = ''"
-        novalidate
+    <main v-if="screen === 'auth'" :inert="!!modal">
+      <section
+        class="duel"
+        :style="duel ? { '--duel': duel } : undefined"
+        aria-label="阵营对弈"
       >
-        <div class="tabs">
-          <button
-            type="button"
-            v-for="x in ['登录', '注册']"
-            :class="{ on: authTab === x }"
-            @click="authMode(x)"
-          >
-            {{ x }}
-          </button>
+        <button
+          class="chess left"
+          aria-label="蓝方骑士"
+          @click="revealSide('knight')"
+        ></button>
+        <button
+          class="chess right"
+          aria-label="红方王棋"
+          @click="revealSide('king')"
+        ></button>
+      </section>
+      <div class="auth">
+        <div class="mark">
+          <Ornament kind="sword" />
+          <h1>阿瓦隆</h1>
+          <div class="latin">AVALON</div>
         </div>
-        <label
-          >玩家名 · 1–4 个字符<input
-            @focus="signal = 'knight'"
-            :value="form.name"
-            @compositionend="limitName"
-            placeholder="输入你的玩家名"
-            autocomplete="username"
-            autocapitalize="none"
-            :spellcheck="false"
-            @input="limitName"
-            required
-        /></label>
-        <label @focusin="signal = 'king'"
-          >账号密码<secret
-            :key="authTab"
-            :fill="authTab === '注册' ? 'new-password' : 'current-password'"
-            v-model="form.pass"
-            :hint="authTab === '注册' ? '至少 8 位' : '输入账号密码'"
-        /></label>
-        <label
-          v-if="authTab === '注册'"
-          @focusin="signal = 'duo'"
-          class="invitation"
-          >注册邀请码<secret v-model="form.code" hint="请输入朋友分享的邀请码"
-        /></label>
-        <template v-else-if="needsPassword">
-          <label
-            >设置新密码<secret
-              v-model="replacement"
-              hint="请设置自己的新密码"
-              fill="new-password"
+        <form
+          class="authpanel"
+          :class="{ invalid: err }"
+          @submit.prevent="auth"
+          @input="err = ''"
+          novalidate
+        >
+          <div class="tabs">
+            <button
+              type="button"
+              v-for="x in ['登录', '注册']"
+              :class="{ on: authTab === x }"
+              @click="authMode(x)"
+            >
+              {{ x }}
+            </button>
+          </div>
+          <label class="fieldline"
+            ><UserRound /><input
+              aria-label="玩家名 · 1–4 个字符"
+              @focus="signal = 'knight'"
+              :value="form.name"
+              @compositionend="limitName"
+              placeholder="输入你的玩家名"
+              autocomplete="username"
+              autocapitalize="none"
+              :spellcheck="false"
+              @input="limitName"
+              required
+          /></label>
+          <label class="fieldline"
+            ><LockKeyhole /><secret
+              :key="authTab"
+              :fill="authTab === '注册' ? 'new-password' : 'current-password'"
+              v-model="form.pass"
+              :hint="authTab === '注册' ? '至少 8 位' : '输入账号密码'"
           /></label>
           <label
-            >确认密码<secret
-              v-model="repeated"
-              hint="再次输入新密码"
-              fill="new-password"
+            v-if="authTab === '注册'"
+            @focusin="signal = 'duo'"
+            class="fieldline invitation"
+            ><KeyRound /><secret
+              v-model="form.code"
+              hint="请输入朋友分享的邀请码"
           /></label>
-        </template>
-        <div class="sessionline" v-else>
-          <Clock3 class="ico" :size="15" :stroke-width="1.7" />登录保留
-          {{ limits.Hours }}
-          小时，每次回来自动续期
-        </div>
-        <p class="error" role="alert" v-if="accountCool || err">
-          {{ accountCool ? "请稍后再试，剩余 " + accountCool + " 秒" : err }}
-        </p>
-        <div class="row between">
+          <template v-else-if="needsPassword">
+            <label class="fieldline"
+              ><KeyRound />设置新密码<secret
+                v-model="replacement"
+                hint="请设置自己的新密码"
+                fill="new-password"
+            /></label>
+            <label class="fieldline"
+              ><KeyRound />确认密码<secret
+                v-model="repeated"
+                hint="再次输入新密码"
+                fill="new-password"
+            /></label>
+          </template>
+          <div class="minor" v-else>
+            <Clock3 class="ico" :size="15" :stroke-width="1.7" />登录保留
+            {{ limits.Hours }}
+            小时，每次回来自动续期
+          </div>
+          <p class="error" role="alert" v-if="accountCool || err">
+            {{ accountCool ? "请稍后再试，剩余 " + accountCool + " 秒" : err }}
+          </p>
           <button
-            type="button"
-            class="text"
-            @click="authMode('注册')"
-            v-if="authTab === '登录'"
-          >
-            受邀注册</button
-          ><span class="muted small" v-else>仅首次注册需要邀请码</span>
-          <button
-            class="primary"
+            class="cta primary"
             type="submit"
             :disabled="working || accountCool > 0"
           >
-            {{
+            <Ornament kind="trim" /><span>{{
               unlocking
                 ? "开启圆桌"
                 : authTab === "登录"
                   ? "进入大厅"
                   : "注册并进入"
-            }}<ArrowRight class="ico" :size="19" :stroke-width="1.7" />
+            }}</span
+            ><Ornament kind="trim" />
           </button>
-        </div>
-        <p class="notice">
-          {{
+          <button
+            type="button"
+            v-if="authTab === '登录'"
+            class="invite-register"
+            @click="authMode('注册')"
+          >
+            <KeyRound />受邀注册
+          </button>
+          <small class="motto" aria-live="polite">{{
             invite
               ? "已收到房间邀请，登录后验证房间密码"
-              : "仅限受邀玩家 · 进入房间另需房间密码"
-          }}
-        </p>
-      </form>
-    </main>
-    <main :inert="!!modal" v-if="screen === 'hall'" class="enter">
-      <section class="panorama">
-        <div class="wrap welcome">
-          <div class="eyebrow">
-            <Sparkle class="ico" :size="13" :stroke-width="1.7" /> HALL OF
-            AVALON
-          </div>
-          <h1>圆桌大厅</h1>
-          <div class="stats">
-            <button @click="show('people')">
-              <b class="dot"></b
-              ><strong>{{ people.length }}</strong> 人在线<ChevronRight
-                class="ico"
-                :size="15"
-                :stroke-width="1.7"
-              /></button
-            ><span class="vline"></span><span>{{ rooms.length }} 个房间</span>
-          </div>
-          <div v-if="parked && table" class="reserved">
-            <Crown :size="21" />
-            <div>
-              <strong>{{ table.Title }}</strong><small
-                >我的房间 · {{ table.Members.length }} / {{ table.Config.N }} 人
-                · {{ table.Phase === "lobby" ? "等待开局" : "已结算" }}</small
-              >
-            </div>
-            <button
-              class="primary"
-              :disabled="working || !connected"
-              @click="returnSeat"
-            >
-              {{
-                table.Control ? "回到圆桌" : handoff ? "确认接管" : "在此页继续"
-              }}
-            </button>
-            <small v-if="!table.Control && handoff"
-              >接管后原页面将停止操作</small
-            >
-          </div>
-          <div class="row" v-else>
-            <button class="primary" @click="startCreate">
-              <Plus
-                class="ico"
-                :size="19"
-                :stroke-width="1.7"
-              />创建房间</button
-            ><button class="outline" @click="show('number')">
-              <Hash class="ico" :size="19" :stroke-width="1.7" />输入房号
-            </button>
-          </div>
-        </div>
-        <div class="fireflies" aria-hidden="true">
-          <i
-            v-for="n in 18"
-            :style="{
-              '--i': n,
-              left: ((n * 37) % 97) + '%',
-              top: ((n * 19) % 73) + 20 + '%',
-            }"
-          ></i>
-        </div>
-      </section>
-      <div class="wrap hallbody">
-        <section class="listing">
-          <div class="searchbar">
-            <button class="tool refresh" @click="sync()" aria-label="刷新房间">
-              <RefreshCw :size="17" />
-            </button>
-            <div class="filters">
-              <button
-                v-for="s in ['全部', '可加入', '游戏中']"
-                :class="{ on: filter === s }"
-                @click="filter = s"
-              >
-                {{ s }}
-              </button>
-            </div>
-            <div class="search">
-              <Search class="ico" :size="17" :stroke-width="1.7" /><input
-                placeholder="房名、房号或房主"
-                aria-label="搜索房间"
-                v-model.trim="query"
-              /><button v-if="query" aria-label="清空搜索" @click="query = ''">
-                <X class="ico" :size="19" :stroke-width="1.7" />
-              </button>
-            </div>
-          </div>
-          <button
-            v-if="!parked && myRoom"
-            class="text"
-            @click="openRoom(myRoom)"
-          >
-            <MonitorSmartphone :size="17" />
-            {{
-              myRoom.watching
-                ? "正在其他设备观战 · 查看说明"
-                : "已在其他设备入座 · 找回 " + myRoom.seat + " 号位"
-            }}
-          </button>
-          <div class="rooms">
-            <button
-              class="room"
-              v-for="(r, j) in matches"
-              :style="{ '--i': j }"
-              :key="r.id"
-              @click="openRoom(r)"
-            >
-              <emblem :k="r.mark" />
-              <div class="desc">
-                <div class="row">
-                  <b>{{ r.name }}</b><LockKeyhole
-                    class="ico"
-                    :size="14"
-                    :stroke-width="1.7"
-                  />
-                </div>
-                <div class="sub">
-                  #{{ r.id }} <span>·</span> <span>{{ r.owner }}</span>
-                </div>
-                <div class="mobile roomstate">
-                  {{ r.mode
-                  }}<span v-if="r.eye !== null">
-                    ·
-                    {{
-                      !available(r) && r.eye < limits.Watchers && !r.mine
-                        ? "可观战"
-                        : "观战"
-                    }}
-                    {{ r.eye }}/{{ limits.Watchers }}</span
-                  >
-                </div>
-              </div>
-              <div class="rmodes">
-                <span>{{ r.mode }}</span><small>{{ r.spec }}</small>
-              </div>
-              <div class="seats">
-                <span
-                  ><Users class="ico" :size="15" :stroke-width="1.7" />
-                  {{ r.seats }}<small> / {{ r.n }}</small></span
-                ><small v-if="r.eye !== null"
-                  ><Eye class="ico" :size="13" :stroke-width="1.7" />
-                  {{ r.eye }} / {{ limits.Watchers }}</small
-                >
-              </div>
-              <div
-                class="rstate"
-                :data-size="r.seats + ' / ' + r.n + ' 人'"
-                :class="{ locked: !available(r) }"
-              >
-                <b></b>{{ state(r) }}
-              </div>
-              <ChevronRight class="ico" :size="18" :stroke-width="1.7" />
-            </button>
-            <div v-if="!matches.length" class="empty">
-              <Search class="ico" :size="28" :stroke-width="1.7" />
-              <h3>
-                {{
-                  rooms.length ? "没找到相符的房间" : "今晚的第一桌，等你开启"
-                }}
-              </h3>
-              <p>
-                {{
-                  rooms.length
-                    ? "可以换个关键词，或核对八位房号。"
-                    : "开一张圆桌，邀请朋友们入座。"
-                }}
-              </p>
-              <button
-                v-if="rooms.length"
-                class="outline"
-                @click="
-                  filter = '全部';
-                  query = '';
-                "
-              >
-                查看全部
-              </button>
-            </div>
-          </div>
-          <div class="footnote">
-            <LockKeyhole
-              class="ico"
-              :size="14"
-              :stroke-width="1.7"
-            />加入任一房间均需房间密码
-          </div>
-          <button class="mobile text" @click="show('guide')">
-            <BookOpen class="ico" :size="19" :stroke-width="1.7" />圆桌手册
-          </button>
-        </section>
-        <aside class="side panel">
-          <div class="row between">
-            <h3>
-              在线玩家 <small>{{ people.length }}</small>
-            </h3>
-            <button class="text" @click="show('people')">
-              全部<ChevronRight class="ico" :size="14" :stroke-width="1.7" />
-            </button>
-          </div>
-          <div class="player" v-for="(x, i) in people.slice(0, 6)">
-            <emblem round :k="i" /><span
-              >{{ x[0] }}<small v-if="i === 0">（我）</small></span
-            ><small class="pstat" :class="{ free: x[1] === '在大厅' }">{{
-              x[1]
-            }}</small>
-          </div>
-        </aside>
+              : authTab === "注册"
+                ? "仅首次注册需要邀请码"
+                : saying
+          }}</small>
+        </form>
       </div>
     </main>
-    <div v-if="modal" class="backdrop" @click.self="dismiss">
+    <main :inert="!!modal" v-else class="hallbody">
+      <div class="spread">
+        <Ornament kind="sword" />
+        <h1>圆桌大厅</h1>
+        <button class="minor" @click="show('people')">
+          <i class="lit"></i>{{ people.length }} 人在线 <ChevronRight />
+        </button>
+        <div class="fieldline">
+          <Search /><input
+            placeholder="房名、房号或房主"
+            aria-label="搜索房间"
+            v-model.trim="query"
+          />
+          <button v-if="query" aria-label="清空搜索" @click="query = ''">
+            <X />
+          </button>
+          <button
+            aria-label="筛选房间"
+            :aria-expanded="filtersOpen"
+            @click="filtersOpen = !filtersOpen"
+          >
+            <SlidersHorizontal />
+          </button>
+          <button aria-label="刷新房间" @click="sync()"><RefreshCw /></button>
+        </div>
+        <div v-if="filtersOpen || filter !== '全部'" class="tabs">
+          <button
+            v-for="s in ['全部', '可加入', '游戏中']"
+            :key="s"
+            :class="{ on: filter === s }"
+            @click="filter = s"
+          >
+            {{ s }}
+          </button>
+        </div>
+        <div v-if="parked && table" class="reserved">
+          <p>
+            <Crown /> {{ table.Title }} · 保留 {{ table.Members.length }} /
+            {{ table.Config.N }} 席
+          </p>
+          <button
+            class="textaction"
+            :disabled="working || !connected"
+            @click="returnSeat"
+          >
+            {{
+              table.Control ? "回到圆桌" : handoff ? "确认接管" : "在此页继续"
+            }}
+          </button>
+          <small v-if="!table.Control && handoff">接管后原页面将停止操作</small>
+        </div>
+        <button v-else-if="myRoom" class="textaction" @click="openRoom(myRoom)">
+          <MonitorSmartphone />{{
+            myRoom.watching
+              ? "正在其他设备观战 · 查看说明"
+              : "已在其他设备入座 · 找回 " + myRoom.seat + " 号位"
+          }}
+        </button>
+        <div class="rooms">
+          <button
+            v-for="r in matches"
+            class="room"
+            :key="r.id"
+            @click="openRoom(r)"
+          >
+            <emblem class="glyph" :k="r.mark" />
+            <span class="desc"
+              ><b>{{ r.name }}</b
+              ><small><LockKeyhole />{{ r.id }} · {{ r.owner }}</small>
+              <small
+                >{{ r.mode }}
+                {{
+                  r.eye !== null
+                    ? " · 观战 " + r.eye + "/" + limits.Watchers
+                    : ""
+                }}</small
+              >
+            </span>
+            <span
+              ><b>{{ r.seats }} / {{ r.n }}</b
+              ><small :class="{ gold: available(r) }">{{
+                state(r)
+              }}</small></span
+            >
+            <ChevronRight />
+          </button>
+          <div v-if="!matches.length" class="empty">
+            <h3>
+              {{ rooms.length ? "没找到相符的房间" : "今晚的第一桌，等你开启" }}
+            </h3>
+            <button
+              v-if="rooms.length"
+              @click="
+                filter = '全部';
+                query = '';
+              "
+            >
+              查看全部
+            </button>
+            <p v-else class="sub">开一张圆桌，邀请朋友们入座。</p>
+          </div>
+        </div>
+        <template v-if="!parked">
+          <button class="cta primary" @click="startCreate">
+            <Ornament kind="trim" /><span><Plus />创建房间</span
+            ><Ornament kind="trim" />
+          </button>
+          <div>
+            <button class="textaction" @click="show('number')">
+              <Hash />输入房号
+            </button>
+          </div>
+        </template>
+      </div>
+    </main>
+    <div
+      v-if="modal"
+      class="backdrop"
+      :class="{ building: modal === 'create' }"
+      @click.self="dismiss"
+    >
       <section
         ref="sheet"
         class="sheet panel"
+        :class="{ setup: modal === 'create' }"
         tabindex="-1"
         role="dialog"
         aria-modal="true"
         :aria-label="titles[modal]"
         :key="modal"
       >
+        <Ornament kind="sword" v-if="modal === 'create'" />
         <div class="row between shtitle">
           <h3>{{ titles[modal] }}</h3>
           <button @click="dismiss" class="tool" aria-label="关闭">
@@ -896,22 +756,21 @@ watch(modal, async (v) => {
                 autocapitalize="characters"
             /></label>
             <p class="error" v-if="err">{{ err }}</p>
-            <div class="end"><button class="primary">查找房间</button></div>
+            <div class="end">
+              <button class="primary cta"><span>查找房间</span></button>
+            </div>
           </form>
           <form v-if="modal === 'join'" class="arrival" @submit.prevent="join">
             <template v-if="chosen">
-              <template v-if="chosen"
-                ><div class="joinhead">
-                  <emblem :k="chosen.mark" />
-                  <div>
-                    <h3>{{ chosen.name }}</h3>
-                    <p>
-                      #{{ chosen.id }} · {{ chosen.seats }} / {{ chosen.n }} 人
-                    </p>
-                  </div>
+              <div class="joinhead">
+                <div>
+                  <h3>{{ chosen.name }}</h3>
+                  <p>
+                    #{{ chosen.id }} · {{ chosen.seats }} / {{ chosen.n }} 人
+                  </p>
                 </div>
-                <p>{{ chosen.mode }} · {{ chosen.spec }}</p>
-              </template>
+              </div>
+              <p>{{ chosen.mode }} · {{ chosen.spec }}</p>
               <div v-if="!watchingElsewhere" class="tabs">
                 <button
                   type="button"
@@ -979,17 +838,19 @@ watch(modal, async (v) => {
                 </button>
                 <div class="end">
                   <button
-                    class="primary"
+                    class="primary cta"
                     type="submit"
                     :disabled="working || !connected"
                   >
-                    {{
-                      mode === "recover"
-                        ? "申请换机"
-                        : mode === "watch"
-                          ? "只读观战"
-                          : "验证并入座"
-                    }}<ArrowRight :size="18" />
+                    <span
+                      >{{
+                        mode === "recover"
+                          ? "申请换机"
+                          : mode === "watch"
+                            ? "只读观战"
+                            : "验证并入座"
+                      }}<ArrowRight :size="18"
+                    /></span>
                   </button>
                 </div>
               </template>
@@ -1022,26 +883,46 @@ watch(modal, async (v) => {
             </p></template
           >
           <section v-if="modal === 'create'">
-            <label
-              >房间名称<input
+            <label class="fieldline"
+              ><Castle />房间名<input
                 v-model.trim="draft.name"
                 placeholder="给今晚的圆桌起个名字"
                 maxlength="12"
             /></label>
-            <div class="twocol">
-              <label
-                >建房口令<secret v-model="draft.key" hint="房主专用" /></label
-              ><label
-                >房间密码<secret v-model="draft.pass" hint="单独设置"
-              /></label>
-            </div>
+            <label class="fieldline"
+              ><KeyRound />建房口令<secret v-model="draft.key" hint="房主专用"
+            /></label>
+            <label class="fieldline"
+              ><LockKeyhole />房间密码<secret
+                v-model="draft.pass"
+                hint="单独设置"
+            /></label>
             <Rules
               :initial="cfg"
               :seated="0"
               compact
               :message="err"
               @save="create"
-            />
+            >
+              <button
+                v-if="limits.Watchers"
+                class="line"
+                role="switch"
+                :aria-checked="watchOnCreate"
+                @click="watchOnCreate = !watchOnCreate"
+              >
+                <span><Eye />上帝观战 · 最多 {{ limits.Watchers }} 席</span
+                ><i class="toggle" :aria-checked="watchOnCreate"></i>
+              </button>
+              <div class="line">
+                <span><Clock3 />全员离线后保留</span
+                ><small>{{
+                  limits.Recycle % 60 === 0
+                    ? limits.Recycle / 60 + " 小时"
+                    : limits.Recycle + " 分钟"
+                }}</small>
+              </div>
+            </Rules>
           </section>
           <template v-if="modal === 'user'"
             ><div class="joinhead">
@@ -1057,7 +938,7 @@ watch(modal, async (v) => {
               :aria-checked="quiet"
               @click="quiet = !quiet"
             >
-              减少动态效果<span class="switch"></span>
+              减少动态效果<i class="toggle" :aria-checked="quiet"></i>
             </button>
             <button
               class="line"
@@ -1065,7 +946,7 @@ watch(modal, async (v) => {
               :aria-checked="dark"
               @click="dark = !dark"
             >
-              深色面板<span class="switch"></span>
+              深色面板<i class="toggle" :aria-checked="dark"></i>
             </button>
             <div class="line">
               登录有效期<small>{{ expiryText }}</small>

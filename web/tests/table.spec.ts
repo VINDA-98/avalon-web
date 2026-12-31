@@ -17,18 +17,20 @@ const confirm = async (p: Page, s = "确认") => {
     .click();
 };
 test.use({ channel: "chrome", viewport: { width: 390, height: 844 } });
-for (const mode of ["abort", "early", "full", "close"] as const)
+for (const mode of ["abort", "early", "full", "failure", "close"] as const)
   test(
     "8 isolated browsers, " +
       {
         abort: "host aborts a live game and redeals in the same room",
         early: "early assassination",
         full: "five missions and final assassination",
+        failure: "three failed missions end the game without assassination",
         close: "host closes a live game with a spectator",
       }[mode],
     async ({ browser }) => {
       const early = mode === "early";
-      test.setTimeout(165000);
+      test.setTimeout(205000);
+      const failure = mode === "failure";
       const err: string[] = [],
         pages: Page[] = [];
       const roomKey = randomUUID().slice(0, 12),
@@ -105,8 +107,12 @@ for (const mode of ["abort", "early", "full", "close"] as const)
           }),
         );
         const host = pages[0];
-        const advance = async (label: string) =>
-          Promise.all(pages.map((p) => click(p, label)));
+        const auto = async (phase: string) =>
+          Promise.all(
+            pages.map((p) =>
+              expect(p.locator(".p-" + phase)).toBeVisible({ timeout: 10500 }),
+            ),
+          );
         await host.screenshot({
           path:
             (process.env.AVALON_QA_DIR || test.info().outputDir) + "/entry.png",
@@ -201,7 +207,7 @@ for (const mode of ["abort", "early", "full", "close"] as const)
           await expect(host.locator("button.code")).toHaveCount(0);
           await expect(w.locator(".chair:enabled")).toHaveCount(0);
         };
-        if (!early) {
+        if (!early && !failure) {
           await roster(0);
           await host.getByRole("switch", { name: "允许观战" }).click();
           await joinWatcher(1);
@@ -221,6 +227,15 @@ for (const mode of ["abort", "early", "full", "close"] as const)
             ),
           );
         const views = await states();
+        expect(
+          views.every(
+            (v) =>
+              v.Config.N === 8 &&
+              v.Config.Early &&
+              v.Config.Twins &&
+              v.Config.Lady,
+          ),
+        ).toBe(true);
         expect(
           views.every(
             (v) => v.Members.every((m: any) => !m.Role && !m.Color) && !v.Plan,
@@ -290,7 +305,7 @@ for (const mode of ["abort", "early", "full", "close"] as const)
             expect(v.Members).toHaveLength(8);
             expect(v.Members.every((m: any) => !m.Role && !m.Ready)).toBe(true);
           }
-          await advance("我已就绪");
+          await Promise.all(pages.map((p) => click(p, "我已就绪")));
           await click(host, "开始发牌");
           await confirm(host, "开始发牌");
           await expect(host.locator(".p-night")).toBeVisible();
@@ -342,7 +357,7 @@ for (const mode of ["abort", "early", "full", "close"] as const)
         await expect(host.locator(".card b")).not.toBeEmpty();
         await host.evaluate(() => window.dispatchEvent(new Event("blur")));
         await expect(host.locator(".card b")).toHaveCount(0);
-        if (!early) {
+        if (!early && !failure) {
           await roster(1);
           await joinWatcher(2);
           await closeSheet(host);
@@ -418,30 +433,74 @@ for (const mode of ["abort", "early", "full", "close"] as const)
           path:
             (process.env.AVALON_QA_DIR || test.info().outputDir) + "/tie.png",
         });
-        await advance("重新组队");
+        await auto("propose");
+        await expect(host.locator(".captain .chief")).toHaveCount(1);
         const vote = await states();
         expect(vote[0].History[0].No.length).toBe(4);
-        expect(vote[0].Leader).not.toBe(players[0].Leader);
-        await selectTeam(pages[vote.findIndex((v) => v.Me === v.Leader)]);
-        await Promise.all(
-          pages.map(async (p) => {
-            await confirm(p, "赞成");
-            await confirm(p, "确认赞成");
-          }),
-        );
-        await advance("进入任务");
-        await Promise.all(
-          pages.map(async (p, i) => {
-            if (vote[i].Me > 3) return;
-            await click(p, "秘密出牌");
-            await p.locator(".cards button").first().click();
-            await p
-              .getByRole("dialog")
-              .getByRole("button", { name: /提交(成功|失败)牌/ })
+        expect(vote[0].Leader).toBe((players[0].Leader % 8) + 1);
+        const bySeat = (n: number) =>
+          pages[players.findIndex((v) => v.Me === n)];
+        // Build a legal team from these test seats' current allegiances,
+        // including converted Lancelots. The fourth quest needs two fail cards.
+        const mission = async (q: number, fails: number) => {
+          await auto("propose");
+          const [r] = await states();
+          expect(r.Quest).toBe(q);
+          const seats = await Promise.all(
+            Array.from({ length: 8 }, async (_, i) => {
+              const p = bySeat(i + 1);
+              await click(p, p === pages[7] ? "我的身份" : "身份");
+              const red = (await p.locator(".card").innerText()).includes(
+                "当前红方",
+              );
+              await confirm(p, "回到圆桌");
+              return { p, red, n: i + 1 };
+            }),
+          );
+
+          const team = [
+            ...seats.filter((s) => s.red).slice(0, fails),
+            ...seats.filter((s) => !s.red).slice(0, r.Sizes[q - 1] - fails),
+          ];
+          const leader = bySeat(r.Leader);
+          for (const member of team)
+            await leader
+              .locator(".seats button")
+              .nth(member.n - 1)
               .click();
-          }),
-        );
-        await advance("下一次任务");
+          await click(leader, "举旗组队");
+          await confirm(leader, "提交名单");
+          await Promise.all(
+            pages.map(async (p) => {
+              await confirm(p, "赞成");
+              await confirm(p, "确认赞成");
+            }),
+          );
+          await auto("mission");
+          await Promise.all(
+            team.map(async ({ p, red }) => {
+              await click(p, "秘密出牌");
+              await expect(
+                p.getByRole("dialog").getByRole("button", { name: "确认出牌" }),
+              ).toBeDisabled();
+              if (!red) await expect(button(p, "失败")).toHaveCount(0);
+              if (red && (await p.locator(".sealed-slot").count()))
+                await expect(
+                  p.getByRole("button", { name: "成功", exact: true }),
+                ).toHaveCount(0);
+              await confirm(p, red ? "失败" : "成功");
+              await p
+                .getByRole("dialog")
+                .getByRole("button", { name: /提交(成功|失败)牌/ })
+                .click();
+            }),
+          );
+          await expect(host.locator(".spell h2")).toHaveText(
+            fails >= r.Threshold ? "任务失败" : "任务成功",
+          );
+        };
+        await mission(1, failure ? 1 : 0);
+        await auto("propose");
         // Speech is now scheduled sentence by sentence, after the prior audio ends.
         if (withSound)
           await expect
@@ -475,56 +534,72 @@ for (const mode of ["abort", "early", "full", "close"] as const)
         });
         await host.getByRole("dialog").getByLabel("关闭").click();
         const [second] = await states();
+        expect(second.Leader).toBe((vote[0].Leader % 8) + 1);
         const observer = second.Leader === second.Me ? pages[1] : host;
         await observer.locator(".seats button").first().click();
         const profile = observer.getByRole("dialog", { name: "玩家详情" });
         await expect(profile).toContainText("公开组队票");
         await expect(profile.getByText("最终身份")).toHaveCount(0);
         await profile.getByLabel("关闭").click();
-        const bySeat = (n: number) =>
-          pages[players.findIndex((v) => v.Me === n)];
-        await selectTeam(bySeat(second.Leader), 4);
-        await Promise.all(
-          pages.map(async (p) => {
-            await confirm(p, "赞成");
-            await confirm(p, "确认赞成");
-          }),
-        );
-        await advance("进入任务");
-        await Promise.all(
-          [1, 2, 3, 4].map(async (n) => {
-            const p = bySeat(n);
-            await click(p, "秘密出牌");
-            await expect(
-              p.getByRole("dialog").getByRole("button", { name: "确认出牌" }),
-            ).toBeDisabled();
-            await p.locator(".cards button").first().click();
-            await p
-              .getByRole("dialog")
-              .getByRole("button", { name: /提交(成功|失败)牌/ })
-              .click();
-          }),
-        );
+        await mission(2, 1);
         const lady = async () => {
-          await advance("湖中女神");
+          await auto("lady");
           const [check] = await states(),
             reader = bySeat(check.Lady);
           await expect(
             reader.locator(".seats button").nth(check.Lady - 1),
           ).toBeDisabled();
+          if (early) {
+            await reader.locator(".seats button:enabled").first().click();
+            await confirm(reader, "取消");
+            await expect(reader.locator(".chair.picked")).toHaveCount(0);
+          }
           await reader.locator(".seats button:enabled").first().click();
-          await click(reader, "湖中女神 · 查验");
-          await confirm(reader, "确认传递");
-          await click(reader, "私下看结果");
-          await confirm(reader, "查看查验");
+          await confirm(reader, "确认查验并传递");
+          await auto("read");
+          const [transfer] = await states();
+          const msg =
+            check.Lady +
+            " 号查验了 " +
+            transfer.Lady +
+            " 号，女神传至 " +
+            transfer.Lady +
+            " 号";
+          await Promise.all(
+            pages.map(async (p) => {
+              await expect(p.locator(".transfer")).toHaveText(msg);
+              await expect(p.locator("[data-private]")).toHaveCount(0);
+              if (p !== reader)
+                await expect(select(p, "翻开查验结果")).toHaveCount(0);
+            }),
+          );
+          const witness = reader === host ? pages[1] : host;
+          await click(witness, "投票记录");
+          await confirm(witness, "公开事件");
+          await expect(witness.locator(".lake-path")).toContainText(
+            transfer.Holders.join(" → "),
+          );
+          await expect(witness.getByRole("dialog")).toContainText(msg);
+          await expect(witness.getByRole("dialog")).not.toContainText("当时为");
+          await closeSheet(witness);
+          await click(reader, "翻开查验结果");
           await expect(
             reader.getByRole("dialog", { name: "查验结果" }),
           ).toContainText("当时为");
-          await confirm(reader, "查验已读");
+          if (early) {
+            await expect(reader.locator("[data-private]")).toHaveCount(0, {
+              timeout: 7000,
+            });
+            expect((await states())[0].Phase).toBe("read");
+            await confirm(reader, "翻开查验结果");
+          }
+          await confirm(reader, "已阅收起");
         };
         await lady();
         await expect(host.locator(".spell h2")).toHaveText("回合确认");
-        await expect(host.getByText("发动提前刺杀")).toHaveCount(0);
+        await Promise.all(
+          pages.map((p) => expect(p.getByText("发动提前刺杀")).toHaveCount(0)),
+        );
         const privateActors = await Promise.all(
           pages.map(async (p) => {
             await click(p, "查看身份并确认");
@@ -551,74 +626,35 @@ for (const mode of ["abort", "early", "full", "close"] as const)
               confirm(p, p === assassin ? "本次不刺杀" : "确认继续"),
             ),
           );
-          // Read only the identities dealt to the eight isolated test contexts.
-          // Select legal teams to reach 2:2 even with a randomized conversion plan.
           for (let q = 3; q <= 5; q++) {
-            await expect(host.locator(".p-propose")).toBeVisible({
-              timeout: 9000,
-            });
-            const [r] = await states();
-            expect(r.Quest).toBe(q);
-            const seats = await Promise.all(
-              Array.from({ length: 8 }, async (_, i) => {
-                const p = bySeat(i + 1);
-                await click(p, p === pages[7] ? "我的身份" : "身份");
-                const red = (await p.locator(".card").innerText()).includes(
-                  "当前红方",
-                );
-                await confirm(p, "回到圆桌");
-                return { p, red, n: i + 1 };
-              }),
-            );
-            const fails =
-              q === 5
-                ? 0
-                : q === 4
-                  ? r.Red === 2
-                    ? 1
-                    : 2
-                  : r.Red === 2
-                    ? 0
-                    : 1;
-            const team = [
-              ...seats.filter((s) => s.red).slice(0, fails),
-              ...seats.filter((s) => !s.red).slice(0, r.Sizes[q - 1] - fails),
-            ];
-            const leader = bySeat(r.Leader);
-            for (const member of team)
-              await leader
-                .locator(".seats button")
-                .nth(member.n - 1)
-                .click();
-            await click(leader, "举旗组队");
-            await confirm(leader, "提交名单");
-            await Promise.all(
-              pages.map(async (p) => {
-                await confirm(p, "赞成");
-                await confirm(p, "确认赞成");
-              }),
-            );
-            await advance("进入任务");
-            await Promise.all(
-              team.map(async ({ p, red }) => {
-                await click(p, "秘密出牌");
-                if (!red) await expect(button(p, "失败")).toHaveCount(0);
-                if (red && (await p.locator(".sealed-slot").count()))
-                  await expect(
-                    p.getByRole("button", { name: "成功", exact: true }),
-                  ).toHaveCount(0);
-                await confirm(p, red ? "失败" : "成功");
-                await p
-                  .getByRole("dialog")
-                  .getByRole("button", { name: /提交(成功|失败)牌/ })
-                  .click();
-              }),
-            );
-            await expect(host.locator(".spell h2")).toHaveText(
-              fails >= r.Threshold ? "任务失败" : "任务成功",
-            );
+            // Reach 2:2 with a single fail on quest four, or three failures on quest three.
+            await mission(q, q === 5 ? 0 : 1);
+            if (failure) {
+              await auto("result");
+              const [end] = await states();
+              expect(end).toMatchObject({
+                Red: 3,
+                Quest: 3,
+                Winner: "红",
+                Reason: "三次任务失败",
+                Assailant: 0,
+              });
+              await click(host, "阵营双旗");
+              await expect(host.locator(".standard button")).toHaveCount(8);
+              await click(host, "圆桌揭晓");
+              await expect(host.locator(".reveal button")).toHaveCount(8);
+              await click(host, "房间管理");
+              await confirm(host, "永久解散房间");
+              await expect(host.getByLabel("待解散房间")).toContainText(code);
+              await confirm(host, "确认解散");
+              await Promise.all(
+                pages.map((p) => expect(p.locator(".hallbody")).toBeVisible()),
+              );
+              expect(err).toEqual([]);
+              return;
+            }
             if (q < 5) await lady();
-            else await advance("进入刺杀");
+            else await auto("kill");
           }
         }
         await expect(assassin.locator(".spell h2")).toHaveText(
@@ -652,7 +688,7 @@ for (const mode of ["abort", "early", "full", "close"] as const)
         await observer.locator(".reveal button").first().click();
         await expect(profile.getByText("最终身份")).toBeVisible();
         await profile.getByLabel("关闭").click();
-        if (!early) {
+        if (!early && !failure) {
           await roster(1);
           await host.getByRole("switch", { name: "允许观战" }).click();
           await confirm(host);

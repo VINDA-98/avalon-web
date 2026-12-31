@@ -114,7 +114,7 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
         expect(collisions, [n, width, phase].join(" / ")).toEqual([]);
         if (n === 10 && width !== 768)
           await page.screenshot({
-            path: "../.local/citadel/qa/" + phase + width + ".png",
+            path: test.info().outputPath(phase + width + ".png"),
           });
       }
     }
@@ -163,6 +163,28 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
   await expect(page.locator(".card b")).toHaveText("梅林");
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(page.locator(".card b")).toHaveCount(0);
+  const identity = button("身份");
+  const hold = async () => {
+    const rect = await identity.boundingBox();
+    await page.mouse.move(rect!.x + 12, rect!.y + 12);
+    await page.mouse.down();
+    await expect(page.locator(".persona")).toBeVisible();
+    await page.mouse.up();
+    await expect(page.locator("[data-private]")).toHaveCount(0, {
+      timeout: 1000,
+    });
+  };
+  await hold();
+  // Even a delayed compatibility click must not reopen a covered secret.
+  await page.waitForTimeout(410);
+  await identity.dispatchEvent("click", { detail: 1 });
+  await page.waitForTimeout(130);
+  await expect(page.locator("[data-private]")).toHaveCount(0);
+  await hold();
+  await identity.tap();
+  await expect(page.locator(".persona")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(page.locator("[data-private]")).toHaveCount(0);
   slow = true;
   const peek = page.waitForRequest("**/api/v1/peek");
   await button("身份").tap();
@@ -249,4 +271,114 @@ test("a delayed proposal response cannot swallow the captain's vote", async ({
   await expect(page.locator(".spell h2")).toHaveText("已表决");
   await expect(page.locator("button.mobile.identity")).toBeEnabled();
   expect(votes).toBe(1);
+});
+
+test("both reveals use the final allegiance, including converted Lancelots, and preserve all ten seats", async ({
+  page,
+}) => {
+  const members = [
+    "刺客",
+    "派西维尔",
+    "红兰斯洛特",
+    "忠臣",
+    "莫甘娜",
+    "蓝兰斯洛特",
+    "梅林",
+    "忠臣",
+    "忠臣",
+    "莫德雷德",
+  ].map((Role, i) => ({
+    Role,
+    Name: "月下骑" + "一二三四五六七八九十"[i],
+    Color: [0, 4, 5, 9].includes(i) ? "红" : "蓝",
+    Online: true,
+    Avatar: i + 1,
+  }));
+  const view = {
+    ID: "round-table",
+    Phase: "result",
+    Control: true,
+    Game: 1,
+    Stage: 29,
+    Rev: 49,
+    Me: 1,
+    Host: 2,
+    Leader: 5,
+    Quest: 5,
+    Config: {
+      N: 10,
+      Twins: true,
+      Lady: true,
+      Early: true,
+      Assassin: true,
+      Mordred: true,
+    },
+    Sizes: [3, 4, 4, 5, 5],
+    Members: members,
+    Lady: 4,
+    Holders: [10, 8, 6, 4],
+    Blue: 3,
+    Red: 2,
+    Winner: "蓝",
+    Reason: "刺杀未命中梅林",
+    Assailant: 1,
+    Target: 2,
+    Plan: [false, false, true, false, false],
+  };
+  const actions: string[] = [];
+  await page.routeWebSocket("**/api/v1/events", () => {});
+  await page.route("**/api/v1/view", (route) =>
+    route.fulfill({ json: { View: view, CSRF: "fixture" } }),
+  );
+  await page.route("**/api/v1/action", (route) => {
+    actions.push(route.request().postDataJSON().Kind);
+    return route.fulfill({ json: true });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("http://127.0.0.1:5197/");
+  await expect(page.locator(".endgame h2")).toHaveText("蓝方获胜");
+  await expect(page.locator(".finale")).toHaveCount(0);
+  const reveals = page.locator(".reveal button");
+  const roster = () =>
+    reveals.evaluateAll((els) =>
+      els.map((e) => e.getAttribute("aria-label")).sort(),
+    );
+  await expect(reveals).toHaveCount(10);
+  const first = await roster();
+  await expect(
+    page.locator(".azure").filter({ hasText: "月下骑三" }),
+  ).toHaveCount(1);
+  await expect(
+    page.locator(".scarlet").filter({ hasText: "月下骑六" }),
+  ).toHaveCount(1);
+  await page.getByRole("button", { name: "阵营双旗" }).tap();
+  await expect(page.locator(".standard:not(.wine) button")).toHaveCount(6);
+  await expect(page.locator(".standard.wine button")).toHaveCount(4);
+  expect(await roster()).toEqual(first);
+  await expect(page.locator(".standard:not(.wine)")).toContainText("月下骑三");
+  await expect(page.locator(".standard.wine")).toContainText("月下骑六");
+  for (const [width, height] of [
+    [320, 620],
+    [390, 844],
+    [430, 932],
+    [768, 1024],
+    [1440, 900],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator("#screen footer")).toBeInViewport({
+      ratio: 0.99,
+    });
+    await expect(page.locator(".standard.wine button").last()).toBeInViewport({
+      ratio: 0.99,
+    });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width);
+  }
+  await page.getByRole("button", { name: /6 号 月下骑六/ }).tap();
+  await expect(page.getByRole("dialog")).toContainText("蓝兰斯洛特 · 当前红方");
+  await page.getByRole("button", { name: "关闭", exact: true }).tap();
+  await page.getByRole("button", { name: "圆桌揭晓" }).tap();
+  expect(await roster()).toEqual(first);
+  expect(actions).toEqual([]);
 });

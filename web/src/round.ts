@@ -17,7 +17,9 @@ export function publicTimeline(t: Table) {
           (i + 1) +
           " 后 · " +
           t.Holders![i - 1] +
-          " 号将女神传给 " +
+          " 号查验了 " +
+          seat +
+          " 号，女神传至 " +
           seat +
           " 号",
       );
@@ -74,12 +76,26 @@ export function publicBoard(t: Table) {
   };
 }
 export const recap = ref<"" | "ballot" | "quest">("");
+export const recapDuration = ref(0);
 export const swapEvent = ref("");
-let swapAfterRecap = false;
+export const handoff = ref("");
+let recapTimer = 0,
+  swapAfterRecap = false;
+function clearRecap() {
+  clearTimeout(recapTimer);
+  recap.value = "";
+  swapAfterRecap = false;
+}
+function resetPresentation() {
+  clearRecap();
+  swapEvent.value = "";
+  handoff.value = "";
+}
 export function swapID(t: Table) {
   return [t.ID, t.Game, t.Quest].join("/");
 }
 export function advance() {
+  clearTimeout(recapTimer);
   recap.value = "";
   if (swapAfterRecap) {
     swapAfterRecap = false;
@@ -97,10 +113,18 @@ export function advance() {
   }
 }
 
-// Hold until local dismissal or the next server stage, even during a long announcement.
-// It is local presentation only. Never hold up other seats or send a synthetic action.
-function showRecap(kind: "ballot" | "quest") {
+// A recap is local and bounded. Neither expiration nor skipping sends an action.
+function showRecap(kind: "ballot" | "quest", h: RecordItem) {
+  recapDuration.value =
+    kind === "ballot"
+      ? h.Pass
+        ? 2800
+        : 3200
+      : h.Result === "成功"
+        ? 3000
+        : 3500;
   recap.value = kind;
+  recapTimer = window.setTimeout(advance, recapDuration.value);
 }
 export function phaseCues(t: Table, previous?: Table) {
   const ids: string[] = [];
@@ -180,34 +204,25 @@ export function phaseCues(t: Table, previous?: Table) {
 export function hostRound() {
   let interrupted = document.hidden;
   const interrupt = () => {
-    if (document.hidden) interrupted = true;
+    interrupted = true;
+    resetPresentation();
+    stop();
   };
-  document.addEventListener("visibilitychange", interrupt);
-  onUnmounted(() =>
-    document.removeEventListener("visibilitychange", interrupt),
-  );
+  onUnmounted(resetPresentation);
   watch(
     connected,
     (ok) => {
-      if (!ok) interrupted = true;
+      if (!ok) interrupt();
     },
     { flush: "sync" },
   );
   watch(
     table,
     (t, old) => {
-      const continuous = !interrupted;
+      const continuous = !interrupted && connected.value && !document.hidden;
       interrupted = false;
-      const pendingSwap = swapAfterRecap;
-      if (
-        t?.Stage !== old?.Stage ||
-        !t?.Control ||
-        t.Paused ||
-        t.ID !== old?.ID
-      )
-        swapAfterRecap = false;
       if (!t || t.Parked || t.Spectating || !t.Control || t.Paused) {
-        advance();
+        resetPresentation();
         stop();
         if (
           !t ||
@@ -221,58 +236,74 @@ export function hostRound() {
         return;
       }
       defaultVoice(t.Me === (t.Speaker || t.Host));
-      if (
-        t.ID !== old?.ID ||
-        t.Game !== old.Game ||
-        (t.Phase === "lobby" && old.Phase !== "lobby")
-      ) {
-        advance();
-        forget();
+      // Dealing increments Game. Only the live lobby -> deal transition
+      // starts the ritual; refreshing an already dealt hand must stay quiet.
+      const deal =
+        old?.Phase === "lobby" &&
+        t.Phase === "deal" &&
+        old.Game + 1 === t.Game &&
+        old.Stage + 1 === t.Stage;
+      const prev =
+        old?.ID === t.ID && (old.Game === t.Game || deal) ? old : undefined;
+      if (!prev || deal || t.Phase === "lobby") {
+        resetPresentation();
+        if (!prev || deal || prev.Phase !== "lobby") forget();
       }
       if (t.Phase === "lobby") return;
-      if (old?.ID === t.ID && t.Stage === old.Stage && old.Control) return;
-      advance();
-      const prev = old?.ID === t.ID && old.Game === t.Game ? old : undefined;
-      const h = t.History?.at(-1);
       if (
-        prev?.Phase === "vote" &&
-        t.Stage === prev.Stage + 1 &&
-        h &&
-        t.Phase !== "result" &&
-        t.History?.length !== (prev.History?.length || 0)
+        prev &&
+        t.Stage === prev.Stage &&
+        prev.Control &&
+        !prev.Paused &&
+        !prev.Parked
       )
-        showRecap("ballot");
-      if (prev?.Phase === "mission" && t.Stage === prev.Stage + 1 && h?.Result)
-        showRecap("quest");
-      // Refresh, foreground recovery and tab takeover must not repeat an announcement.
+        return;
+      const pendingSwap = swapAfterRecap;
+      resetPresentation();
       const live =
         continuous &&
-        !!old &&
-        old.ID === t.ID &&
-        old.Control &&
-        !old.Paused &&
-        (t.Stage === old.Stage + 1 ||
-          (prev &&
-            t.Stage > prev.Stage + 1 &&
+        prev?.Control &&
+        !prev.Paused &&
+        !prev.Parked &&
+        (t.Stage === prev.Stage + 1 ||
+          (t.Stage > prev.Stage + 1 &&
             t.Stage <= prev.Stage + 3 &&
             (t.History?.length || 0) <= (prev.History?.length || 0) + 1));
-      const cues = phaseCues(t, live ? prev : undefined);
-      if (live) {
+      if (!live) {
+        rememberPhase(phaseCues(t));
+        return;
+      }
+      const h = t.History?.at(-1);
+      if (t.Stage === prev.Stage + 1 && h) {
         if (
-          pendingSwap &&
-          t.Phase === "vote" &&
-          prev?.Quest === t.Quest &&
-          !cues.includes("swap")
+          prev.Phase === "vote" &&
+          t.Phase !== "result" &&
+          t.History?.length !== (prev.History?.length || 0)
         )
-          cues.unshift("swap");
-        // A quest recap hides the new round until its local continue button.
-        if (recap.value === "quest" && cues.at(-1) === "swap") {
-          swapAfterRecap = true;
-          cues.pop();
-        }
-        if (cues.includes("swap")) swapEvent.value = swapID(t);
-        announce(cues);
-      } else rememberPhase(cues);
+          showRecap("ballot", h);
+        if (prev.Phase === "mission" && h.Result) showRecap("quest", h);
+      }
+      if (
+        t.Phase === "propose" &&
+        prev.Leader &&
+        t.Leader === (prev.Leader % t.Config.N) + 1
+      )
+        handoff.value = [t.ID, t.Game, t.Stage].join("/");
+      const cues = phaseCues(t, prev);
+      if (
+        pendingSwap &&
+        t.Phase === "vote" &&
+        prev.Quest === t.Quest &&
+        !cues.includes("swap")
+      )
+        cues.unshift("swap");
+      // Queue conversion when the quest recap expires or is skipped.
+      if (recap.value === "quest" && cues.at(-1) === "swap") {
+        swapAfterRecap = true;
+        cues.pop();
+      }
+      if (cues.includes("swap")) swapEvent.value = swapID(t);
+      announce(cues);
     },
     { immediate: true },
   );

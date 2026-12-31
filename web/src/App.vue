@@ -18,6 +18,7 @@ import "vant/es/switch/style/index.mjs";
 import { computed, ref, shallowRef, watch, nextTick, onUnmounted } from "vue";
 import { X, ChevronLeft, WifiOff } from "lucide-vue-next";
 import "./night.css";
+import "./oaths.css";
 import { delayed } from "./lazy";
 import "virtual:uno.css";
 import Board from "./Board.vue";
@@ -94,9 +95,7 @@ const title: Record<string, string> = {
   swap: "调整座次",
   approve: "当面找回原座",
 };
-const styled = [
-  "roster",
-  "spectators",
+const decisions = [
   "identity",
   "mission",
   "read",
@@ -105,6 +104,12 @@ const styled = [
   "confirmKill",
   "confirmLady",
   "earlyConfirm",
+];
+const immersive = computed(() => decisions.includes(panel.value));
+const styled = [
+  ...decisions,
+  "roster",
+  "spectators",
   "audio",
   "rules",
   "history",
@@ -378,12 +383,13 @@ watch(
       <van-popup
         :overlay-class="styled.includes(panel) ? 'night-overlay' : ''"
         :show="!!panel && panel !== 'confirm'"
-        :position="desktop ? 'center' : 'bottom'"
+        :class="{ oathPopup: immersive }"
+        :position="immersive || desktop ? 'center' : 'bottom'"
         :style="{
-          width: desktop ? 'min(490px,94vw)' : '100%',
-          maxHeight: '94dvh',
+          width: immersive ? '100%' : desktop ? 'min(490px,94vw)' : '100%',
+          maxHeight: immersive ? '100dvh' : '94dvh',
         }"
-        round
+        :round="!immersive"
         destroy-on-close
         :duration="less ? 0 : 0.19"
         :aria-label="title[panel]"
@@ -397,7 +403,7 @@ watch(
           v-if="styled.includes(panel)"
           class="nw sheet nightSheet"
           :data-panel="panel"
-          :class="{ still: less }"
+          :class="{ still: less, oathSheet: immersive }"
           :key="panel"
           tabindex="-1"
         >
@@ -409,7 +415,14 @@ watch(
           >
             <div class="handle"></div>
             <div class="bar">
-              <h2>{{ title[panel] }}</h2>
+              <h2
+                v-if="
+                  !immersive ||
+                  ['confirmKill', 'confirmLady', 'earlyConfirm'].includes(panel)
+                "
+              >
+                {{ title[panel] }}
+              </h2>
               <button aria-label="关闭" @click="dismiss">
                 <X :size="19" />
               </button>

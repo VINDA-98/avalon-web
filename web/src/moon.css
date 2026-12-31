@@ -13,7 +13,6 @@
   outline: 2px solid #81c8ff;
   outline-offset: 3px;
 }
-#citadel :is(.primary, .outline, .danger),
 .nw .panel .actions :is(.primary, .plain),
 .nw .panel .assassin,
 .court .van-button:is(.action, .subaction),
@@ -27,10 +26,9 @@
     box-shadow 0.2s ease,
     background-color 0.2s;
 }
-.court button:enabled:active:not(.chair, .room, .seat) {
+.court button:enabled:active:not(.chair, .room, .orbit-seat) {
   scale: 0.967;
 }
-#citadel .primary:enabled:not(.danger),
 .moon-gold,
 .returning button,
 .van-theme-dark .court .van-dialog .van-dialog__confirm {
@@ -98,121 +96,8 @@
 .court .sheet-head h2 {
   letter-spacing: 0.12em;
 }
-.court .nw .panel .options button {
-  border-radius: 22px 22px 26px 26px;
-}
 .court .nw .actions button {
   min-height: 44px;
-}
-#citadel .bar .tool {
-  position: relative;
-  flex-shrink: 0;
-}
-#citadel .bar .tool:before {
-  content: "";
-  position: absolute;
-  inset: 5px;
-  border-radius: 50%;
-  background: #91b5d80b;
-  box-shadow: inset 0 0 0 1px #9fbfe21a;
-}
-#citadel .backHall {
-  font-size: 14px;
-  min-height: 44px;
-  gap: 2px;
-  color: var(--gold);
-  white-space: nowrap;
-}
-#citadel .backHall + .brand {
-  margin-left: 12px;
-}
-#citadel .room {
-  border-radius: 22px;
-}
-#citadel .reserved {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: var(--moon-gold);
-  background: linear-gradient(120deg, #162e49ed, #091a2bde);
-  box-shadow:
-    inset 0 0 0 1px #e7c47b77,
-    0 8px 24px #020a1666;
-  backdrop-filter: blur(12px);
-  padding: 10px 14px;
-  border-radius: 24px;
-  max-width: 100%;
-  width: min(440px, 100%);
-  flex-wrap: wrap;
-}
-#citadel .reserved > div {
-  flex: 1;
-  min-width: 0;
-}
-#citadel .reserved strong {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: block;
-  font-family: var(--serif, serif);
-}
-#citadel .reserved small {
-  display: block;
-  color: #d2deeb;
-  font-size: 12px;
-  margin-top: 3px;
-}
-#citadel .reserved > small {
-  width: 100%;
-}
-#citadel .reserved .primary {
-  padding-inline: 14px;
-}
-#citadel .token {
-  animation: seatEnter 0.36s cubic-bezier(0.2, 0.76, 0.26, 1.3);
-}
-#citadel .own:not(.pick, .deny) .token {
-  outline: 1px solid #ecc778;
-  outline-offset: 2px;
-  filter: drop-shadow(0 0 5px #f7c46355);
-}
-#citadel .vacant .token {
-  border-style: dashed;
-  color: #95afc7;
-}
-#citadel .coronet,
-#citadel .drop {
-  animation:
-    crestIn 0.42s ease-out,
-    crestFloat 4.4s 0.42s ease-in-out infinite;
-}
-#citadel .insignia {
-  animation: seatEnter 0.27s ease-out;
-}
-#citadel .away-mark {
-  position: absolute;
-  left: -5px;
-  bottom: -2px;
-  display: grid;
-  place-items: center;
-  background: #293747;
-  color: #edf2fe;
-  border: 1px solid #8898af;
-  border-radius: 50%;
-  width: 20px;
-  height: 20px;
-}
-#citadel .away:not(.pick) .token {
-  filter: saturate(0.28);
-}
-#citadel footer .handoffHint {
-  font-size: 12px;
-  color: var(--gold);
-  text-align: center;
-}
-#citadel footer nav {
-  flex-wrap: wrap;
-  row-gap: 0;
 }
 .returning,
 .departure,
@@ -336,66 +221,7 @@
   font-size: 13px;
   opacity: 0.82;
 }
-@keyframes seatEnter {
-  from {
-    opacity: 0.34;
-    scale: 0.8;
-  }
-  to {
-    opacity: 1;
-    scale: 1;
-  }
-}
-@keyframes crestIn {
-  from {
-    opacity: 0;
-    translate: 0 6px;
-  }
-  to {
-    opacity: 1;
-    translate: 0 0;
-  }
-}
-@keyframes crestFloat {
-  50% {
-    translate: 0 -2px;
-  }
-}
-@media (max-width: 600px) {
-  #citadel.game .bar {
-    gap: 4px;
-  }
-  #citadel .backHall + .brand {
-    margin-left: 6px;
-  }
-  #citadel .backHall + .brand .logo {
-    display: none;
-  }
-  #citadel .backHall + .brand span {
-    font-size: 16px;
-  }
-  #citadel .reserved {
-    gap: 8px;
-    padding: 8px 10px;
-  }
-  #citadel .reserved .primary {
-    font-size: 13px;
-    padding-inline: 13px;
-  }
-  #citadel .actionzone button {
-    font-size: 14px;
-  }
-}
 @media (max-width: 380px) {
-  #citadel .reserved > svg {
-    display: none;
-  }
-  #citadel .backHall + .brand span {
-    font-size: 15px;
-  }
-  #citadel .backHall + .brand small {
-    font-size: 7px;
-  }
   .moon-actions {
     gap: 7px;
   }
@@ -432,64 +258,6 @@ html.moon-hidden *::after {
   animation-play-state: paused !important;
 }
 
-/* A rotating orbit can otherwise widen the mobile layout viewport and
-   move fixed action sheets below the visible edge of the screen. */
-#citadel.game {
-  overflow-x: clip;
-}
-
-/* Keep both sealed slots identical at a glance, including their entrance. */
-.court .nw .panel .options.cards > :is(button, .sealed-slot) {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 108px;
-  min-height: 148px;
-  gap: 10px;
-  padding: 12px 0 9px;
-  color: #ffe7b8;
-  border: 1px solid #caa670;
-  border-radius: 22px 22px 26px 26px;
-  background:
-    radial-gradient(110% 95% at 50% 5%, #335476db, #10233df7),
-    url("./avalon.webp") center/cover;
-  box-shadow:
-    inset 0 0 0 3px #10243c,
-    inset 0 0 0 4px #ffe2a848,
-    0 7px 18px #020c1d48;
-  font-size: 18px;
-  font-weight: 650;
-  letter-spacing: 0.1em;
-  animation: dealIn 0.28s ease-out both;
-}
-.nw .sealed-slot:before,
-.nw .sealed-slot:after {
-  content: "✦";
-  position: absolute;
-  color: #ffd98caa;
-  font-size: 12px;
-}
-.nw .sealed-slot:before {
-  top: 5px;
-  left: 9px;
-}
-.nw .sealed-slot:after {
-  right: 8px;
-  bottom: 5px;
-}
-.nw .panel .sealed-slot span {
-  font-size: 17px;
-  opacity: 0.92;
-}
-.court .nw .panel .options.cards button.chosen {
-  outline: 2px solid #ffdc9b;
-  outline-offset: 3px;
-}
-#citadel.game .dense .seat .name {
-  font-size: clamp(11px, 3.1cqw, 13px);
-}
 .nw .panel .proposal-context {
   display: block;
   font-size: 13px;
@@ -538,49 +306,7 @@ html.moon-hidden *::after {
   filter: grayscale(0.85);
   opacity: 0.68;
 }
-#citadel .seat.own .num {
-  outline: 1px solid #ffde93;
-  outline-offset: 2px;
-}
-#citadel .num .self-mark {
-  position: absolute;
-  left: -7px;
-  top: -5px;
-  border-radius: 50%;
-  font: 700 10px/16px system-ui;
-  width: 16px;
-  text-align: center;
-  background: #ffe1a1;
-  color: #10223a;
-  box-shadow: 0 0 0 1px #302415;
-}
-#citadel .roundtable .drop + .away-mark {
-  bottom: 1px;
-  left: auto;
-  right: -7px;
-}
-#citadel .last-decision {
-  color: var(--moon-gold);
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  gap: 5px;
-}
-#citadel .config-summary {
-  color: var(--moon-gold);
-  font-size: 13px;
-  line-height: 1.65;
-  text-align: center;
-}
 @media (prefers-reduced-motion: no-preference) {
-  #citadel:not(.still) .roundtable .drop {
-    animation:
-      ripple-pass 0.55s ease-out,
-      crestFloat 4.4s 0.55s ease-in-out infinite;
-  }
-  #citadel:not(.still) .seal-pulse {
-    animation: seal-in 0.32s ease-out both;
-  }
   @keyframes ripple-pass {
     from {
       scale: 0.68;
@@ -612,10 +338,5 @@ html.moon-hidden *::after {
   }
   .nw .panel .options {
     margin-block: 10px;
-  }
-  .court .nw .panel .options.cards > :is(button, .sealed-slot) {
-    width: 90px;
-    min-height: 118px;
-    gap: 4px;
   }
 }

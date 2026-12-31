@@ -1,0 +1,548 @@
+/* Private decisions share the table's gold trim. The entire viewport remains
+   covered, even when only a single legal mission action is available. */
+.court .van-popup.oathPopup {
+  height: 100dvh;
+  max-width: none;
+  border-radius: 0;
+  background: radial-gradient(
+    ellipse at center,
+    #0a2038ef,
+    #030c19e3 54%,
+    #030814be
+  );
+  backdrop-filter: blur(15px);
+  overscroll-behavior: contain;
+}
+.oathSheet {
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) 0
+    max(12px, env(safe-area-inset-bottom));
+}
+.court .nw.oathSheet .panel {
+  width: min(94%, 490px);
+  position: relative;
+  padding: 24px 0 32px;
+  background: none;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+  max-height: none;
+  color: #f7eedc;
+  overflow: visible;
+  --rule: linear-gradient(
+    90deg,
+    transparent,
+    #daac67 40%,
+    #fff4c5,
+    #daac67 60%,
+    transparent
+  );
+}
+.oathSheet .panel:before,
+.oathSheet .panel:after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: var(--rule);
+}
+.oathSheet .panel:after {
+  top: auto;
+  bottom: 0;
+}
+.oathSheet .panel .handle {
+  display: none;
+}
+.oathSheet .panel .bar {
+  min-height: 0;
+}
+.oathSheet .panel .bar h2 {
+  margin: 17px auto 20px;
+  color: var(--gold);
+  font-size: 26px;
+  letter-spacing: 0.12em;
+}
+.oathSheet .panel .bar button {
+  right: 0;
+  top: -19px;
+  z-index: 5;
+}
+.oathSheet .panel .bar button svg {
+  color: #f7dfae;
+  background: none;
+}
+.oathSheet .panel .content {
+  padding: 0 min(2cqw, 14px);
+  overflow: visible;
+  text-align: center;
+}
+.court .oathSheet .panel .phaseTag {
+  display: flex;
+  max-width: calc(100% - 34px);
+  justify-content: center;
+  color: #efd5a0;
+  background: none;
+  letter-spacing: 0.08em;
+  gap: 5px;
+  padding-inline: 0;
+  font: 600 13px/1.5 var(--serif);
+  margin: 4px auto 12px;
+}
+.oathSheet .panel h3.oathTitle,
+.oathSheet .persona h2 {
+  color: #ffdfa2;
+  letter-spacing: 0.1em;
+  font: 700 clamp(24px, 7cqw, 35px)/1.4 var(--serif);
+  text-shadow: 0 1px 14px #fcbd5933;
+  margin-bottom: 9px;
+}
+.court .oathSheet .panel :is(.proposal-context, .small, .timer) {
+  color: #c3d2e3;
+  font-weight: 400;
+}
+.oathSheet .panel .proposal-context strong {
+  color: #ffc59d;
+}
+.oathSheet .panel .strip {
+  margin: clamp(18px, 3.4svh, 34px) auto clamp(14px, 2.5svh, 25px);
+  gap: 3px;
+}
+.oathSheet .panel .strip b {
+  display: grid;
+  place-items: center;
+  width: clamp(36px, 11cqw, 46px);
+  aspect-ratio: 1;
+  font:
+    24px Georgia,
+    serif;
+  border: 1px solid #f5c171;
+  border-radius: 50%;
+  box-shadow: inset 0 0 12px #164778;
+  background: #092343;
+  position: relative;
+}
+.oathSheet .panel .strip .marked b {
+  background: #754c21;
+  box-shadow:
+    0 0 0 3px #081327,
+    0 0 0 4px #fbd27a;
+}
+.oathSheet .panel .strip .topper {
+  position: absolute;
+  bottom: 84%;
+  top: auto;
+  left: 25%;
+  transform: none;
+}
+.oathSheet .panel .strip p {
+  font-weight: 400;
+  margin-top: 9px;
+}
+.oathSheet .panel .options {
+  margin: clamp(14px, 2.5svh, 26px) auto;
+  gap: clamp(12px, 4cqw, 25px);
+}
+.oathSheet .panel .options > :is(button, .sealed-slot) {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 6px;
+  width: min(38cqw, 20svh, 180px);
+  aspect-ratio: 0.83;
+  border: none;
+  border-radius: 0;
+  padding: 0 0 3%;
+  box-shadow: none;
+  background: none;
+  font: 700 clamp(18px, 5.6cqw, 24px) var(--serif);
+  letter-spacing: 0.2em;
+  text-indent: 0.2em;
+  color: #ffe7b7;
+  animation: dealIn 0.28s ease-out both;
+  transition:
+    filter 0.3s,
+    scale 0.3s;
+}
+.oathSheet .panel .options > :is(button, .sealed-slot):before,
+.oathSheet .panel .options > :is(button, .sealed-slot):after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(6% 0, 94% 0, 99% 4%, 94% 78%, 50% 99%, 6% 78%, 1% 4%);
+  background: linear-gradient(155deg, #795327, #f8d79a, #8a5d2a);
+  z-index: -2;
+}
+.oathSheet .panel .options > :is(button, .sealed-slot):after {
+  inset: 2px;
+  background:
+    linear-gradient(75deg, #0005, #fff1 32%, #0002 48%, #fff1 70%, #0006),
+    linear-gradient(var(--flag, #184875, #071935));
+  z-index: -1;
+}
+.oathSheet .panel .options .no {
+  --flag: #822639, #350c1e;
+}
+.oathSheet .panel .options button.chosen {
+  outline: none;
+  filter: drop-shadow(0 0 14px #ffcb6c85);
+  scale: 1.055;
+}
+.oathSheet .panel .options button.chosen:before {
+  background: #fff4c1;
+}
+.oathSheet .panel .options button:focus-visible {
+  outline: 2px solid var(--gold);
+}
+.oathSheet .panel .options button:disabled {
+  opacity: 0.68;
+}
+.oathSheet .options .relic {
+  width: 44%;
+  height: auto;
+}
+.oathSheet .cards .relic {
+  filter: grayscale(0.9);
+}
+.oathSheet .panel .options small {
+  font: 13px/1.2 system-ui;
+  letter-spacing: 0.04em;
+}
+.oathSheet .panel .options .tick {
+  right: 12%;
+  top: 9%;
+  color: #fff4c1;
+}
+.oathSheet .panel .held {
+  font-size: 13px;
+  color: #d4e1ed;
+  font-weight: 400;
+}
+.oathSheet .panel .actions {
+  gap: clamp(12px, 5cqw, 26px);
+  margin: 15px auto 0;
+}
+.oathSheet .panel .withdraw,
+.oathSheet .panel .cta,
+.oathSheet .panel .blade-call {
+  font: 600 clamp(15px, 4cqw, 18px) var(--serif);
+  color: #ffe1a6;
+  letter-spacing: 0.075em;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.oathSheet .panel .withdraw {
+  padding-inline: 9px;
+  background: linear-gradient(to right, transparent, #b78e4a, transparent)
+    center bottom/100% 1px no-repeat;
+}
+.oathSheet .panel .cta {
+  padding-inline: 25px;
+  min-width: min(41cqw, 166px);
+  margin: 0;
+  --fill: linear-gradient(#484033, #2c2a2c 45%, #1a1c26 50%, #312b27 96%);
+}
+.oathSheet .panel .cta.danger {
+  --fill: linear-gradient(#963445, #6a1129, #420c18);
+}
+.oathSheet .panel .cta:disabled {
+  opacity: 0.52;
+}
+.oathSheet .panel .blade-call {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 12px auto 0;
+  padding: 0 30px;
+}
+.oathSheet .panel .cardBack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+  animation: deal 0.36s;
+  gap: 18px;
+  width: auto;
+  height: auto;
+  margin: 25px auto;
+  color: var(--gold);
+  font: 700 22px var(--serif);
+  letter-spacing: 0.22em;
+}
+.oathSheet .cardBack:before {
+  display: none;
+}
+.constellation {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(53cqw, 29svh, 235px);
+  aspect-ratio: 1;
+}
+.constellation .dial {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  animation: spin 70s linear infinite;
+  color: #e5b873;
+}
+.oathSheet .panel .persona {
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  margin: 0 auto;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  background-color: #0b2444;
+  background-image: radial-gradient(
+    ellipse at center,
+    #0b2444 20%,
+    #0a1e35 75%
+  );
+  mask-image: radial-gradient(ellipse 58% 64%, black 74%, transparent);
+  padding-block: 18px;
+  margin-block: -17px;
+}
+.oathSheet .panel .persona .paint {
+  width: min(38cqw, 21svh, 185px);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  margin: 10px auto;
+  border: 1px solid #f7dfa8;
+  box-shadow:
+    0 0 0 4px #060e1f,
+    0 0 0 5px #c1894f,
+    0 0 25px #eaac4c52;
+}
+.oathSheet .panel .persona .paint:before {
+  width: 200%;
+  left: -1%;
+}
+.oathSheet .panel .persona h2 {
+  margin: 6px auto;
+}
+.oathSheet .panel .persona .state {
+  background: none;
+  font-size: 14px;
+  color: #a1d6ff;
+}
+.oathSheet .panel .persona .state.loss {
+  color: #ffaea6;
+}
+.oathSheet .panel .darkBox {
+  border: none;
+  border-radius: 0;
+  background: linear-gradient(90deg, transparent, #e6bc757a, transparent) center
+    top/100% 1px no-repeat;
+  padding: 12px 0 0;
+  margin: 15px auto 0;
+  line-height: 1.55;
+  max-width: 380px;
+}
+.oathSheet .panel .darkBox p + p {
+  margin-top: 2px;
+}
+.oathSheet .panel .darkBox p + b,
+.oathSheet .panel details {
+  margin-top: 8px;
+}
+.oathSheet .panel details {
+  color: #e3c998;
+  cursor: pointer;
+}
+.oathSheet .panel .darkBox .relic {
+  margin: 0 auto 10px;
+}
+.oathSheet .panel .timer {
+  margin-top: 14px;
+}
+@media (max-height: 735px), (max-width: 355px) {
+  .oathSheet .panel .bar button {
+    right: -6px;
+  }
+  .court .nw.oathSheet .panel {
+    padding: 16px 0 19px;
+  }
+  .oathSheet .panel .strip {
+    margin-block: 16px 10px;
+  }
+  .oathSheet .panel .options {
+    margin-block: 13px;
+  }
+  .oathSheet .panel .actions {
+    margin-top: 8px;
+  }
+  .oathSheet .panel .timer {
+    font-size: 11px;
+    margin-top: 10px;
+  }
+  .oathSheet .panel .persona {
+    mask-image: radial-gradient(ellipse 64% 65%, black 62%, transparent);
+    flex-direction: row;
+    gap: 16px;
+  }
+  .oathSheet .panel .persona .paint {
+    width: min(25cqw, 13svh);
+    margin: 8px 0;
+  }
+  .oathSheet .panel .persona h2 {
+    font-size: 22px;
+  }
+  .oathSheet .panel .persona p {
+    font-size: 12px;
+  }
+  .oathSheet .panel .darkBox {
+    margin-top: 8px;
+    padding-top: 8px;
+    font-size: 13px;
+  }
+  .court .oathSheet .panel .phaseTag {
+    font-size: 12px;
+    margin-block: 6px;
+    letter-spacing: 0;
+  }
+  .oathSheet .panel .proposal-context {
+    font-size: 12px;
+  }
+}
+
+/* Public records and utility sheets use the same restrained separators as the hall. */
+.van-theme-dark .court .van-popup:not(.oathPopup),
+.van-theme-dark .court .van-dialog,
+.van-theme-dark .court .nw.nightSheet:not(.oathSheet) .panel {
+  background: radial-gradient(ellipse at top, #122c46f5, #060f20f5 76%);
+  border: none;
+  box-shadow: none;
+}
+.van-theme-dark .court .van-popup:not(.oathPopup) {
+  box-shadow: 0 0 0 1px #f8d69747;
+}
+.van-theme-dark .court .sheet-head {
+  background: #11263e;
+}
+.van-theme-dark .court :is(.sheet-head, .bar) h2 {
+  font: 700 21px var(--serif, "Songti SC", serif);
+  letter-spacing: 0.12em;
+}
+.van-theme-dark .court :is(.sheet-head, .bar) button :is(span, svg) {
+  background: none;
+  color: #ffe3ad;
+}
+.van-theme-dark .court .nw .panel .box,
+.van-theme-dark .court .sheet :is(.surface, .van-cell-group) {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  border-top: 1px solid #ebc68a47;
+}
+.van-theme-dark .court .nw .panel .box {
+  padding-inline: 5px;
+}
+.van-theme-dark .court .nw .box h3 {
+  color: #ffdfa1;
+  font-family: var(--serif);
+  letter-spacing: 0.075em;
+}
+.van-theme-dark .court .nw .box .state {
+  background: none;
+  color: #a8dafe;
+}
+.van-theme-dark .court .nw .box .state.loss {
+  color: #ffaaa1;
+}
+.van-theme-dark .court .nw :is(.box .detail, .tip) {
+  border: 0;
+  border-left: 1px solid #c19a60;
+  border-radius: 0;
+  background: linear-gradient(90deg, #49638938, transparent);
+}
+.van-theme-dark .court .nw .tabs {
+  padding: 0;
+  background: #0e2137fa;
+  border-radius: 0;
+  box-shadow: 0 1px #e8c28a50;
+}
+.van-theme-dark .court .nw .tabs button {
+  font: 600 15px var(--serif);
+  letter-spacing: 0.09em;
+}
+.van-theme-dark .court .nw .tabs button.chosen {
+  color: #ffe1a4;
+  background: linear-gradient(90deg, transparent, #ffcf84, transparent) center
+    bottom/100% 2px no-repeat;
+  text-shadow: 0 0 12px #f4be5d6b;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+.van-theme-dark .court .nw .history-action,
+.van-theme-dark .court .van-button.action:enabled,
+.van-theme-dark .court .sheet .moon-gold,
+.van-theme-dark .court .van-dialog__confirm {
+  color: #ffe4a8 !important;
+  border: 0 !important;
+  background: linear-gradient(#574532, #1e2030 55%, #322c24) !important;
+  border-radius: 0;
+  clip-path: polygon(
+    0 50%,
+    13px 0,
+    calc(100% - 13px) 0,
+    100% 50%,
+    calc(100% - 13px) 100%,
+    13px 100%
+  );
+  box-shadow:
+    inset 0 1px #f2d696,
+    inset 0 -1px #b48650;
+}
+.van-theme-dark .court .van-dialog .van-dialog__cancel {
+  background: none;
+}
+
+/* The stage preview list and mixer follow the same tones as the room setup. */
+.van-theme-dark .court .sheet .van-switch--on {
+  background: linear-gradient(100deg, #70481d, #c79654);
+  box-shadow: inset 0 0 0 1px #f6d18c;
+}
+.van-theme-dark .court .sheet .van-switch--on .van-switch__node,
+.van-theme-dark .court .van-slider__button {
+  background: linear-gradient(#fff8d4, #deb169);
+}
+.van-theme-dark .court .van-slider__bar {
+  background: linear-gradient(90deg, #b67e41, #f8dca6);
+}
+.van-theme-dark .court .nw .samples {
+  column-gap: 18px;
+  row-gap: 0;
+}
+.van-theme-dark .court .nw .samples button {
+  background: none;
+  border-radius: 0;
+  min-height: 44px;
+  gap: 7px;
+  color: #ecdfc6;
+  font: 600 14px var(--serif);
+  letter-spacing: 0.06em;
+  border-bottom: 1px solid #d1b4774a;
+}
+.van-theme-dark .court .nw .samples button svg {
+  color: #eec479;
+}
+.van-theme-dark .court .nw .samples button[aria-pressed="true"] {
+  background: radial-gradient(ellipse at 50% 110%, #bf863844, transparent 72%);
+  color: #ffdf97;
+  border-color: #efbb66;
+}

@@ -377,10 +377,16 @@ function secret() {
       <p class="small">这里只显示组队表决，个人任务牌始终保密。</p>
     </div>
     <div v-if="tab === 2" class="box">
+      <p
+        v-if="t.Config.Lady && (t.Holders?.length || 0) > 1"
+        class="rowline lake-path"
+      >
+        女神传递　{{ t.Holders?.join(" → ") }}
+      </p>
       <p class="rowline" v-for="e in events.slice().reverse()">{{ e }}</p>
       <p v-if="!events.length" class="small">还没有公开事件</p>
       <p v-if="t.Config.Lady" class="small">
-        只记录女神的去向，查验结果仅查验者可见。
+        公开查验双方座号，只有查验者能看当时阵营。
       </p>
     </div>
   </template>

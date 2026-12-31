@@ -290,3 +290,161 @@ test("a rotating dial never enlarges the mobile viewport under a private sheet",
     await expect(sheet).toBeHidden();
   }
 });
+
+const proposal = {
+  Try: 1,
+  Quest: 2,
+  Leader: 8,
+  Team: [1, 2, 3, 4],
+  Pass: true,
+  Yes: [1, 2, 3, 4, 5],
+  No: [6, 7, 8],
+};
+
+test("skipping a ballot cannot advance the next result or submit a card", async ({
+  page,
+}) => {
+  const { btn, update, actions } = await fixture(page, {
+    Phase: "vote",
+    Leader: 8,
+    Team: proposal.Team,
+    History: [],
+  });
+  await update({ Stage: 14, Phase: "mission", History: [proposal] });
+  await expect(page.locator(".auto-next")).toHaveCSS("--duration", "2800ms");
+  await btn("跳过回顾").tap();
+  await expect(page.locator(".p-mission")).toBeVisible();
+  await update({
+    Stage: 15,
+    Phase: "lady",
+    Team: [],
+    Holders: [4],
+    History: [{ ...proposal, Result: "失败", Fails: 1 }],
+  });
+  await expect(page.locator(".auto-next")).toHaveCSS("--duration", "3500ms");
+  await page.waitForTimeout(2850);
+  await expect(page.locator(".p-quest")).toBeVisible();
+  await expect(page.locator(".p-lady")).toBeVisible();
+  expect(actions).toEqual([]);
+});
+
+test("reconnection skips stale recaps and clears drafts without replaying a swap", async ({
+  page,
+}) => {
+  const { update, actions } = await fixture(page, {
+    Phase: "mission",
+    Leader: 1,
+    Team: proposal.Team,
+    History: [proposal],
+  });
+  await update({
+    Phase: "propose",
+    Stage: 14,
+    Quest: 3,
+    Leader: 2,
+    Team: [],
+    History: [{ ...proposal, Result: "成功", Fails: 0 }],
+  });
+  await expect(page.locator(".auto-next")).toHaveCSS("--duration", "3000ms");
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await update({ Rev: 3 });
+  await expect(page.locator(".p-propose")).toBeVisible();
+  await page.locator(".chair").first().tap();
+  await expect(page.locator(".chair.picked")).toHaveCount(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await update({ Rev: 4 });
+  await expect(page.locator(".chair.picked")).toHaveCount(0);
+  await page.waitForTimeout(3200);
+  await expect(page.locator(".twins, .auto-next")).toHaveCount(0);
+  expect(actions).toEqual([]);
+});
+
+test("wrap-around leader rotation is local, once only, and fifth rejection ends directly", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { pulses: 0 });
+    Object.defineProperty(navigator, "vibrate", {
+      value: () => {
+        (window as any).pulses++;
+        return true;
+      },
+    });
+  });
+  const { btn, update, actions } = await fixture(page, {
+    Phase: "vote",
+    Me: 1,
+    Leader: 8,
+    History: [],
+    Team: proposal.Team,
+  });
+  await page.evaluate(
+    async (url) => {
+      (await import(url)).haptic.value = true;
+    },
+    await moduleURL(page, "/src/ux.ts"),
+  );
+  const tie = { ...proposal, Pass: false, Yes: [1, 2, 3, 4], No: [5, 6, 7, 8] };
+  await update({
+    Stage: 14,
+    Phase: "propose",
+    Leader: 1,
+    Rejected: 1,
+    Team: [],
+    History: [tie],
+  });
+  await expect(page.locator(".auto-next")).toHaveCSS("--duration", "3200ms");
+  await btn("跳过回顾").tap();
+  await expect(page.locator(".captain .chief")).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => (window as any).pulses)).toBe(1);
+  await update({ Rev: 3 });
+  expect(await page.evaluate(() => (window as any).pulses)).toBe(1);
+  await update({
+    Stage: 21,
+    Phase: "vote",
+    Rejected: 4,
+    History: Array(4).fill(tie),
+  });
+  await update({
+    Stage: 22,
+    Phase: "result",
+    Rejected: 5,
+    Winner: "红",
+    Reason: "连续否决",
+    History: Array(5).fill(tie),
+  });
+  await expect(page.locator(".p-result")).toBeVisible();
+  await expect(page.locator(".last-decision")).toContainText("4 赞成");
+  expect(actions).toEqual([]);
+});
+
+test("a private reading can be held and covered, only explicit acknowledgement acts", async ({
+  page,
+}) => {
+  const { btn, actions } = await fixture(page, {
+    Phase: "read",
+    Reader: 2,
+    Lady: 6,
+    Holders: [2, 6],
+  });
+  await page.route("**/api/v1/peek", (r) =>
+    r.fulfill({
+      json: { Role: "忠臣", Checks: [{ Quest: 2, To: 6, Red: true }] },
+    }),
+  );
+  await expect(page.locator(".transfer")).toContainText("2 号查验了 6 号");
+  await btn("翻开查验结果").tap();
+  const result = page.locator("[data-private]");
+  await expect(result).toContainText("当时为红方");
+  await result.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(5300);
+  await expect(result).toBeVisible();
+  await page.mouse.up();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(result).toHaveCount(0);
+  expect(actions).toEqual([]);
+  await btn("翻开查验结果").tap();
+  await btn("已阅收起").tap();
+  await expect.poll(() => actions.slice()).toEqual(["read"]);
+});

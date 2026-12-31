@@ -28,7 +28,7 @@ import {
   audible,
   retryAudio,
 } from "./audio";
-import { less } from "./ux";
+import { less, haptic, supportsHaptic } from "./ux";
 async function clearLocal() {
   try {
     await showConfirmDialog({
@@ -194,6 +194,14 @@ onBeforeUnmount(() => {
           : "开场和刺杀讨论时各说一句。"
       }}
     </p>
+    <div class="rowline" v-if="supportsHaptic">
+      <span>轮到我当队长时轻震</span>
+      <van-switch
+        aria-label="轮到我当队长时轻震"
+        size="21px"
+        v-model="haptic"
+      />
+    </div>
     <div class="rowline">
       <span>减少动态效果</span
       ><van-switch aria-label="减少动态效果" size="21px" v-model="less" />

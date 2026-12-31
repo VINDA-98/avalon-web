@@ -2,9 +2,13 @@ import { ref, watch } from "vue";
 export const dark = ref(true);
 export const less = ref(matchMedia("(prefers-reduced-motion:reduce)").matches);
 
+export const haptic = ref(false);
+export const supportsHaptic = typeof navigator.vibrate === "function";
+
 for (const [key, flag] of [
   ["dark", dark],
   ["less", less],
+  ["haptic", haptic],
 ] as const) {
   const name = "avalon." + key;
   try {
