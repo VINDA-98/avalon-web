@@ -98,7 +98,6 @@ export type Confirm = {
   secret?: string;
   reason?: string;
   danger?: boolean;
-  otp?: boolean;
   temporary?: boolean;
   after?: (out: Result) => void;
 };
@@ -275,7 +274,6 @@ export function actionName(path: string) {
         invite: "更换邀请码",
         create: "更换建房口令",
         password: "修改管理密码",
-        otp: "更换验证器",
         toggle: "管理员状态",
         add: "添加管理员",
         lock: "锁房设置",

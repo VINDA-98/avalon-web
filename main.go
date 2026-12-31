@@ -154,8 +154,8 @@ func main() {
 			log.Fatal("逐风专用密钥长度不足")
 		}
 	}
-	if err := a.initConsole(ctx, secret("admin_hash"), secret("admin_otp")); err != nil {
-		log.Fatalf("管理服务初始化失败 %T，请核对管理来源、数据库升级和会话密钥", err)
+	if err := a.initConsole(ctx, secret("admin_hash")); err != nil {
+		log.Fatalf("管理服务初始化失败 %T，请核对管理来源、数据库升级和管理员配置", err)
 	}
 	go a.cleanup()
 	serve := func(addr string, h http.Handler) {

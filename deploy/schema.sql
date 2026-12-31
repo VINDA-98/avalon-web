@@ -52,9 +52,18 @@ ALTER TABLE sessions
  ADD COLUMN IF NOT EXISTS device_id text NOT NULL DEFAULT gen_random_uuid()::text;
 CREATE TABLE IF NOT EXISTS admin_accounts (
  login text PRIMARY KEY, role text NOT NULL CHECK(role IN ('root','operator','viewer')),
- verifier text NOT NULL, otp bytea NOT NULL, last_step bigint NOT NULL DEFAULT 0,
+ verifier text NOT NULL,
  enabled boolean NOT NULL DEFAULT true, version bigint NOT NULL DEFAULT 1
 );
+-- Legacy consoles required a paired authenticator. Keep existing values for rollback.
+DO $console_login$
+BEGIN
+ IF EXISTS (SELECT FROM pg_attribute WHERE attrelid='admin_accounts'::regclass
+            AND attname='otp' AND attnotnull AND NOT attisdropped) THEN
+   ALTER TABLE admin_accounts ALTER COLUMN otp DROP NOT NULL;
+ END IF;
+END
+$console_login$;
 CREATE TABLE IF NOT EXISTS admin_sessions (
  sid text PRIMARY KEY, login text NOT NULL REFERENCES admin_accounts(login) ON DELETE CASCADE,
  expires timestamptz NOT NULL

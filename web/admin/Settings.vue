@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref, watch, computed } from "vue";
-import QRCode from "qrcode";
 import {
   api,
   me,
@@ -52,10 +51,7 @@ const options = ref<Options>(),
   admins = ref<Manager[]>([]),
   notes = ref<Note[]>([]);
 const newName = ref(""),
-  role = ref("viewer"),
-  secret = ref(""),
-  qr = ref(""),
-  form = ref<"add" | "otp">();
+  role = ref("viewer");
 const date = (d: Date) =>
   new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 function blank() {
@@ -142,42 +138,17 @@ function edit(n: Note) {
   };
   document.querySelector("#announce")?.scrollIntoView();
 }
-async function pair(mode: "add" | "otp") {
-  form.value = mode;
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  secret.value = Array.from(
-    crypto.getRandomValues(new Uint8Array(32)),
-    (n) => chars[n % 32],
-  ).join("");
-  qr.value = await QRCode.toDataURL(
-    "otpauth://totp/Avalon:" +
-      encodeURIComponent(mode === "otp" ? me.value!.Login : newName.value) +
-      "?issuer=Avalon&secret=" +
-      secret.value,
-  );
-}
-function clear() {
-  form.value = undefined;
-  qr.value = "";
-  secret.value = "";
-  newName.value = "";
-}
-function authorize() {
-  const add = form.value === "add";
+function addAdmin() {
   pending.value = {
-    path: add ? "admins/add" : "auth/otp",
-    title: add ? "添加管理员" : "更换验证器",
-    detail: add
-      ? newName.value + " · " + roles[role.value]
-      : "原验证器和登录将失效，请保存新验证器。",
-    fields: {
-      NewOTP: secret.value,
-      Login: add ? newName.value : me.value!.Login,
-      Scope: role.value,
+    path: "admins/add",
+    title: "添加管理员",
+    detail: newName.value + " · " + roles[role.value],
+    fields: { Login: newName.value, Scope: role.value },
+    secret: "新管理员密码",
+    after: () => {
+      newName.value = "";
+      role.value = "viewer";
     },
-    otp: true,
-    secret: add ? "新管理员密码" : undefined,
-    after: clear,
   };
 }
 const ratio = computed(() =>
@@ -190,10 +161,7 @@ const ratio = computed(() =>
   <template v-if="personal && me">
     <section class="paper stack">
       <h2>{{ me.Login }} · {{ roles[me.Role] }}</h2>
-      <small
-        >当前登录有效至
-        {{ time(me.Until) }}，每次敏感操作需使用新的动态码。</small
-      >
+      <small>当前登录有效至 {{ time(me.Until) }}，敏感操作需二次确认。</small>
       <div class="actions">
         <button
           class="primary"
@@ -207,7 +175,6 @@ const ratio = computed(() =>
           "
         >
           修改管理密码</button
-        ><button @click="pair('otp')">重新绑定验证器</button
         ><button @click="$emit('exit')">退出登录</button>
       </div>
     </section>
@@ -232,29 +199,18 @@ const ratio = computed(() =>
           {{ x.enabled ? "停用" : "启用" }}
         </button>
       </div>
-      <form class="actions" @submit.prevent="pair('add')">
+      <form class="actions" @submit.prevent="addAdmin">
         <input
           required
           pattern="[A-Za-z][A-Za-z0-9_\-]{2,31}"
           v-model="newName"
           placeholder="账号，字母开头 3–32 位"
-          :disabled="!!form"
         />
         <select v-model="role">
           <option value="viewer">只读管理员</option>
           <option value="operator">房间管理员</option></select
-        ><button :disabled="!!form">添加管理员</button>
+        ><button>添加管理员</button>
       </form>
-    </section>
-    <section v-if="form" class="paper stack">
-      <h2>用新验证器扫描</h2>
-      <img width="190" v-if="qr" :src="qr" alt="新验证器二维码" />
-      <small>请在受信设备上完成绑定，勿分享或截图。手动密钥</small
-      ><code>{{ secret }}</code>
-      <div class="actions">
-        <button @click="clear">取消</button
-        ><button class="primary" @click="authorize">继续验证</button>
-      </div>
     </section>
   </template>
   <template v-else>

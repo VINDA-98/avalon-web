@@ -17,7 +17,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pquerna/otp/totp"
 )
 
 func TestAdminPauseAndAccess(t *testing.T) {
@@ -41,10 +40,10 @@ func TestAdminPauseAndAccess(t *testing.T) {
 
 type consoleFixture struct {
 	*App
-	ctx       context.Context
-	t         *testing.T
-	actor     administrator
-	pass, key string
+	ctx   context.Context
+	t     *testing.T
+	actor administrator
+	pass  string
 }
 
 func newConsoleTest(t *testing.T) *consoleFixture {
@@ -78,16 +77,11 @@ func newConsoleTest(t *testing.T) *consoleFixture {
 		}
 	})
 	f := &consoleFixture{App: newApp(db, "http://127.0.0.1:5197", hash(token(16), token(16)), token(32)), ctx: ctx, t: t, pass: token(24), actor: administrator{Login: "admin", Role: "root", sid: token(32)}}
-	key, err := totp.Generate(totp.GenerateOpts{Issuer: "Avalon", AccountName: "admin"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.key = key.Secret()
 	f.exec(schema)
 	f.exec("INSERT INTO accounts(id,handle,name,verifier) VALUES('older','older','旧名','unused')")
 	f.exec(schema)
 	t.Setenv("ADMIN_ORIGIN", "http://127.0.0.1:18182")
-	if err = f.initConsole(ctx, hash(f.pass, token(16)), f.key); err != nil {
+	if err = f.initConsole(ctx, hash(f.pass, token(16))); err != nil {
 		t.Fatal(err)
 	}
 	f.exec("INSERT INTO admin_sessions VALUES($1,'admin',now()+interval '10 minutes')", f.actor.sid)
@@ -175,7 +169,11 @@ func TestConsoleSessionAndReceipt(t *testing.T) {
 	f := newConsoleTest(t)
 	origin := f.admin.origin
 	login := mutation{Login: "admin", Pass: f.pass}
-	login.OTP, _ = totp.GenerateCode(f.key, time.Now())
+	for _, pass := range []string{"", token(12)} {
+		if f.apiCall("auth/login", mutation{Login: "admin", Pass: pass}, nil, origin).Code != 403 {
+			t.Fatal("incorrect credentials accepted")
+		}
+	}
 	if f.apiCall("auth/login", login, nil, "https://wrong.invalid").Code != 404 {
 		t.Fatal("origin")
 	}
@@ -187,13 +185,24 @@ func TestConsoleSessionAndReceipt(t *testing.T) {
 	if !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/admin/" {
 		t.Fatal("cookie scope")
 	}
-	if f.apiCall("auth/login", login, nil, origin).Code != 403 {
-		t.Fatal("otp reuse")
+	w = f.apiCall("auth/login", login, nil, origin)
+	if w.Code != 200 || f.apiCall("auth/logout", mutation{}, cookie, origin).Code != 401 {
+		t.Fatal("repeat login must replace the old session")
 	}
+	cookie = w.Result().Cookies()[0]
 	r := f.room("mission")
 	path := "rooms/" + r.ID + "/close"
-	c := mutation{Op: token(18), Reason: "多人测试", Value: true, Pass: f.pass, Rev: int64(r.Rev), Code: r.Code}
-	c.OTP, _ = totp.GenerateCode(f.key, time.Now().Add(30*time.Second))
+	c := mutation{Op: token(18), Value: true, Rev: int64(r.Rev), Code: r.Code}
+	for _, confirm := range []string{"", "rooms/" + r.ID + "/pause"} {
+		c.Confirm = confirm
+		if f.apiCall(path, c, cookie, origin).Code != 400 || f.load(r.ID).Rev != r.Rev {
+			t.Fatal("missing or mismatched confirmation changed the room")
+		}
+	}
+	c.Confirm = path
+	if f.apiCall(path, c, cookie, "https://wrong.invalid").Code != 404 {
+		t.Fatal("cross-origin write")
+	}
 	if f.apiCall(path, c, nil, origin).Code != 401 {
 		t.Fatal("unauthorized")
 	}
@@ -387,19 +396,15 @@ func TestConsoleSettingsAndAnnouncements(t *testing.T) {
 
 func TestConsolePermissionsAndRollback(t *testing.T) {
 	f := newConsoleTest(t)
-	key, err := totp.Generate(totp.GenerateOpts{Issuer: "Avalon", AccountName: "reviewer"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, _ := totp.GenerateCode(key.Secret(), time.Now())
 	pass := token(16)
-	f.write("admins/add", mutation{Login: "reviewer", Scope: "viewer", Secret: pass, NewOTP: key.Secret(), Proof: code})
-	w := f.apiCall("auth/login", mutation{Login: "reviewer", Pass: pass, OTP: code}, nil, f.admin.origin)
+	f.write("admins/add", mutation{Login: "reviewer", Scope: "viewer", Secret: pass})
+	login := mutation{Login: "reviewer", Pass: pass}
+	w := f.apiCall("auth/login", login, nil, f.admin.origin)
 	if w.Code != 200 {
 		t.Fatal(w.Code)
 	}
 	cookie := w.Result().Cookies()[0]
-	c := mutation{Op: token(16), Reason: "测试操作", Rev: 1, Text: "误操作"}
+	c := mutation{Op: token(16), Confirm: "users/older/nickname", Reason: "测试操作", Rev: 1, Text: "误操作"}
 	if f.apiCall("users/older/nickname", c, cookie, f.admin.origin).Code != 403 {
 		t.Fatal("read-only role could mutate")
 	}
@@ -407,9 +412,12 @@ func TestConsolePermissionsAndRollback(t *testing.T) {
 	if f.apiCall("users/older/nickname", c, cookie, f.admin.origin).Code != 401 {
 		t.Fatal("disabled session still active")
 	}
+	if f.apiCall("auth/login", login, nil, f.admin.origin).Code != 403 {
+		t.Fatal("disabled account logged in")
+	}
 	r := f.room("mission")
 	f.exec("ALTER TABLE admin_audit_logs ADD CONSTRAINT fail_write CHECK (action NOT LIKE 'rooms/%')")
-	_, err = f.consoleWrite(f.ctx, f.actor, "rooms/"+r.ID+"/close", mutation{Value: true, Rev: int64(r.Rev), Code: r.Code, Reason: "模拟失败", Op: token(16)})
+	_, err := f.consoleWrite(f.ctx, f.actor, "rooms/"+r.ID+"/close", mutation{Value: true, Rev: int64(r.Rev), Code: r.Code, Reason: "模拟失败", Op: token(16)})
 	if err == nil || f.load(r.ID).Rev != r.Rev || len(f.read("rooms/closed").([]object)) != 0 {
 		t.Fatal("failed audit did not roll back close")
 	}
@@ -522,22 +530,52 @@ func TestConsoleWatchBanAndRoomBulletin(t *testing.T) {
 func TestConsoleAdminCredentialPersistence(t *testing.T) {
 	f := newConsoleTest(t)
 	next := token(24)
-	f.write("auth/password", mutation{Secret: next, Pass: f.pass})
+	w := f.apiCall("auth/login", mutation{Login: "admin", Pass: f.pass}, nil, f.admin.origin)
+	cookie := w.Result().Cookies()[0]
+	const path = "auth/password"
+	c := mutation{Secret: next, Op: token(16), Confirm: path}
+	if f.apiCall(path, c, cookie, f.admin.origin).Code != 403 {
+		t.Fatal("changing own credentials requires the current password")
+	}
+	c.Pass = f.pass
+	if f.apiCall(path, c, cookie, f.admin.origin).Code != 200 {
+		t.Fatal("change credentials")
+	}
 	var count int
 	if e := f.db.QueryRow(f.ctx, "SELECT count(*) FROM admin_sessions WHERE login='admin'").Scan(&count); e != nil || count != 0 {
 		t.Fatal("old session persisted", e)
 	}
-	if e := f.initConsole(f.ctx, hash(f.pass, token(16)), f.key); e != nil {
+	if e := f.initConsole(f.ctx, hash(f.pass, token(16))); e != nil {
 		t.Fatal(e)
 	}
-	otp, err := totp.GenerateCode(f.key, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !errors.Is(f.prove(f.ctx, "admin", f.pass, otp), badProof) {
+	if !errors.Is(f.prove(f.ctx, "admin", f.pass), badProof) {
 		t.Fatal("bootstrap overwrote new password")
 	}
-	if err = f.prove(f.ctx, "admin", next, otp); err != nil {
+	if err := f.prove(f.ctx, "admin", next); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestConsoleUpgradeAndRateLimit(t *testing.T) {
+	f := newConsoleTest(t)
+	// Recreate legacy constraints, then run the same upgrade twice.
+	f.exec("ALTER TABLE admin_accounts ADD COLUMN otp bytea NOT NULL DEFAULT 'previous', ADD COLUMN last_step bigint NOT NULL DEFAULT 0")
+	f.exec("ALTER TABLE admin_accounts ALTER COLUMN otp DROP DEFAULT")
+	f.exec(schema)
+	f.exec(schema)
+	if err := f.initConsole(f.ctx, hash(token(12), token(16))); err != nil {
+		t.Fatal(err)
+	}
+	f.write("admins/add", mutation{Login: "reviewer", Scope: "viewer", Secret: token(16)})
+	if err := f.prove(f.ctx, "admin", f.pass); err != nil {
+		t.Fatal("existing account failed after upgrade", err)
+	}
+	for i := 1; i < 12; i++ {
+		if !errors.Is(f.prove(f.ctx, "admin", ""), badProof) {
+			t.Fatal("missing credentials accepted")
+		}
+	}
+	if f.apiCall("auth/login", mutation{Login: "admin", Pass: f.pass}, nil, f.admin.origin).Code != 429 {
+		t.Fatal("login not rate limited")
 	}
 }

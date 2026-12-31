@@ -2,10 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/hkdf"
-	"crypto/sha256"
 	"errors"
 	"net/url"
 	"strings"
@@ -14,7 +10,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/pquerna/otp/totp"
 )
 
 type settings struct {
@@ -28,7 +23,6 @@ type policies struct {
 }
 type consoleState struct {
 	origin             string
-	cipher             cipher.AEAD
 	write              sync.Mutex
 	options            atomic.Pointer[policies]
 	requests, failures atomic.Uint64
@@ -68,44 +62,25 @@ func (a *App) loadPolicy(ctx context.Context) error {
 	return nil
 }
 
-func (a *App) initConsole(ctx context.Context, verifier, otp string) error {
+func (a *App) initConsole(ctx context.Context, verifier string) error {
 	origin := env("ADMIN_ORIGIN", "http://127.0.0.1:18082")
 	u, e := url.Parse(origin)
 	if e != nil || u.Host == "" || u.User != nil || origin != u.Scheme+"://"+u.Host || !(u.Scheme == "https" || u.Scheme == "http" && u.Hostname() == "127.0.0.1") {
 		return errors.New("invalid console origin")
 	}
 	a.admin.origin = origin
-	k, e := hkdf.Key(sha256.New, []byte(a.pepper), nil, "avalon/console/totp/v2", 32)
+	_, e = a.db.Exec(ctx, `INSERT INTO admin_accounts(login,role,verifier) VALUES('admin','root',$1) ON CONFLICT DO NOTHING`, verifier)
 	if e != nil {
 		return e
 	}
-	block, e := aes.NewCipher(k)
-	if e != nil {
+	var ok bool
+	if e = a.db.QueryRow(ctx, "SELECT EXISTS(SELECT FROM admin_accounts WHERE login='admin' AND enabled AND role='root' AND verifier<>'')").Scan(&ok); e != nil {
 		return e
 	}
-	a.admin.cipher, e = cipher.NewGCMWithRandomNonce(block)
-	if e != nil {
-		return e
-	}
-	if _, e = totp.GenerateCode(otp, time.Now()); e != nil {
-		return e
-	}
-	_, e = a.db.Exec(ctx, `INSERT INTO admin_accounts(login,role,verifier,otp) VALUES('admin','root',$1,$2) ON CONFLICT DO NOTHING`, verifier, a.sealOTP("admin", otp))
-	if e != nil {
-		return e
-	}
-	var sealed []byte
-	if e = a.db.QueryRow(ctx, "SELECT otp FROM admin_accounts WHERE login='admin' AND enabled AND role='root'").Scan(&sealed); e != nil {
-		return e
-	}
-	if _, e = a.admin.cipher.Open(nil, nil, sealed, []byte("admin")); e != nil {
-		return e
+	if !ok {
+		return errors.New("root administrator unavailable")
 	}
 	return a.loadPolicy(ctx)
-}
-
-func (a *App) sealOTP(login, otp string) []byte {
-	return a.admin.cipher.Seal(nil, nil, []byte(otp), []byte(login))
 }
 
 func (a *App) maintenance(ctx context.Context) {

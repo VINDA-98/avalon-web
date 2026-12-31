@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, computed, onUnmounted } from "vue";
+import { onMounted, ref, onUnmounted } from "vue";
 import { ShieldCheck, TriangleAlert, X } from "lucide-vue-next";
 import {
   api,
@@ -9,16 +9,13 @@ import {
   revision,
   me,
   tell,
-  now,
   type Result,
 } from "./api";
 const p = pending.value!;
 const dialog = ref<HTMLDialogElement>(),
   pass = ref(""),
-  otp = ref(""),
   secret = ref(""),
   again = ref(""),
-  proof = ref(""),
   code = ref(""),
   error = ref(""),
   reason = ref(p.reason || ""),
@@ -27,7 +24,7 @@ const dialog = ref<HTMLDialogElement>(),
   unknown = ref(false),
   op = crypto.randomUUID(),
   generated = ref(false);
-const remaining = computed(() => 30 - (Math.floor(now.value / 1000) % 30));
+const changingPassword = p.path === "auth/password";
 function cancel() {
   if (!saving.value) pending.value = undefined;
 }
@@ -73,10 +70,9 @@ async function submit() {
       ...p.fields,
       Op: op,
       Reason: reason.value.trim(),
-      Pass: pass.value,
-      OTP: otp.value,
+      Confirm: p.path,
+      ...(changingPassword ? { Pass: pass.value } : {}),
       Secret: secret.value,
-      Proof: proof.value,
       ...(p.temporary ? { Value: mandatory.value } : {}),
     };
     success(
@@ -85,7 +81,7 @@ async function submit() {
         body,
         p.path.endsWith("nickname") || p.path === "system/config"
           ? "PATCH"
-          : p.path === "auth/password"
+          : changingPassword
             ? "PUT"
             : "POST",
       ),
@@ -105,7 +101,6 @@ async function submit() {
   } finally {
     saving.value = false;
     pass.value = "";
-    otp.value = "";
   }
 }
 </script>
@@ -129,6 +124,13 @@ async function submit() {
       </div>
       <div class="summary" :class="{ warn: p.danger }">{{ p.detail }}</div>
       <template v-if="!unknown">
+        <label v-if="changingPassword"
+          >当前管理密码<input
+            v-model="pass"
+            type="password"
+            autocomplete="current-password"
+            required
+        /></label>
         <template v-if="p.secret">
           <label
             >{{ p.secret
@@ -161,23 +163,13 @@ async function submit() {
             >
           </template></template
         >
-        <label v-if="p.otp"
-          >新验证器动态码<input
-            v-model="proof"
-            required
-            maxlength="6"
-            inputmode="numeric"
-            pattern="[0-9]{6}"
-        /></label>
         <label v-if="p.code || p.check"
           >{{ p.code ? "输入完整房号确认" : "输入选中数量确认"
           }}<input v-model="code" autocomplete="off" required
         /></label>
         <label
-          >操作原因<input
+          >操作原因（选填）<input
             v-model="reason"
-            required
-            minlength="2"
             maxlength="90"
             placeholder="请勿填写口令或个人隐私"
             list="reasons"
@@ -196,24 +188,6 @@ async function submit() {
             {{ s }}
           </option>
         </datalist>
-        <div class="pair">
-          <label
-            >管理密码<input
-              v-model="pass"
-              type="password"
-              autocomplete="current-password"
-              required
-          /></label>
-          <label
-            >新动态码 · {{ remaining }} 秒<input
-              v-model="otp"
-              required
-              inputmode="numeric"
-              maxlength="6"
-              pattern="[0-9]{6}"
-              autocomplete="off"
-          /></label>
-        </div>
       </template>
       <p v-if="error" role="alert">{{ error }}</p>
       <footer>

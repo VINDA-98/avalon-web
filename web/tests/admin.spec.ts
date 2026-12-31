@@ -36,7 +36,7 @@ const user = {
   total: 1,
   devices: [],
 };
-async function consolePage(page: Page, role = "root") {
+async function consolePage(page: Page, role = "root", signedIn = true) {
   const writes: { path: string; body: Record<string, unknown> }[] = [];
   const data: Record<string, unknown> = {
     "auth/me": {
@@ -68,6 +68,8 @@ async function consolePage(page: Page, role = "root") {
     const req = route.request(),
       path = new URL(req.url()).pathname.slice("/admin/api/v2/".length);
     if (req.method() === "GET") {
+      if (path === "auth/me" && !signedIn)
+        return route.fulfill({ body: "null", contentType: "application/json" });
       if (!(path in data))
         return route.fulfill({
           status: 404,
@@ -77,10 +79,11 @@ async function consolePage(page: Page, role = "root") {
     }
     const body = req.postDataJSON();
     writes.push({ path, body });
+    if (path === "auth/login") signedIn = true;
     return route.fulfill({ json: { Op: body.Op, Action: path, OK: true } });
   });
   await page.goto(origin);
-  await expect(page.getByText("实时概览")).toBeVisible();
+  if (signedIn) await expect(page.getByText("实时概览")).toBeVisible();
   return writes;
 }
 async function navigate(page: Page, name: string) {
@@ -91,12 +94,46 @@ async function navigate(page: Page, name: string) {
 }
 async function confirm(page: Page) {
   const d = page.getByRole("dialog");
-  await d.getByLabel("操作原因").fill("测试清理");
-  await d.getByLabel("管理密码").fill(randomUUID());
-  await d.getByLabel(/新动态码/).fill("000000");
+  await expect(d.getByLabel(/动态码|验证器|^管理密码/)).toHaveCount(0);
   await d.getByRole("button", { name: /^确认/ }).click();
 }
 test.use({ channel: "chrome" });
+test("admin signs in with only account and password and adds an unpaired viewer", async ({
+  page,
+}) => {
+  const writes = await consolePage(page, "root", false);
+  await expect(page.locator("form input")).toHaveCount(2);
+  const pass = randomUUID();
+  await page.getByLabel("管理员账号").fill("fixture");
+  await page.getByLabel("管理密码").fill(pass);
+  await page.getByRole("button", { name: "登录管理中心" }).click();
+  await expect(page.getByText("实时概览")).toBeVisible();
+  expect(writes).toEqual([
+    { path: "auth/login", body: { Login: "fixture", Pass: pass } },
+  ]);
+  await navigate(page, "管理设置");
+  await expect(page.getByText(/动态码|验证器/)).toHaveCount(0);
+  await page.getByPlaceholder(/账号，字母开头/).fill("reviewer");
+  const add = page.getByRole("button", { name: "添加管理员", exact: true });
+  await add.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  expect(writes).toHaveLength(1);
+  await add.click();
+  const next = randomUUID();
+  await dialog.getByLabel("新管理员密码").fill(next);
+  await dialog.getByLabel("再次输入").fill(next);
+  await confirm(page);
+  await expect(dialog).not.toBeVisible();
+  expect(writes[1].body).toEqual({
+    Confirm: "admins/add",
+    Login: "reviewer",
+    Scope: "viewer",
+    Secret: next,
+    Reason: "",
+    Op: expect.any(String),
+  });
+});
 test("admin mobile navigation and live room confirmation", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const writes = await consolePage(page);
@@ -129,7 +166,12 @@ test("admin mobile navigation and live room confirmation", async ({ page }) => {
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
     path: "rooms/" + room.ID + "/close",
-    body: { Value: true, Rev: room.Rev, Code: room.Code },
+    body: {
+      Confirm: "rooms/" + room.ID + "/close",
+      Value: true,
+      Rev: room.Rev,
+      Code: room.Code,
+    },
   });
 });
 test("admin desktop nickname and temporary credential keep seat revision", async ({
@@ -164,6 +206,11 @@ test("admin desktop nickname and temporary credential keep seat revision", async
     Secret: expect.any(String),
   });
   expect(writes[0].body.Op).not.toBe(writes[1].body.Op);
+  for (const { body, path } of writes) {
+    expect(body.Confirm).toBe(path);
+    expect(body).not.toHaveProperty("Pass");
+    expect(body).not.toHaveProperty("OTP");
+  }
 });
 test("read-only console keeps destructive controls hidden", async ({
   page,

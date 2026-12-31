@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/hmac"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/pquerna/otp/totp"
 )
 
 //go:embed web/console
@@ -24,12 +22,12 @@ var consoleFiles embed.FS
 
 type object = map[string]any
 type mutation struct {
-	Login, Pass, OTP, Op, Reason, Code, Secret, Text, Scope, Room, Device, NewOTP, Proof, ID string
-	RoomRev, Rev, Start, End                                                                 int64
-	Seat                                                                                     int
-	Value                                                                                    bool
-	Options                                                                                  settings
-	Rooms                                                                                    []targetRoom
+	Login, Pass, Op, Confirm, Reason, Code, Secret, Text, Scope, Room, Device, ID string
+	RoomRev, Rev, Start, End                                                      int64
+	Seat                                                                          int
+	Value                                                                         bool
+	Options                                                                       settings
+	Rooms                                                                         []targetRoom
 }
 type targetRoom struct {
 	ID, Code string
@@ -52,7 +50,7 @@ func invalid(s string) error { return problem{400, s} }
 var stale = problem{409, "记录已更新，请刷新后重新确认"}
 var denied = problem{403, "无此操作权限"}
 var expired = problem{401, "登录已过期，请重新登录"}
-var badProof = problem{403, "验证失败，请检查账号、密码并使用新的动态码"}
+var badProof = problem{403, "管理账号或密码错误"}
 var identifier = regexp.MustCompile(`^[a-zA-Z0-9_-]{12,64}$`)
 var loginName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{2,31}$`)
 
@@ -162,14 +160,18 @@ func (a *App) management(w http.ResponseWriter, q *http.Request) {
 		reply(w, true)
 		return
 	}
-	for _, s := range []string{c.Pass, c.Secret, c.OTP, c.NewOTP, c.Proof} {
+	for _, s := range []string{c.Pass, c.Secret} {
 		if len(s) >= 6 && strings.Contains(c.Reason, s) {
 			adminFail(w, invalid("原因中不能包含凭据"))
 			return
 		}
 	}
-	if !identifier.MatchString(c.Op) || len([]rune(strings.TrimSpace(c.Reason))) < 2 || len(c.Reason) > 300 {
-		adminFail(w, invalid("请填写简短原因，至少两个字"))
+	if !identifier.MatchString(c.Op) || c.Confirm != path || path == "" {
+		adminFail(w, invalid("请重新确认本次操作"))
+		return
+	}
+	if len(c.Reason) > 300 {
+		adminFail(w, invalid("操作原因过长"))
 		return
 	}
 	if out, e := receipt(ctx, a.db, actor.Login, c.Op); e == nil {
@@ -187,10 +189,12 @@ func (a *App) management(w http.ResponseWriter, q *http.Request) {
 		adminFail(w, denied)
 		return
 	}
-	if e = a.prove(ctx, actor.Login, c.Pass, c.OTP); e != nil {
-		a.rejected(ctx, actor.Login, path, "verification")
-		adminFail(w, e)
-		return
+	if path == "auth/password" {
+		if e = a.prove(ctx, actor.Login, c.Pass); e != nil {
+			a.rejected(ctx, actor.Login, path, "verification")
+			adminFail(w, e)
+			return
+		}
 	}
 	out, e := a.consoleWrite(ctx, actor, path, c)
 	if e != nil {
@@ -202,7 +206,7 @@ func (a *App) management(w http.ResponseWriter, q *http.Request) {
 }
 
 func allowed(role, path string) bool {
-	if path == "auth/password" || path == "auth/otp" {
+	if path == "auth/password" {
 		return true
 	}
 	return role == "root" || role == "operator" && strings.HasPrefix(path, "rooms/")
@@ -222,50 +226,29 @@ func (a *App) consoleCookie(w http.ResponseWriter, raw string, ttl int) {
 	http.SetCookie(w, &http.Cookie{Name: "avalon_console", Value: raw, MaxAge: ttl, Path: "/admin/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: strings.HasPrefix(a.admin.origin, "https://")})
 }
 
-// Consume a time step even if a later mutation conflicts. Retrying a committed
-// operation reads its receipt before reaching here.
-func (a *App) prove(ctx context.Context, name, pass, otp string) error {
+func (a *App) prove(ctx context.Context, name, pass string) error {
 	if !a.permit("console", 12) {
 		return problem{429, "尝试过多，请稍后再试"}
 	}
-	var sealed []byte
-	var verifier string
-	e := a.db.QueryRow(ctx, "SELECT verifier,otp FROM admin_accounts WHERE login=$1 AND enabled", name).Scan(&verifier, &sealed)
-	if e != nil {
-		if errors.Is(e, pgx.ErrNoRows) {
-			return badProof
-		}
-		return e
-	}
-	if len(pass) > 256 || !validHash(pass, verifier) {
+	if !loginName.MatchString(name) || pass == "" || len(pass) > 256 {
 		return badProof
 	}
-	key, e := a.admin.cipher.Open(nil, nil, sealed, []byte(name))
-	if e != nil {
+	var verifier string
+	e := a.db.QueryRow(ctx, "SELECT verifier FROM admin_accounts WHERE login=$1 AND enabled", name).Scan(&verifier)
+	if errors.Is(e, pgx.ErrNoRows) {
+		// Keep the same password verification cost for unavailable accounts.
+		verifier = "unavailable."
+	} else if e != nil {
 		return e
 	}
-	step := time.Now().Unix() / 30
-	for _, n := range []int64{step, step - 1, step + 1} {
-		s, e := totp.GenerateCode(string(key), time.Unix(n*30, 0))
-		if e != nil {
-			return e
-		}
-		if !hmac.Equal([]byte(s), []byte(otp)) {
-			continue
-		}
-		tag, e := a.db.Exec(ctx, "UPDATE admin_accounts SET last_step=$1 WHERE login=$2 AND enabled AND last_step<$1 AND verifier=$3", n, name, verifier)
-		if e != nil {
-			return e
-		}
-		if tag.RowsAffected() == 1 {
-			return nil
-		}
+	if !validHash(pass, verifier) {
+		return badProof
 	}
-	return badProof
+	return nil
 }
 
 func (a *App) loginAdmin(ctx context.Context, w http.ResponseWriter, c mutation) error {
-	if e := a.prove(ctx, c.Login, c.Pass, c.OTP); e != nil {
+	if e := a.prove(ctx, c.Login, c.Pass); e != nil {
 		if errors.Is(e, badProof) {
 			a.rejected(ctx, c.Login, "auth/login", "failed")
 		}
@@ -313,24 +296,13 @@ func (a *App) manageAdmins(ctx context.Context, tx pgx.Tx, actor administrator, 
 		if _, e := tx.Exec(ctx, "UPDATE admin_accounts SET verifier=$1,version=version+1 WHERE login=$2", hashed, name); e != nil {
 			return e
 		}
-	case "admins/add", "auth/otp":
-		if path == "admins/add" {
-			name = c.Login
-			if !loginName.MatchString(name) || c.Scope != "viewer" && c.Scope != "operator" || hashed == "" {
-				return invalid("管理员账号、角色或密码无效")
-			}
+	case "admins/add":
+		name = c.Login
+		if !loginName.MatchString(name) || c.Scope != "viewer" && c.Scope != "operator" || hashed == "" {
+			return invalid("管理员账号、角色或密码无效")
 		}
-		if len(c.NewOTP) < 32 || !totp.Validate(c.Proof, c.NewOTP) {
-			return invalid("请核对新验证器动态码")
-		}
-		sealed := a.sealOTP(name, c.NewOTP)
-		if path == "admins/add" {
-			_, e := tx.Exec(ctx, "INSERT INTO admin_accounts(login,role,verifier,otp) VALUES($1,$2,$3,$4)", name, c.Scope, hashed, sealed)
-			return e
-		}
-		if _, e := tx.Exec(ctx, "UPDATE admin_accounts SET otp=$1,version=version+1 WHERE login=$2", sealed, name); e != nil {
-			return e
-		}
+		_, e := tx.Exec(ctx, "INSERT INTO admin_accounts(login,role,verifier) VALUES($1,$2,$3)", name, c.Scope, hashed)
+		return e
 	case "admins/toggle":
 		name = c.Login
 		tag, e := tx.Exec(ctx, "UPDATE admin_accounts SET enabled=$1,version=version+1 WHERE login=$2 AND role!='root' AND version=$3", c.Value, name, c.Rev)

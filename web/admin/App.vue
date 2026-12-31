@@ -50,7 +50,6 @@ const page = ref(0),
   menu = ref(false),
   login = ref(""),
   pass = ref(""),
-  otp = ref(""),
   loading = ref(true),
   error = ref(""),
   stats = ref<Stats>(),
@@ -77,7 +76,6 @@ async function enter(restore = false) {
       await api("auth/login", {
         Login: login.value.trim(),
         Pass: pass.value,
-        OTP: otp.value,
       });
     me.value = await api<Admin>("auth/me");
     if (!me.value) return;
@@ -87,7 +85,6 @@ async function enter(restore = false) {
     if (!restore) error.value = errorText(e);
   } finally {
     pass.value = "";
-    otp.value = "";
     loading.value = false;
   }
 }
@@ -172,16 +169,6 @@ onUnmounted(() => clearInterval(tick));
           type="password"
           v-model="pass"
           placeholder="输入管理密码"
-          required
-      /></label>
-      <label
-        >验证器动态码<input
-          inputmode="numeric"
-          autocomplete="one-time-code"
-          maxlength="6"
-          pattern="[0-9]{6}"
-          v-model="otp"
-          placeholder="6 位动态码"
           required
       /></label>
       <p v-if="error" role="alert">{{ error }}</p>
