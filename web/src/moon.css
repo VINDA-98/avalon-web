@@ -432,6 +432,12 @@ html.moon-hidden *::after {
   animation-play-state: paused !important;
 }
 
+/* A rotating orbit can otherwise widen the mobile layout viewport and
+   move fixed action sheets below the visible edge of the screen. */
+#citadel.game {
+  overflow-x: clip;
+}
+
 /* Keep both sealed slots identical at a glance, including their entrance. */
 .court .nw .panel .options.cards > :is(button, .sealed-slot) {
   position: relative;

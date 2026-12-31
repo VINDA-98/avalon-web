@@ -248,3 +248,45 @@ test("one or two legal mission actions have the same public silhouette", async (
   }
   expect(actions).toEqual([]);
 });
+
+test("a rotating dial never enlarges the mobile viewport under a private sheet", async ({
+  page,
+}) => {
+  const { btn } = await fixture(page, {
+    Phase: "mission",
+    Team: [1, 2, 3, 4],
+    Threshold: 1,
+  });
+  await page.route("**/api/v1/peek", (r) =>
+    r.fulfill({ json: { Role: "忠臣", Red: false, Success: true } }),
+  );
+  // Freeze the orbit at its widest point, including both decorative tails.
+  await page.addStyleTag({
+    content: "#citadel .orbit { animation: none; transform: rotate(45deg) }",
+  });
+  for (const [width, height] of [
+    [390, 844],
+    [430, 920],
+    [320, 620],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await btn("秘密出牌").tap();
+    const sheet = page.locator(".van-popup:has(.cards)");
+    await expect(sheet).toBeVisible();
+    await expect
+      .poll(() =>
+        sheet.evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          return [
+            document.documentElement.scrollWidth,
+            innerWidth,
+            Math.round(box.right),
+            Math.round(box.bottom),
+          ];
+        }),
+      )
+      .toEqual([width, width, width, height]);
+    await btn("稍后再出").tap();
+    await expect(sheet).toBeHidden();
+  }
+});
