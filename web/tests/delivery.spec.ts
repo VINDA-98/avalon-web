@@ -128,3 +128,42 @@ test("number search works on a stale hall and never treats the number as a crede
   await expect(page.locator(".p-lobby")).toHaveCount(0);
   expect(searches).toBe(1);
 });
+
+test("a cached login script does not classify a cold board as fast", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/view", (route) =>
+    route.fulfill({ json: { Account: null, View: null } }),
+  );
+  await page.goto(base);
+  await expect(page.locator(".authpanel")).toBeVisible();
+  const protectedEntry = await page.evaluate(async () => {
+    const url = performance
+      .getEntriesByType("resource")
+      .find((e) => new URL(e.name).pathname === "/src/timing.ts")!.name;
+    const { protectArrival } = await import(url);
+    const original = performance.getEntriesByType.bind(performance);
+    performance.clearMeasures("avalon.interactive");
+    performance.measure("avalon.interactive", { start: 0, duration: 100 });
+    try {
+      Object.defineProperty(performance, "getEntriesByType", {
+        configurable: true,
+        value: (type: string) =>
+          type === "resource"
+            ? [
+                {
+                  initiatorType: "script",
+                  name: location.origin + "/assets/main-cache.js",
+                  transferSize: 0,
+                  decodedBodySize: 1000,
+                },
+              ]
+            : original(type),
+      });
+      return protectArrival();
+    } finally {
+      Reflect.deleteProperty(performance, "getEntriesByType");
+    }
+  });
+  expect(protectedEntry).toBe(true);
+});

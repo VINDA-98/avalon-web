@@ -519,16 +519,18 @@ async function request(
     trace = "";
   const abort = () => ac.abort();
   const deadline =
-    path === "view" && sessionCheck.value
-      ? 5500
-      : path === "action" && changingSession.value
-        ? 12000
-        : path === "view" &&
-            table.value &&
-            !table.value.Parked &&
-            !table.value.Spectating
-          ? 4300
-          : 10500;
+    path === "action" && (body as { Kind?: string })?.Kind === "lookup"
+      ? 3400
+      : path === "view" && sessionCheck.value
+        ? 5500
+        : path === "action" && changingSession.value
+          ? 12000
+          : path === "view" &&
+              table.value &&
+              !table.value.Parked &&
+              !table.value.Spectating
+            ? 4300
+            : 10500;
   let timeout = window.setTimeout(
     () => {
       timedOut = true;
@@ -973,13 +975,25 @@ export async function authenticate(
 }
 
 export async function lookupRoom(code: string, signal: AbortSignal) {
-  const rooms: HallRoom[] = await request(
-    "action",
-    { Kind: "lookup", Code: code },
-    undefined,
-    undefined,
-    signal,
-  );
+  const find = () =>
+    request(
+      "action",
+      { Kind: "lookup", Code: code },
+      undefined,
+      undefined,
+      signal,
+    );
+  const rooms: HallRoom[] = await find().catch(async (err) => {
+    // Only an idempotent read may be retried. Never resubmit an admission.
+    if (signal.aborted || err instanceof Refused || !navigator.onLine)
+      throw err;
+    await new Promise((resolve) =>
+      setTimeout(resolve, 250 + Math.random() * 350),
+    );
+    if (signal.aborted || document.hidden || !account.value || table.value)
+      throw err;
+    return find();
+  });
   if (signal.aborted || !account.value || table.value || !Array.isArray(rooms))
     return;
   const room = rooms.find((x) => x.Code === code);

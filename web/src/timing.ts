@@ -11,6 +11,21 @@ export function measure(
     performance.measure(id, { start, detail });
   } catch {}
 }
+// A cached login shell measures CPU rather than available bandwidth.
+// Treat it as unknown capacity until the first cold room assets are loaded.
+export function protectArrival() {
+  const interactive = performance.getEntriesByName("avalon.interactive")[0];
+  if ((interactive?.duration ?? 0) > 1400) return true;
+  return performance.getEntriesByType("resource").some((entry) => {
+    const r = entry as PerformanceResourceTiming;
+    return (
+      (r.initiatorType === "script" || r.initiatorType === "link") &&
+      r.name.startsWith(location.origin + "/assets/") &&
+      !r.transferSize &&
+      r.decodedBodySize > 0
+    );
+  });
+}
 // Page-local, bounded performance timeline. Do not persist or send it.
 export function observeStartup() {
   const visible = () =>

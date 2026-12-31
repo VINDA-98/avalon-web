@@ -23,6 +23,7 @@ import { delayed } from "./lazy";
 import "virtual:uno.css";
 import Board from "./Board.vue";
 const WatchBoard = delayed(() => import("./WatchBoard.vue"));
+import { protectArrival } from "./timing";
 import { portraits, roundArt } from "./artwork";
 const Rules = delayed(() => import("./Rules.vue"));
 import Manage from "./Manage.vue";
@@ -347,9 +348,7 @@ watch(
     if (!room || !seat || seat.Spectating || seat.Parked) return;
     const guest = seat.Me !== seat.Host;
     const stagger = guest ? seat.Me * 220 : 0;
-    const slow =
-      (performance.getEntriesByName("avalon.interactive")[0]?.duration ?? 0) >
-      1400;
+    const slow = protectArrival();
     const wait = lobby
       ? guest
         ? 14500

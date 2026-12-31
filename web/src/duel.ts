@@ -1,7 +1,7 @@
 import { ref, watch, type ComputedRef } from "vue";
 import duel from "./duel.webp";
 import castle from "./avalon.webp";
-import { measure } from "./timing";
+import { measure, protectArrival } from "./timing";
 
 // A single checked download per original. Only public, fingerprinted art is
 // kept for the lifetime of this document. The normal HTTP cache handles reloads.
@@ -124,7 +124,7 @@ function scene(name: string, url: string) {
     const cost =
       performance.getEntriesByName("avalon.interactive")[0]?.duration ?? 0;
     const delay =
-      name === "castle" && cost > 1400
+      name === "castle" && protectArrival()
         ? 8200 + Math.random() * 3100
         : afterSession && cost > 1400
           ? 1650 + Math.random() * 750

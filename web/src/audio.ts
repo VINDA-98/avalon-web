@@ -2,6 +2,7 @@ import { reactive, ref, computed, watch } from "vue";
 import { audioRoom, table } from "./client";
 import { RecordingSession, cacheState, inspectCache } from "./recordings";
 import { measure } from "./artwork";
+import { protectArrival } from "./timing";
 import { ballots, cues, recording, partOf } from "./cues";
 export const canListen = computed(
   () => !!audioRoom.value && table.value?.Recording === recording,
@@ -254,16 +255,14 @@ function prepare(gesture = false) {
         // A requested cue always bypasses this background-only wait.
         const currentPhase = () => table.value?.Phase;
         if (currentPhase() === "lobby" && cacheState.count < 5) {
-          const slow =
-            (performance.getEntriesByName("avalon.interactive")[0]?.duration ??
-              0) > 1400;
+          const slow = protectArrival();
           await new Promise<void>((resolve) => {
             const end = () => {
               clearTimeout(timer);
               unwatch();
               resolve();
             };
-            const timer = setTimeout(end, slow ? 16000 : 3200);
+            const timer = setTimeout(end, slow ? 16000 : 6800);
             const unwatch = watch(() => table.value?.Phase, end);
           });
           if (current === session && currentPhase() === "deal")
