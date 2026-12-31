@@ -158,8 +158,8 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		return illegal
 	}
 	owner := me == r.Host
-	if r.inGame() && (c.Kind == "leave" || c.Kind == "close") {
-		return errors.New("对局中保留座位，结算后才能离开或解散")
+	if r.inGame() && c.Kind == "leave" {
+		return errors.New("对局中保留座位，结算后才能离开")
 	}
 	if c.Kind == "claim" {
 		if r.Rev != c.Rev {
@@ -362,8 +362,11 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		r.lobby()
 		r.Locked = !c.Unlock
 	case "close":
+		if r.AdminPaused {
+			return errors.New("请等待管理员恢复对局")
+		}
 		if len(c.Code) != 2 || !strings.HasSuffix(r.Code, strings.ToUpper(c.Code)) {
-			return errors.New("请核对房号末两位")
+			return errors.New("房号已变更，请重新确认解散")
 		}
 		r.closeRoom()
 	default:

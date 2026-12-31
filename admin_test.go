@@ -22,11 +22,11 @@ import (
 func TestAdminPauseAndAccess(t *testing.T) {
 	a := newApp(nil, "", "", "")
 	r := sample()
-	r.Host = 1
+	r.Host, r.Code = 1, "ABCDEFGH"
 	r.Members[0].Tab = "owner"
 	r.setPause(true, true)
 	for _, kind := range []string{"pause", "abort", "vote", "close"} {
-		if a.manage(&r, 1, Command{Kind: kind, Stage: r.Stage, Rev: r.Rev}, "owner", "") == nil {
+		if a.manage(&r, 1, Command{Kind: kind, Stage: r.Stage, Rev: r.Rev, Code: "GH"}, "owner", "") == nil {
 			t.Fatal(kind)
 		}
 	}

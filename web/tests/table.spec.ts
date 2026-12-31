@@ -17,11 +17,16 @@ const confirm = async (p: Page, s = "确认") => {
     .click();
 };
 test.use({ channel: "chrome", viewport: { width: 390, height: 844 } });
-for (const early of [true, false])
+for (const mode of ["early", "full", "close"] as const)
   test(
     "8 isolated browsers, " +
-      (early ? "early assassination" : "five missions and final assassination"),
+      {
+        early: "early assassination",
+        full: "five missions and final assassination",
+        close: "host closes a live game with a spectator",
+      }[mode],
     async ({ browser }) => {
+      const early = mode === "early";
       test.setTimeout(165000);
       const err: string[] = [],
         pages: Page[] = [];
@@ -253,6 +258,28 @@ for (const early of [true, false])
           }),
         );
         await expect(host.locator(".p-propose")).toBeVisible({ timeout: 9000 });
+        await click(host, "房间管理");
+        await confirm(host, "永久解散房间");
+        const livePreview = host.getByLabel("待解散房间");
+        await expect(livePreview).toContainText("游戏中 · 队长组队");
+        await expect(livePreview).toContainText(code);
+        await expect(livePreview).toContainText(
+          "8 名玩家 · " + watchers.length + " 名观战者",
+        );
+        await expect(host.locator(".sheet")).toContainText("不计胜负");
+        await expect(host.locator(".sheet input")).toHaveCount(0);
+        if (mode === "close") {
+          await confirm(host, "确认解散");
+          await Promise.all(
+            [...pages, ...watchers].map((p) =>
+              expect(p.locator(".hallbody")).toBeVisible({ timeout: 7000 }),
+            ),
+          );
+          expect(err).toEqual([]);
+          return;
+        }
+        await confirm(host, "取消");
+        await expect(livePreview).toHaveCount(0);
         const trigger = select(host, "身份");
         await expect(trigger).toBeEnabled();
         await trigger.hover();

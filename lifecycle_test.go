@@ -70,17 +70,47 @@ func TestFourCharacterPlayerName(t *testing.T) {
 		t.Fatal("room title incorrectly capped")
 	}
 }
-func TestPlayerCannotLeaveLiveGame(t *testing.T) {
+func TestLiveRoomClosure(t *testing.T) {
 	a := newApp(nil, "", "", "")
-	r := sample()
-	r.Host = 1
-	for _, p := range []string{"deal", "propose", "vote", "mission", "lady", "read", "early", "kill"} {
-		r.Phase = p
-		for i, kind := range []string{"close", "leave"} {
-			if err := a.manage(&r, i+1, Command{Kind: kind, Code: "AB", Stage: r.Stage, Rev: r.Rev}, r.Members[i].Tab, ""); err == nil {
-				t.Fatal(p, kind)
+	for _, phase := range []string{"deal", "propose", "vote", "mission", "lady", "read", "early", "kill"} {
+		t.Run(phase, func(t *testing.T) {
+			r := sample()
+			r.Host, r.Code, r.Phase, r.Rev = 1, "ABCDEFGH", phase, 7
+			r.Members[0].Tab, r.Members[1].Tab = "host", "guest"
+			r.Spectators = []Spectator{{Session: "watcher"}}
+			cmd := Command{Kind: "close", Code: "GH", Stage: r.Stage, Rev: r.Rev}
+			deny := func(seat int, tab string, c Command) {
+				t.Helper()
+				if a.manage(&r, seat, c, tab, "") == nil || r.Phase != phase {
+					t.Errorf("unexpected %s by seat %d on %s", c.Kind, seat, tab)
+				}
 			}
-		}
+			deny(2, "guest", cmd)
+			deny(1, "old-tab", cmd)
+			bad := cmd
+			bad.Kind = "leave"
+			deny(1, "host", bad)
+			deny(2, "guest", bad)
+			bad = cmd
+			bad.Rev--
+			deny(1, "host", bad)
+			bad = cmd
+			bad.Stage--
+			deny(1, "host", bad)
+			bad = cmd
+			bad.Code = "AB"
+			deny(1, "host", bad)
+			for _, paused := range []bool{false, true} {
+				room := r
+				room.Paused = paused
+				if err := a.manage(&room, 1, cmd, "host", ""); err != nil {
+					t.Fatal(err)
+				}
+				if room.Phase != "closed" || room.Winner != "" || room.Code != "" || len(room.Members)+len(room.Spectators)+len(room.Roles) != 0 {
+					t.Fatal("room not cleared")
+				}
+			}
+		})
 	}
 }
 

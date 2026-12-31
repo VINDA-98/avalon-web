@@ -33,7 +33,7 @@ class Player:
 def many(players,kind,**kw):
  with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
   list(executor.map(lambda p:p.act(kind,**kw),players))
-for mode in ['early','normal']:
+for mode in ['early','normal','live-close']:
  players=[Player(f'测试{i+1}') for i in range(8)]
  host=players[0];pw=uid()
  host.act('create',Key='local-fixture-only',Pass=pw,Name=host.name,Config=dict(N=8,First=1,Early=True,Lady=True,Twins=True,Morgana=True,Assassin=mode=='normal',Percy=True))
@@ -62,10 +62,21 @@ for mode in ['early','normal']:
  assert all(not m.get("Role") for m in host.sync()["Members"])
  assert sum(r["Assassin"] for r in roles)==1
  assert not host.sync()['Plan']
- host.act('close',exp=409,Code=code[-2:])
+ players[1].act('close',exp=409,Code=code[-2:])
+ host.act('leave',exp=409)
  players[1].act('leave',exp=409)
  players[1].act('logout',exp=409)
  many(players,'deal')
+ if mode=='live-close':
+  r=host.sync()
+  assert r['Phase']=='propose' and not r['Paused'] and r['Invite']
+  host.act('close',Code=code[-2:])
+  assert all(p.sync() is None for p in players+watchers)
+  for entry in [code,r['Invite']]:
+   players[1].act('join',exp=403,Name=players[1].name,Code=entry,Pass=pw)
+  host.req('peek',dict(Room=r['ID'],Stage=r['Stage']),403)
+  print(mode,'8 players and 2 spectators released, both entries and private access expired OK')
+  continue
  q=0
  while (r:=host.sync())['Phase']!='result':
   phase=r['Phase']

@@ -75,8 +75,27 @@ const canClose = computed(() => {
     host.value &&
     room.Control &&
     !room.Parked &&
-    (lobby.value || room.Phase === "result")
+    !room.Spectating &&
+    !room.AdminPaused
   );
+});
+const closeStatus = computed(() => {
+  const room = t.value;
+  if (!room) return "";
+  if (lobby.value) return room.Locked ? "等待开始 · 已锁房" : "等待开始";
+  if (room.Phase === "result") return "已结算";
+  const phases: Record<string, string> = {
+    deal: "身份确认",
+    propose: "队长组队",
+    vote: "组队表决",
+    mission: "任务执行",
+    lady: "女神查验",
+    read: "查验确认",
+    early: "回合确认",
+    kill: room.EarlyUsed ? "提前刺杀" : "终局刺杀",
+  };
+  const status = room.Paused ? "已暂停" : "游戏中";
+  return phases[room.Phase] ? status + " · " + phases[room.Phase] : status;
 });
 // The server checks the room revision. Never silently confirm a newer snapshot.
 watch(
@@ -395,7 +414,7 @@ async function copy(s: string) {
           ></van-cell>
         </van-cell-group>
         <van-button
-          v-if="lobby || t.Phase === 'result'"
+          v-if="canClose"
           type="danger"
           plain
           class="subaction self-center"
@@ -586,14 +605,15 @@ async function copy(s: string) {
           <div class="apart">
             <dt class="muted">游戏状态</dt>
             <dd class="ocean font-semibold">
-              {{
-                lobby ? (t.Locked ? "等待开始 · 已锁房" : "等待开始") : "已结算"
-              }}
+              {{ closeStatus }}
             </dd>
           </div>
         </dl>
       </section>
       <p class="rose text-sm leading-6 px-1">
+        <strong v-if="!lobby && t.Phase !== 'result'"
+          >本局将立即结束，不计胜负。</strong
+        >
         所有人将返回大厅，房号和邀请永久失效。解散后无法恢复。
       </p>
       <div class="grid grid-cols-2 gap-3">

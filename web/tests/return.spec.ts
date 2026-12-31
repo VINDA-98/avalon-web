@@ -112,12 +112,18 @@ test("invites require control, survive QR errors and close on transfer", async (
   await expect(page.locator(".room-code")).toBeVisible();
 });
 
-for (const width of [320, 1280]) {
-  test(`host reviews room details and closes without typing at ${width}px`, async ({
+for (const [width, phase] of [
+  [320, "lobby"],
+  [1280, "result"],
+  [320, "propose"],
+  [1280, "propose"],
+] as const) {
+  test(`host reviews ${phase} room details and closes without typing at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: width === 320 ? 600 : 820 });
-    const settled = width > 730;
+    const settled = phase === "result";
+    const live = phase === "propose";
     const view = {
       ID: "room-fixture",
       Title: "骑士的圆桌",
@@ -127,8 +133,11 @@ for (const width of [320, 1280]) {
       Control: true,
       Stage: 1,
       Rev: 4,
-      Game: settled ? 1 : 0,
-      Phase: settled ? "result" : "lobby",
+      Game: settled || live ? 1 : 0,
+      Phase: String(phase),
+      Leader: 2,
+      Quest: 1,
+      Team: [] as number[],
       Winner: settled ? "蓝" : "",
       Reason: "",
       Members: Array.from({ length: 5 }, (_, i) => ({
@@ -159,29 +168,47 @@ for (const width of [320, 1280]) {
       return route.fulfill({ json: true });
     });
     await page.goto(base);
-    await button(page, "返回大厅").tap();
-    await button(page, "解散房间").tap();
     const preview = page.getByLabel("待解散房间");
-    await expect(preview).toContainText(view.Code);
-    await expect(preview).toContainText(settled ? "已结算" : "等待开始");
+    const open = async () => {
+      await button(page, "房间管理").tap();
+      await button(page, "永久解散房间").tap();
+      await expect(preview).toContainText(view.Code);
+    };
+    if (live) {
+      await open();
+      await expect(preview).toContainText("游戏中 · 队长组队");
+      await expect(page.locator(".sheet")).toContainText("不计胜负");
+    } else {
+      await button(page, "返回大厅").tap();
+      await button(page, "解散房间").tap();
+      await expect(preview).toContainText(view.Code);
+      await expect(preview).toContainText(settled ? "已结算" : "等待开始");
+    }
     await expect(preview).toContainText(
       (settled ? 4 : 5) + " 名玩家 · 1 名观战者",
     );
     await expect(page.locator(".sheet input")).toHaveCount(0);
     await button(page, "取消").tap();
     await expect(preview).toHaveCount(0);
-    const open = async () => {
-      await button(page, "房间管理").tap();
-      await button(page, "永久解散房间").tap();
-      await expect(preview).toContainText(view.Code);
-    };
     await open();
-    view.Code = "NEWR6789";
+    if (live) {
+      view.Phase = "vote";
+      view.Team = [1, 2];
+      view.Stage++;
+    } else view.Code = "NEWR6789";
     view.Rev++;
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await expect(preview).toHaveCount(0);
     expect(writes).toHaveLength(0);
+    if (live) {
+      // Advancing to a vote opens the ballot automatically. Dismiss it without voting.
+      await page
+        .getByRole("dialog", { name: "组队表决" })
+        .getByLabel("关闭")
+        .tap();
+    }
     await open();
+    if (live) await expect(preview).toContainText("游戏中 · 组队表决");
     await expect(button(page, "确认解散")).toBeInViewport();
     expect(
       await preview.evaluate((el) => el.scrollWidth <= el.clientWidth),
@@ -194,7 +221,7 @@ for (const width of [320, 1280]) {
       Room: view.ID,
       Rev: view.Rev,
       Stage: view.Stage,
-      Code: "89",
+      Code: view.Code.slice(-2),
     });
   });
 }
