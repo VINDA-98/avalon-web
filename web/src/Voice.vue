@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import {
+  Button as VanButton,
+  Loading as VanLoading,
+  Slider as VanSlider,
+  Switch as VanSwitch,
+} from "vant";
+import "vant/es/button/style/index.mjs";
+import "vant/es/loading/style/index.mjs";
+import "vant/es/slider/style/index.mjs";
+import "vant/es/switch/style/index.mjs";
 import { showConfirmDialog, showToast } from "vant";
 import { table } from "./client";
 import { cacheState, clearCache } from "./recordings";

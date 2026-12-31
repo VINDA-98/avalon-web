@@ -1,4 +1,4 @@
-import { ref, watch } from "vue";
+import { ref, watch, onUnmounted } from "vue";
 import { connected, table, type Table, type RecordItem } from "./client";
 import { ballotID } from "./cues";
 import { announce, forget, stop, defaultVoice, rememberPhase } from "./audio";
@@ -179,9 +179,13 @@ export function phaseCues(t: Table, previous?: Table) {
 }
 export function hostRound() {
   let interrupted = document.hidden;
-  document.addEventListener("visibilitychange", () => {
+  const interrupt = () => {
     if (document.hidden) interrupted = true;
-  });
+  };
+  document.addEventListener("visibilitychange", interrupt);
+  onUnmounted(() =>
+    document.removeEventListener("visibilitychange", interrupt),
+  );
   watch(
     connected,
     (ok) => {

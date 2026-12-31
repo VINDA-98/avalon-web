@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import {
+  Cell as VanCell,
+  CellGroup as VanCellGroup,
+  Tag as VanTag,
+} from "vant";
+import "vant/es/cell/style/index.mjs";
+import "vant/es/cell-group/style/index.mjs";
+import "vant/es/tag/style/index.mjs";
 import { computed } from "vue";
 import { table as t, name } from "./client";
 import Piece from "./Piece.vue";

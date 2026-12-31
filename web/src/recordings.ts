@@ -42,7 +42,7 @@ watch(
     } catch {}
     setCleared(cleared);
   },
-  { flush: "sync" },
+  { flush: "sync", immediate:true },
 );
 type Metadata = { used: number; bytes: number };
 const metaKey = (id: Part) => "info:" + id;

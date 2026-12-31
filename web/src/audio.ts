@@ -321,7 +321,7 @@ watch(
     }
     if (room && allowed && !audible.value) void inspectCache();
   },
-  { flush: "sync" },
+  { flush: "sync", immediate:true },
 );
 watch(
   [audioRoom, audible],

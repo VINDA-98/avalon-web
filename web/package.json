@@ -7,6 +7,7 @@
     "dev": "vite",
     "test": "playwright test",
     "predev": "node prepare.mjs",
+    "postbuild": "node compress.mjs",
     "prebuild": "node prepare.mjs"
   },
   "dependencies": {

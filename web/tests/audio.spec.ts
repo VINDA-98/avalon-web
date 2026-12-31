@@ -73,6 +73,8 @@ test("only seated players load the recording, and each track can play alone", as
     requests = 0,
     resultRequests = 0;
   await page.route("**/dial*.webp*", async (route) => {
+    // In dev the lazy table also imports the URL as a Vite JS module.
+    if (route.request().resourceType() !== "fetch") return route.continue();
     if (++images === 1) return route.abort("failed");
     await route.continue();
   });

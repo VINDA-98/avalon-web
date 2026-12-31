@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { CountDown as VanCountDown, Switch as VanSwitch } from "vant";
+import "vant/es/count-down/style/index.mjs";
+import "vant/es/switch/style/index.mjs";
 import { computed, ref, watch } from "vue";
 import { Eye, UserMinus, Copy } from "lucide-vue-next";
 import { table, host, act, busy, connected, toast } from "./client";

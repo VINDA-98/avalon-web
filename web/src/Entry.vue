@@ -22,8 +22,10 @@ import {
 import { less as quiet, dark } from "./ux";
 import Emblem from "./Emblem.vue";
 import Secret from "./PassInput.vue";
-import Rules from "./Rules.vue";
-import { rules, roles } from "./guide";
+import { delayed } from "./lazy";
+import { useDuel } from "./duel";
+const Rules = delayed(() => import("./Rules.vue"));
+const Guide = delayed(() => import("./GuidePanel.vue"));
 import {
   Castle,
   Crown,
@@ -48,6 +50,7 @@ defineProps<{ cfg: Config }>();
 const me = computed(() => account.value?.Name || "");
 const people = computed(() => hall.value.People.map((x) => [x.Name, x.Status]));
 const screen = computed(() => (me.value ? "hall" : "auth"));
+const duel = useDuel(screen);
 const rooms = computed(() =>
   hall.value.Rooms.map((x: HallRoom) => {
     const spec = [
@@ -382,6 +385,7 @@ watch(modal, async (v) => {
     </header>
     <section
       class="duel"
+      :style="duel ? { '--duel': duel } : undefined"
       v-if="screen === 'auth'"
       :inert="!!modal"
       aria-label="阵营对弈"
@@ -952,19 +956,7 @@ watch(modal, async (v) => {
             </button>
             <p class="error" v-if="err">{{ err }}</p></template
           >
-          <template v-if="modal === 'guide'"
-            ><h4>基础规则 · 以八人局为例</h4>
-            <details v-for="r in rules">
-              <summary>{{ r[0] }}</summary>
-              <p>{{ r[1] }}</p>
-            </details>
-            <h4>角色与策略</h4>
-            <details v-for="r in roles">
-              <summary>{{ r[0] }}</summary>
-              <p>{{ r[1] }}</p>
-              <p class="gold">{{ r[2] }}</p>
-            </details></template
-          >
+          <Guide v-if="modal === 'guide'" />
         </div>
       </section>
     </div>

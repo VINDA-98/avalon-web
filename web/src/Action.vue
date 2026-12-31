@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Button as VanButton } from "vant";
+import "vant/es/button/style/index.mjs";
 import { computed } from "vue";
 const props = defineProps<{
   plain?: boolean;

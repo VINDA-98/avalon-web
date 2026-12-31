@@ -18,6 +18,15 @@ export default defineConfig({
     vue(),
     UnoCSS(),
   ],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: "vue", test: /node_modules\/(?:@vue|vue)\// }],
+        },
+      },
+    },
+  },
   server: {
     host: "127.0.0.1",
     port: 5197,

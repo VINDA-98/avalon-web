@@ -3,27 +3,8 @@ import { ref } from "vue";
 import roles from "./roles.webp";
 import dial from "./dial.webp";
 
-// Never include room IDs, player data or resource contents in diagnostics.
-export function measure(
-  name: string,
-  start: number,
-  detail: Record<string, number | string>,
-) {
-  const id = "avalon." + name;
-  try {
-    if (performance.getEntriesByName(id).length >= 64)
-      performance.clearMeasures(id);
-    performance.measure(id, { start, detail });
-  } catch {}
-}
-function dataURL(blob: Blob) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
+import { measure } from "./timing";
+export { measure } from "./timing";
 
 // Keep a single decoded source for every use of a sprite. A CSS background
 // must not start an independent transfer after the checked request succeeds.
@@ -74,7 +55,7 @@ function artwork(name: string, url: string) {
             if (!value.length) continue;
             clearTimeout(timeout);
             timeout = reset();
-            parts.push(new Uint8Array(value));
+            parts.push(value as Uint8Array<ArrayBuffer>);
           }
           bytes = new Blob(parts, {
             type: res.headers.get("Content-Type") || "image/webp",
@@ -84,9 +65,17 @@ function artwork(name: string, url: string) {
         if (!bytes.size) throw Error();
         error = "decode";
         const image = new Image();
-        image.src = await dataURL(bytes);
-        await image.decode();
-        if (!image.naturalWidth) throw Error();
+        // A shared blob URL avoids base64 expansion on every component render.
+        const objectURL = URL.createObjectURL(bytes);
+        try {
+          image.src = objectURL;
+          await image.decode();
+          if (!image.naturalWidth) throw Error();
+        } catch (e) {
+          URL.revokeObjectURL(objectURL);
+          throw e;
+        }
+
         src.value = image.src;
         try {
           localStorage.setItem(hint, url);

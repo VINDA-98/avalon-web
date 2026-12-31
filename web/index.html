@@ -8,11 +8,21 @@
     />
     <meta name="theme-color" content="#07111e" />
     <meta name="referrer" content="no-referrer" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="icon" type="image/svg+xml" href="/avalon.svg" />
+    <link rel="apple-touch-icon" href="/avalon-touch.png" />
+    <style>
+      html,body { margin:0; background:#07111e; color:#f3d497; }
+      #boot { min-height:100vh; min-height:100dvh; display:grid; place-content:center; text-align:center; background:radial-gradient(ellipse at 50% 30%,#122c4a,transparent 64%); font:600 20px "Songti SC",serif; letter-spacing:.16em }
+      #boot img{ margin:0 auto 14px }
+      #boot a{ visibility:hidden; animation:late 0s 8s forwards; margin:18px auto; color:#ffe6b4; font:15px system-ui; letter-spacing:normal }
+      #boot.failed a{animation:none; visibility:visible}
+      @keyframes late{to{visibility:visible}}
+    </style>
     <title>阿瓦隆 · 月下圆桌</title>
   </head>
   <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <div id="app"><div id="boot" role="status"><img src="/avalon.svg" width="44" height="44" alt="" fetchpriority="low"/>月下圆桌<a href="">重新加载</a></div></div>
+    <script type="module" src="/src/start.ts"></script>
   </body>
 </html>

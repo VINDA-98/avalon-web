@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Field as VanField } from "vant";
+import "vant/es/field/style/index.mjs";
 import { ref, onMounted, onUnmounted } from "vue";
 import type { FieldRule } from "vant";
 import { Eye, EyeOff, KeyRound, LockKeyhole } from "lucide-vue-next";

@@ -1,5 +1,7 @@
 import { reserveSeat, releaseSeat } from "./seatLock";
 import { closeToast, showToast } from "vant";
+import "vant/es/toast/style/index.mjs";
+import { initialView, tab } from "./session";
 import { ref, shallowRef, computed } from "vue";
 export type Config = {
   N: number;
@@ -172,12 +174,6 @@ function readInvitation() {
   invitationChange.value++;
 }
 window.addEventListener("hashchange", readInvitation);
-const reload =
-  (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming)
-    ?.type === "reload";
-const tab =
-  (reload && sessionStorage.getItem("controller")) || crypto.randomUUID();
-sessionStorage.setItem("controller", tab);
 let csrf = "",
   socket: WebSocket | null = null,
   last = 0,
@@ -411,7 +407,7 @@ async function drain() {
 async function readView() {
   try {
     const resumeRequest = returning;
-    let data = await request("view");
+    let data = await (initialView() ?? request("view"));
     const first: Table | null = data.View;
     if (!loaded.value && first && !first.Control && !document.hidden) {
       restoring.value = true;
@@ -639,7 +635,7 @@ function background() {
   }
 }
 function resume() {
-  if (document.hidden) return;
+  if (document.hidden || (reading && returning)) return;
   if (!connected.value || Date.now() - lastResume > 1200) returning = true;
   void sync();
 }
@@ -647,8 +643,8 @@ document.addEventListener("visibilitychange", () =>
   document.hidden ? background() : resume(),
 );
 window.addEventListener("pagehide", background);
-window.addEventListener("pageshow", () => {
-  if (loaded.value) resume();
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted || (loaded.value && !connected.value)) resume();
 });
 window.addEventListener("blur", cover);
 window.addEventListener("focus", () => {

@@ -1,27 +1,38 @@
 <script setup lang="ts">
+import {
+  Button as VanButton,
+  ConfigProvider as VanConfigProvider,
+  Dialog as VanDialog,
+  Loading as VanLoading,
+  Popup as VanPopup,
+  Progress as VanProgress,
+  Switch as VanSwitch,
+} from "vant";
+import "vant/es/button/style/index.mjs";
+import "vant/es/config-provider/style/index.mjs";
+import "vant/es/dialog/style/index.mjs";
+import "vant/es/loading/style/index.mjs";
+import "vant/es/popup/style/index.mjs";
+import "vant/es/progress/style/index.mjs";
+import "vant/es/switch/style/index.mjs";
 import { computed, ref, shallowRef, watch, nextTick, onUnmounted } from "vue";
-import { X, ChevronLeft, WifiOff, Castle, RefreshCw } from "lucide-vue-next";
+import { X, ChevronLeft, WifiOff } from "lucide-vue-next";
 import "./night.css";
-import "./citadel.css";
-import "./court.css";
-import "./moon.css";
-import Spectators from "./Spectators.vue";
-import Entry from "./Entry.vue";
+import { delayed } from "./lazy";
+import "virtual:uno.css";
 import Board from "./Board.vue";
-import WatchBoard from "./WatchBoard.vue";
+const WatchBoard = delayed(() => import("./WatchBoard.vue"));
 import { portraits, roundArt } from "./artwork";
 import Rules from "./Rules.vue";
 import Manage from "./Manage.vue";
-import History from "./History.vue";
-import Player from "./Player.vue";
+const History = delayed(() => import("./History.vue"));
+const Player = delayed(() => import("./Player.vue"));
 import PrivatePanel from "./PrivatePanel.vue";
 import {
   table as t,
   connected,
   verifying,
   confirmingLeave,
-  initialFailure,
-  restoring,
   parked,
   loaded,
   busy,
@@ -35,7 +46,7 @@ import {
   type Config,
 } from "./client";
 import { theme, light, dark, media } from "./ui";
-import Voice from "./Voice.vue";
+const Voice = delayed(() => import("./Voice.vue"));
 import { less, dark as night } from "./ux";
 import { hostRound } from "./round";
 import {
@@ -48,6 +59,7 @@ import {
   mute,
 } from "./audio";
 
+const Spectators = delayed(() => import("./Spectators.vue"));
 hostRound();
 const cfg = ref<Config>({ ...preset });
 const desktop = media("(min-width: 730px)");
@@ -209,7 +221,7 @@ async function saveConfig(config: Config, pending: typeof suspended.value) {
 function dismiss() {
   if (panel.value && !busy.value) hide();
 }
-const entry = ref<InstanceType<typeof Entry>>();
+
 const atTable = computed(() => !!t.value && !parked.value);
 function leaveTable() {
   const r = t.value;
@@ -234,16 +246,13 @@ function back() {
   if (panel.value) {
     if (previous.value && panel.value !== "confirm") show(previous.value);
     else dismiss();
-  } else if (entry.value?.modal) entry.value.back();
-  else if (atTable.value) leaveTable();
+  } else if (atTable.value) leaveTable();
 }
 function esc(e: KeyboardEvent) {
   if (e.key === "Escape" && !e.defaultPrevented) back();
 }
 // One history step, with no room identifiers or private choices.
-const guarded = computed(
-  () => atTable.value || !!entry.value?.modal || !!panel.value,
-);
+const guarded = computed(() => atTable.value || !!panel.value);
 function armBack() {
   if (guarded.value && !history.state?.avalonGuard && !location.hash)
     history.pushState({ avalonGuard: true }, "", location.href);
@@ -251,12 +260,7 @@ function armBack() {
 function pop(e: PopStateEvent) {
   if (location.hash || e.state?.avalonGuard || !guarded.value) return;
   // Never pin a read-only page in the browser, or loop on a network failure.
-  if (
-    !panel.value &&
-    !entry.value?.modal &&
-    (!t.value?.Control || !connected.value)
-  )
-    return;
+  if (!panel.value && (!t.value?.Control || !connected.value)) return;
   back();
   void nextTick(armBack);
 }
@@ -361,30 +365,8 @@ watch(
           {{ offline ? "正在恢复连接…" : "正在核对你的选择…" }}
         </div>
         <div id="screen">
-          <div v-if="!loaded" class="loadingNight">
-            <div class="returning" role="status">
-              <Castle :size="40" />
-              <h2>
-                {{
-                  initialFailure
-                    ? "暂时连不上圆桌"
-                    : restoring
-                      ? "圆桌仍在等待"
-                      : "月下圆桌"
-                }}
-              </h2>
-              <template v-if="initialFailure">
-                <p>还未确认登录状态，网络恢复后会自动重试。</p>
-                <button @click="sync"><RefreshCw :size="16" />重新连接</button>
-              </template>
-              <van-loading v-else size="18" color="#f0d4a3">{{
-                restoring ? "正在恢复你的席位" : "正在同步圆桌"
-              }}</van-loading>
-            </div>
-          </div>
-          <Entry v-else-if="!t || parked" ref="entry" :cfg="cfg" />
           <Board
-            v-else
+            v-if="t && !parked"
             :key="t.ID"
             @ask="ask"
             @player="showPlayer"

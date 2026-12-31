@@ -1,4 +1,17 @@
 <script setup lang="ts">
+import {
+  Button as VanButton,
+  Cell as VanCell,
+  CellGroup as VanCellGroup,
+  Stepper as VanStepper,
+  Switch as VanSwitch,
+} from "vant";
+import "vant/es/button/style/index.mjs";
+import "vant/es/cell/style/index.mjs";
+import "vant/es/cell-group/style/index.mjs";
+import "vant/es/stepper/style/index.mjs";
+import "vant/es/switch/style/index.mjs";
+import "virtual:uno.css";
 import { computed, ref } from "vue";
 import { Crown, UsersRound } from "lucide-vue-next";
 import { options, preset, type Config, busy } from "./client";

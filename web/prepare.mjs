@@ -10,3 +10,10 @@ await writeFile(
   new URL("./src/vant-icon.woff2", import.meta.url),
   Buffer.from(font[1], "base64"),
 );
+
+// Only a transient placeholder. The existing full-resolution WebP is unmodified.
+const { default: sharp } = await import("sharp");
+await sharp(new URL("./src/duel.webp", import.meta.url).pathname)
+  .resize(48)
+  .webp({ quality: 45 })
+  .toFile(new URL("./src/duel-preview.webp", import.meta.url).pathname);

@@ -403,3 +403,31 @@
     padding-inline: 12px;
   }
 }
+
+.moon-pending {
+  color: #f8dfb0;
+  padding: 2rem 1rem;
+  text-align: center;
+}
+#app > .moon-pending {
+  padding-top: 42svh;
+}
+.moon-reconnect,
+.moon-pending button {
+  padding: 9px 16px;
+  border-radius: 28px;
+  background: #f1d29b;
+  color: #10243c;
+}
+.moon-reconnect {
+  position: fixed;
+  z-index: 100;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+html.moon-hidden *,
+html.moon-hidden *::before,
+html.moon-hidden *::after {
+  animation-play-state: paused !important;
+}

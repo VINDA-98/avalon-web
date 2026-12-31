@@ -141,13 +141,16 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
   });
   expect(retries).toBe(2);
   expect(
-    await page
-      .locator(".persona .paint")
-      .evaluate((el) =>
-        getComputedStyle(el, "::before").backgroundImage.startsWith(
-          'url("data:image/webp',
-        ),
-      ),
+    await page.locator(".persona .paint").evaluate(async (el) => {
+      const url = getComputedStyle(el, "::before").backgroundImage.match(
+        /^url\("(.+)"\)$/,
+      )?.[1];
+      if (!url?.startsWith("blob:")) return false;
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      return img.naturalWidth > 0 && img.naturalHeight > 0;
+    }),
   ).toBeTruthy();
   await expect(page.locator(".card")).toHaveCSS(
     "background-color",

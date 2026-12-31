@@ -1,4 +1,20 @@
 <script setup lang="ts">
+import {
+  Button as VanButton,
+  Cell as VanCell,
+  CellGroup as VanCellGroup,
+  Field as VanField,
+  Loading as VanLoading,
+  NoticeBar as VanNoticeBar,
+  Switch as VanSwitch,
+} from "vant";
+import "vant/es/button/style/index.mjs";
+import "vant/es/cell/style/index.mjs";
+import "vant/es/cell-group/style/index.mjs";
+import "vant/es/field/style/index.mjs";
+import "vant/es/loading/style/index.mjs";
+import "vant/es/notice-bar/style/index.mjs";
+import "vant/es/switch/style/index.mjs";
 import { ref, computed, watch } from "vue";
 import {
   Eye,
