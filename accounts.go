@@ -7,6 +7,7 @@ import (
 	"golang.org/x/text/cases"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,7 +22,8 @@ type hallRoom struct {
 	Title, Code, Owner, Phase                string
 	Seats, N, Spectators                     int
 	Locked, WatchEnabled, Twins, Lady, Early bool
-	Mine                                     bool
+	Mine, Watching, Invited                  bool
+	MySeat                                   int
 }
 type hallPlayer struct{ Name, Status string }
 type hall struct {
@@ -112,6 +114,16 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 		return
 	}
 	reg := c.Kind == "register"
+	if reg && env("REGISTRATION_PAUSED", "") == "1" {
+		fail(w, 403, "暂时停止注册，已有账号可正常登录")
+		return
+	}
+	penalty := "fail:" + sid
+	if seconds := a.backoff(penalty, false); seconds > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		fail(w, 429, "请稍后再试")
+		return
+	}
 	if !a.permit("auth:"+source(q), 60) || !a.permit("auth-device:"+sid, 12) || !a.permit("auth-name:"+key, 12) || !a.permit("auth-all", 240) || (reg && !a.permit("register:"+source(q), 24)) {
 		w.Header().Set("Retry-After", "60")
 		fail(w, 429, "尝试过多，请稍后再试")
@@ -127,6 +139,7 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 	var id, stored string
 	if reg {
 		if !validHash(strings.TrimSpace(c.Key), a.inviteHash) {
+			a.backoff(penalty, true)
 			fail(w, 403, "请核对注册邀请码")
 			return
 		}
@@ -142,6 +155,7 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 			stored = a.key
 		}
 		if !validHash(c.Pass, stored) || id == "" {
+			a.backoff(penalty, true)
 			fail(w, 403, "玩家名或账号密码不正确")
 			return
 		}
@@ -183,21 +197,27 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 		dbfail(w, e)
 		return
 	}
+	a.mu.Lock()
+	delete(a.limits, penalty)
+	a.mu.Unlock()
 	if !bound {
 		a.setBrowser(w, raw)
 	}
 	reply(w, true)
 }
 func (a *App) lobby(ctx context.Context, u account) (hall, error) {
+	return a.hallFor(ctx, u, "")
+}
+func (a *App) hallFor(ctx context.Context, u account, invite string) (hall, error) {
 	h := hall{Rooms: []hallRoom{}, People: []hallPlayer{}}
-	rows, e := a.db.Query(ctx, `SELECT r.doc, EXISTS(SELECT FROM members m WHERE m.room=r.id AND m.account=$1) FROM rooms r ORDER BY r.changed DESC`, u.ID)
+	rows, e := a.db.Query(ctx, `SELECT r.doc, COALESCE((SELECT m.sid FROM members m WHERE m.room=r.id AND m.account=$1),'') FROM rooms r ORDER BY r.changed DESC`, u.ID)
 	if e != nil {
 		return h, e
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var r Room
-		var mine bool
+		var mine string
 		if e = rows.Scan(&r, &mine); e != nil {
 			return h, e
 		}
@@ -209,7 +229,7 @@ func (a *App) lobby(ctx context.Context, u account) (hall, error) {
 		if r.inGame() {
 			phase = "playing"
 		}
-		h.Rooms = append(h.Rooms, hallRoom{r.Title, r.Code, r.Members[r.Host-1].Name, phase, len(r.Members), c.N, len(r.Spectators), r.Locked, r.watchEnabled(), c.Twins, c.Lady, c.Early, mine})
+		h.Rooms = append(h.Rooms, hallRoom{r.Title, r.Code, r.Members[r.Host-1].Name, phase, len(r.Members), c.N, len(r.Spectators), r.Locked, r.watchEnabled(), c.Twins, c.Lady, c.Early, mine != "", r.spectator(mine) >= 0, invite != "" && invite == r.Invite, r.seat(mine)})
 	}
 	if e = rows.Err(); e != nil {
 		return h, e
@@ -230,4 +250,29 @@ func (a *App) lobby(ctx context.Context, u account) (hall, error) {
 		h.People = append(h.People, p)
 	}
 	return h, rows.Err()
+}
+
+// Back off only this browser's consecutive failures. Friends on the same Wi-Fi
+// keep the independent device budgets and the existing shared source limit.
+func (a *App) backoff(key string, failed bool) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	l := a.limits[key]
+	if time.Since(l.at) > time.Minute {
+		l = limit{}
+	}
+	if failed {
+		l.at = time.Now()
+		l.n++
+		a.limits[key] = l
+	}
+	if l.n < 4 {
+		return 0
+	}
+	delay := time.Second << min(l.n-4, 5)
+	left := time.Until(l.at.Add(delay))
+	if left <= 0 {
+		return 0
+	}
+	return int((left + time.Second - 1) / time.Second)
 }

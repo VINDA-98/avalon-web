@@ -18,7 +18,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -285,12 +284,21 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		}
 		response["View"] = v
 		if v == nil || v.Parked {
-			h, err := a.lobby(ctx, u)
+			h, err := a.hallFor(ctx, u, q.Header.Get("X-Invite"))
 			if err != nil {
 				dbfail(w, err)
 				return
 			}
 			response["Hall"] = h
+			if check := q.Header.Get("X-Recovery"); check != "" {
+				var pending bool
+				err = a.db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM rooms WHERE doc->'Recoveries' @> jsonb_build_array(jsonb_build_object('SID',$1::text,'Tab',$2::text,'Code',$3::text)))`, sid, tab, check).Scan(&pending)
+				if err != nil {
+					dbfail(w, err)
+					return
+				}
+				response["PendingRecovery"] = pending
+			}
 		}
 		reply(w, response)
 		return
@@ -438,6 +446,13 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		}
 	}
 	name := u.Name
+	if (c.Kind == "join" || c.Kind == "watch") && c.Name != "" {
+		name = cleanName(c.Name)
+		if name == "" {
+			fail(w, 400, "本桌称呼限 1–4 个字符")
+			return
+		}
+	}
 	old := map[string]bool{}
 	oldCode := ""
 	var result any = true
@@ -496,7 +511,10 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			}
 			if c.Kind == "watch" {
 				e = r.watch(name, sid, tab, c.Key)
-			} else if slices.Contains(r.Observed, sid) {
+				if e == nil {
+					r.Spectators[len(r.Spectators)-1].Account = u.ID
+				}
+			} else if r.observed(sid, u.ID) {
 				e = errors.New("本局已查看全桌身份，只能以观战身份重入")
 			} else if c.Kind == "join" {
 				e = r.join(name, sid, tab)
@@ -539,10 +557,10 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 					if req.Seat != c.Seat || req.Code != c.Code || !r.has(c.Seat) {
 						continue
 					}
-					var valid bool
-					err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sessions s WHERE s.sid=$1 AND s.expires>now() AND NOT EXISTS (SELECT FROM members WHERE sid=s.sid)
- AND ($2='' OR EXISTS (SELECT FROM members WHERE sid=$2 AND account=s.account)))`, req.SID, r.Members[c.Seat-1].Session).Scan(&valid)
-					if err != nil || !valid {
+					var accountID string
+					err := tx.QueryRow(ctx, `SELECT s.account FROM sessions s WHERE s.sid=$1 AND s.expires>now() AND NOT EXISTS (SELECT FROM members WHERE sid=s.sid)
+ AND ($2='' OR EXISTS (SELECT FROM members WHERE sid=$2 AND account=s.account))`, req.SID, r.Members[c.Seat-1].Session).Scan(&accountID)
+					if err != nil || r.observed(req.SID, accountID) {
 						fail(w, 409, "换机申请已失效")
 						return
 					}

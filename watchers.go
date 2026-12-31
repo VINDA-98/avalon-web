@@ -9,7 +9,7 @@ import (
 )
 
 // Spectators share the session binding and notifications, never a numbered seat.
-type Spectator struct{ Name, Session, Tab string }
+type Spectator struct{ Name, Session, Tab, Account string }
 type SpectatorView struct {
 	Name   string
 	Online bool
@@ -92,6 +92,9 @@ func (r *Room) removeSpectator(i int) {
 	sid := r.Spectators[i].Session
 	if r.Phase != "lobby" && !slices.Contains(r.Observed, sid) {
 		r.Observed = append(r.Observed, sid)
+		if id := r.Spectators[i].Account; id != "" && !slices.Contains(r.ObservedAccounts, id) {
+			r.ObservedAccounts = append(r.ObservedAccounts, id)
+		}
 	}
 	r.Spectators = slices.Delete(r.Spectators, i, i+1)
 }
@@ -115,4 +118,8 @@ func (r *Room) spectatorAction(sid, tab string, c Command) error {
 		return errors.New("上帝只能观战")
 	}
 	return nil
+}
+
+func (r *Room) observed(sid, accountID string) bool {
+	return slices.Contains(r.Observed, sid) || accountID != "" && slices.Contains(r.ObservedAccounts, accountID)
 }

@@ -10,7 +10,7 @@ import "vant/es/loading/style/index.mjs";
 import "vant/es/slider/style/index.mjs";
 import "vant/es/switch/style/index.mjs";
 import { showConfirmDialog, showToast } from "vant";
-import { table } from "./client";
+import { table, act, busy, host } from "./client";
 import { cacheState, clearCache } from "./recordings";
 import { refreshAudio } from "./audio";
 import { computed, onBeforeUnmount } from "vue";
@@ -100,6 +100,16 @@ const stages = computed(() =>
     .map((label, i) => ({ label, i }))
     .filter(({ i }) => currentSamples.value.some((s) => s[2] === i)),
 );
+const speaker = computed(() => table.value?.Speaker || table.value?.Host);
+async function takeSpeaker() {
+  if (!table.value || busy.value) return;
+  if (
+    (await act("speaker", { Value: true })) &&
+    table.value?.Speaker === table.value?.Me &&
+    !sound.enabled
+  )
+    mute();
+}
 function sample(ids: string) {
   if (sound.sample === ids) stop();
   else announce(ids.split(" "), true);
@@ -120,6 +130,33 @@ onBeforeUnmount(() => {
       />
     </div>
     <p class="small">仅本设备生效。静音时保留字幕和动画。</p>
+    <div class="rowline" v-if="table">
+      <span
+        >本桌外放 · {{ speaker }} 号{{
+          speaker === table.Me ? "（我）" : ""
+        }}</span
+      >
+      <button
+        class="textBtn"
+        v-if="
+          speaker !== table.Me &&
+          (!table.Speaker || host || !table.Members[speaker! - 1]?.Online)
+        "
+        :disabled="busy"
+        @click="takeSpeaker"
+      >
+        由我外放
+      </button>
+      <button
+        class="textBtn"
+        v-else-if="table.Speaker === table.Me"
+        :disabled="busy"
+        @click="act('speaker', { Value: false })"
+      >
+        跟随房主
+      </button>
+    </div>
+    <p class="small">更换外放时其他设备自动静音，仍可手动开启个人声音。</p>
     <div class="rowline !gap-3" v-for="t in tracks" :key="t.toggle">
       <span class="row shrink-0 text-[14px]"
         ><component :is="t.icon" :size="16" />{{ t.label }}</span

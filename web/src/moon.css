@@ -431,3 +431,185 @@ html.moon-hidden *::before,
 html.moon-hidden *::after {
   animation-play-state: paused !important;
 }
+
+/* Keep both sealed slots identical at a glance, including their entrance. */
+.court .nw .panel .options.cards > :is(button, .sealed-slot) {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 108px;
+  min-height: 148px;
+  gap: 10px;
+  padding: 12px 0 9px;
+  color: #ffe7b8;
+  border: 1px solid #caa670;
+  border-radius: 22px 22px 26px 26px;
+  background:
+    radial-gradient(110% 95% at 50% 5%, #335476db, #10233df7),
+    url("./avalon.webp") center/cover;
+  box-shadow:
+    inset 0 0 0 3px #10243c,
+    inset 0 0 0 4px #ffe2a848,
+    0 7px 18px #020c1d48;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+  animation: dealIn 0.28s ease-out both;
+}
+.nw .sealed-slot:before,
+.nw .sealed-slot:after {
+  content: "✦";
+  position: absolute;
+  color: #ffd98caa;
+  font-size: 12px;
+}
+.nw .sealed-slot:before {
+  top: 5px;
+  left: 9px;
+}
+.nw .sealed-slot:after {
+  right: 8px;
+  bottom: 5px;
+}
+.nw .panel .sealed-slot span {
+  font-size: 17px;
+  opacity: 0.92;
+}
+.court .nw .panel .options.cards button.chosen {
+  outline: 2px solid #ffdc9b;
+  outline-offset: 3px;
+}
+#citadel.game .dense .seat .name {
+  font-size: clamp(11px, 3.1cqw, 13px);
+}
+.nw .panel .proposal-context {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+.nw .panel .proposal-context strong {
+  display: block;
+  color: #942d26;
+}
+.van-theme-dark .nw .proposal-context strong {
+  color: #ffc59d;
+}
+.nw .proposal-context + .strip {
+  margin-top: 12px;
+}
+.nw .panel .history-action {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: block;
+  margin: 2px auto 10px;
+  padding: 0 20px;
+  border-radius: 24px;
+  min-height: 44px;
+  background: var(--moon-btn);
+  color: #16263e;
+  box-shadow: var(--moon-edge);
+  font-weight: 650;
+}
+.nw .tabs button {
+  min-height: 44px;
+}
+.nw .panel .actions .goldBtn {
+  min-height: 44px;
+}
+.nw .seatlist.many {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px 0;
+}
+.nw .seatlist.many button {
+  min-height: 44px;
+}
+.nw .roster .absent:not(.selected) {
+  filter: grayscale(0.85);
+  opacity: 0.68;
+}
+#citadel .seat.own .num {
+  outline: 1px solid #ffde93;
+  outline-offset: 2px;
+}
+#citadel .num .self-mark {
+  position: absolute;
+  left: -7px;
+  top: -5px;
+  border-radius: 50%;
+  font: 700 10px/16px system-ui;
+  width: 16px;
+  text-align: center;
+  background: #ffe1a1;
+  color: #10223a;
+  box-shadow: 0 0 0 1px #302415;
+}
+#citadel .roundtable .drop + .away-mark {
+  bottom: 1px;
+  left: auto;
+  right: -7px;
+}
+#citadel .last-decision {
+  color: var(--moon-gold);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 5px;
+}
+#citadel .config-summary {
+  color: var(--moon-gold);
+  font-size: 13px;
+  line-height: 1.65;
+  text-align: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #citadel:not(.still) .roundtable .drop {
+    animation:
+      ripple-pass 0.55s ease-out,
+      crestFloat 4.4s 0.55s ease-in-out infinite;
+  }
+  #citadel:not(.still) .seal-pulse {
+    animation: seal-in 0.32s ease-out both;
+  }
+  @keyframes ripple-pass {
+    from {
+      scale: 0.68;
+      filter: drop-shadow(0 0 10px #77edff);
+    }
+    60% {
+      scale: 1.2;
+    }
+    to {
+      scale: 1;
+    }
+  }
+  @keyframes seal-in {
+    from {
+      scale: 1.4;
+      opacity: 0.5;
+      rotate: -12deg;
+    }
+    to {
+      scale: 1;
+      opacity: 1;
+      rotate: 0deg;
+    }
+  }
+}
+@media (max-height: 680px) {
+  .nw .panel .proposal-context {
+    line-height: 1.45;
+  }
+  .nw .panel .options {
+    margin-block: 10px;
+  }
+  .court .nw .panel .options.cards > :is(button, .sealed-slot) {
+    width: 90px;
+    min-height: 118px;
+    gap: 4px;
+  }
+}

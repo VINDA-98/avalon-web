@@ -17,6 +17,7 @@ type MemberView struct {
 	Color         string `json:",omitempty"`
 }
 type View struct {
+	Speaker                                                                                                                          int
 	Title                                                                                                                            string
 	NoticeRev                                                                                                                        int    `json:",omitempty"`
 	Recording                                                                                                                        string `json:",omitempty"`
@@ -47,6 +48,7 @@ func (a *App) view(r *Room, me int, control bool) View {
 	_, done := r.Votes[me]
 	v := View{Title: r.Title, ID: r.ID, Code: r.Code, Phase: r.Phase, Rev: r.Rev, Stage: r.Stage, Me: me, Host: r.Host, Offer: r.Offer, Deputy: r.Deputy, Game: r.Game, Leader: r.Leader, Quest: r.Quest, Blue: r.Blue, Red: r.Red, Rejected: r.Rejected, Lady: r.Lady, Holders: r.Holders, Assailant: r.Assailant, Target: r.Target, Count: len(r.Votes), Threshold: r.threshold(), Control: control, Spectating: me == 0, Done: done, Locked: r.Locked, Paused: r.Paused, EarlyUsed: r.EarlyUsed, Flipped: r.Flipped, Config: r.Config, Sizes: sizes[r.Config.N-5], Team: r.Team, History: r.History, Winner: r.Winner, Reason: r.Reason, Notice: r.Notice}
 	v.WatchEnabled = r.watchEnabled()
+	v.Speaker = r.Speaker
 	if !v.Spectating {
 		v.NoticeRev = r.NoticeRev
 	}
@@ -115,6 +117,11 @@ func (r *Room) join(name, sid, tab string) error {
 }
 func (r *Room) remove(i int) {
 	r.Members = slices.Delete(r.Members, i-1, i)
+	if r.Speaker == i {
+		r.Speaker = 0
+	} else if r.Speaker > i {
+		r.Speaker--
+	}
 	if r.Host > i {
 		r.Host--
 	}
@@ -204,9 +211,25 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 			if r.Deputy == me {
 				r.Deputy = 0
 			}
+			if r.Speaker == me {
+				r.Speaker = 0
+			}
 			r.Members[me-1].Session = ""
 			r.Members[me-1].Tab = ""
 			r.Recoveries = nil
+		}
+		return nil
+	case "speaker":
+		// A player can volunteer their own device, never activate someone else's audio.
+		if r.Rev != c.Rev || r.Paused || (r.Speaker != 0 && r.Speaker != me && !owner && a.online(r.Members[r.Speaker-1].Session, 45)) {
+			return errors.New("请先由当前外放设备交还，或由房主接管")
+		}
+		if c.Value {
+			r.Speaker = me
+		} else if r.Speaker == me || owner {
+			r.Speaker = 0
+		} else {
+			return illegal
 		}
 		return nil
 	case "accept":
@@ -256,6 +279,7 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		}
 		r.Host = swap(r.Host)
 		r.Deputy = swap(r.Deputy)
+		r.Speaker = swap(r.Speaker)
 		r.resetReady()
 	case "kick":
 		if !r.has(c.Seat) || c.Seat == me || r.Phase != "lobby" {
@@ -299,7 +323,7 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 				m.Session = req.SID
 				m.Tab = req.Tab
 				m.Ready = false
-				r.Recoveries = nil
+				r.Recoveries = sliceRequests(r.Recoveries, req.SID, req.Seat)
 				r.Notice = fmt.Sprintf("%d 号已换机，旧设备已退出", c.Seat)
 				return nil
 			}

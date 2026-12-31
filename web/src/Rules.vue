@@ -186,7 +186,9 @@ function setFirst(i: number) {
     <div class="row between">
       <h4>本桌扩展</h4>
       <button class="text" @click="applyPreset(true)">标准局</button
-      ><button class="text" @click="applyPreset()">恢复推荐</button>
+      ><button class="text" @click="applyPreset()" aria-label="恢复推荐">
+        恢复推荐 · {{ cfg.N }} 人
+      </button>
     </div>
     <div class="pills">
       <button
@@ -220,6 +222,15 @@ function setFirst(i: number) {
       <p v-for="row in lineup" class="small">{{ row }}</p>
     </details>
     <p class="small" v-if="note">{{ note }}</p>
+    <p class="config-summary" role="status">
+      {{ cfg.N }} 人 · {{ cfg.N - red }} 蓝 {{ red }} 红 ·
+      {{
+        groups[0].keys
+          .filter((k) => cfg[k])
+          .map((k) => options[k])
+          .join(" / ") || "标准局"
+      }}
+    </p>
     <p class="error" role="alert" v-if="issue || message">
       {{ issue || message }}
     </p>

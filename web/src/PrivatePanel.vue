@@ -22,7 +22,6 @@ import {
   holdCard,
   show,
   busy,
-  verifying,
   connected,
   name as label,
 } from "./client";
@@ -44,7 +43,6 @@ const lead = computed(() => t.value.Leader);
 const names = computed(() => ["", ...t.value.Members.map((m) => m.Name)]);
 const need = computed(() => t.value.Sizes[t.value.Quest - 1]);
 const choice = ref(""),
-  seen = ref(false),
   counter = ref(15),
   readHold = ref(false);
 const mission = computed(() => panel.value === "mission");
@@ -102,7 +100,6 @@ watch(
   card,
   (c) => {
     if (c) {
-      seen.value = true;
       restart(mission.value ? 15 : 5);
     } else {
       choice.value = "";
@@ -149,7 +146,7 @@ async function submit() {
 }
 function endPeek() {
   if (
-    seen.value &&
+    card.value &&
     available.value &&
     ["deal", "early", "read"].includes(now.value) &&
     (panel.value === "read" || now.value !== "read")
@@ -174,6 +171,12 @@ function endPeek() {
             : "仅队员 · 第三步"
       }}
     </div>
+    <p v-if="!mission" class="proposal-context centered">
+      任务{{ zh[t.Quest] }} · {{ lead }} 号队长 · 第 {{ t.Rejected + 1 }} 次提案
+      <strong v-if="t.Rejected === 4" role="alert"
+        >最后一次提案，再次否决，红方获胜</strong
+      >
+    </p>
     <p
       v-if="panel === 'vote' && t.Plan?.[t.Quest - 1] && !t.Rejected"
       class="small centered pad"
@@ -208,7 +211,9 @@ function endPeek() {
           panel === "vote"
             ? "至少 " +
               (Math.floor(t.Config.N / 2) + 1) +
-              " 票通过 · 收齐后公开每个人的选择"
+              " 票通过" +
+              (t.Config.N % 2 === 0 ? " · 平票否决" : "") +
+              " · 收齐后公开票向"
             : (t.Threshold === 2 ? "2 张失败才判失败" : "1 张失败即判失败") +
               " · 永不公开个人出牌"
         }}
@@ -217,14 +222,15 @@ function endPeek() {
         <button
           v-for="v in options"
           :aria-label="namesOfChoice[v]"
-          :class="[v, { chosen: choice === v }]"
+          :class="[mission ? 'sealed-choice' : v, { chosen: choice === v }]"
           :disabled="!canChoose"
           @click="select(v)"
           :aria-pressed="choice === v"
         >
-          <Relic :kind="v" :size="mission ? 60 : 51" /><span>{{
-            namesOfChoice[v]
-          }}</span
+          <Relic
+            :kind="mission ? 'mask' : v"
+            :size="mission ? 48 : 51"
+          /><span>{{ namesOfChoice[v] }}</span
           ><Check
             class="tick"
             v-if="choice === v"
@@ -232,17 +238,14 @@ function endPeek() {
             :stroke-width="3"
           />
         </button>
+        <span
+          v-if="mission && options.length === 1"
+          aria-hidden="true"
+          class="sealed-slot"
+          ><Relic kind="mask" :size="48" /><span>封存</span></span
+        >
       </div>
-      <p class="centered held" v-if="mission">
-        {{
-          !card?.Red
-            ? "当前蓝方只能出成功牌"
-            : twin
-              ? "当前红兰只能出失败牌"
-              : "当前可选两种任务牌"
-        }}
-        · 仅你可见
-      </p>
+      <p class="centered held" v-if="mission">依当前阵营出牌 · 仅你可见</p>
       <div class="actions">
         <button class="plain" @click="hide">
           稍后再{{ panel === "vote" ? "投" : "出" }}</button
@@ -260,10 +263,7 @@ function endPeek() {
           }}
         </button>
       </div>
-      <p v-if="verifying" class="centered timer" role="status">
-        正在核对你的选择…
-      </p>
-      <p v-else class="centered timer">
+      <p class="centered timer">
         <Clock3 :size="14" />{{ counter }} 秒后收起 · 可随时重开，不会自动提交
       </p>
     </template>
@@ -338,8 +338,10 @@ function endPeek() {
         <p v-if="twin">
           {{ card.Red ? "本轮只能出失败牌" : "本轮只能出成功牌" }}
         </p>
-        <b>本轮建议</b>
-        <p>{{ mine?.[2] }}</p>
+        <details>
+          <summary>本轮建议</summary>
+          <p>{{ mine?.[2] }}</p>
+        </details>
         <p v-for="r in card.Checks" :key="r.Quest">
           任务{{ zh[r.Quest] }}后 · {{ r.To }} 号当时为{{
             r.Red ? "红" : "蓝"
@@ -361,27 +363,31 @@ function endPeek() {
       <h2>当时为{{ check.Red ? "红" : "蓝" }}方</h2>
       <p v-if="t.Config.Twins">后续阵营变化不会改写这次查验。</p>
     </article>
-    <div class="actions">
-      <button v-if="card" class="plain" @click="shield">盖上</button
-      ><button
-        class="goldBtn"
-        :disabled="
-          !seen &&
-          !t.Done &&
-          (panel === 'read' || ['deal', 'early'].includes(now))
-        "
-        @click="endPeek"
-      >
+    <p
+      v-if="card && card.Assassin && now === 'early' && !t.Done"
+      data-private
+      class="small centered"
+    >
+      本次不出手，仍保留终局刺杀。
+    </p>
+    <div v-if="card" class="actions">
+      <button class="plain" @click="shield">盖上</button
+      ><button class="goldBtn" :disabled="busy || !connected" @click="endPeek">
         {{
           panel === "read"
             ? "查验已读"
             : now === "deal" && !t.Done
               ? "确认身份"
               : now === "early" && !t.Done
-                ? "确认继续"
+                ? card.Assassin
+                  ? "本次不刺杀"
+                  : "确认继续"
                 : "回到圆桌"
         }}
       </button>
+    </div>
+    <div v-else class="actions">
+      <button class="plain" @click="hide">回到圆桌</button>
     </div>
   </template>
   <template
@@ -439,7 +445,7 @@ function endPeek() {
             : act('kill', { Seat: pick[0] })
         "
       >
-        {{ panel === "earlyConfirm" ? "确认发动" : "确认刺杀" }}
+        {{ panel === "earlyConfirm" ? "确认发动" : "刺杀！梅林！" }}
       </button>
     </div>
   </template>

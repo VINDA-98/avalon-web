@@ -200,7 +200,7 @@ async function copy(s: string) {
               : t.Members.length === t.Config.N
                 ? "座位已满，回桌后可发牌。"
                 : "朋友仍可凭密码入座，回桌后才能发牌。"
-            : "本局复盘会保留，可随时回桌再战。"
+            : "座位暂留。所有玩家离线约 1 小时后，房间和复盘可能被清理。"
         }}
       </p>
       <p v-if="t.Offer">离开将取消待接受的房主移交。</p>
@@ -277,6 +277,13 @@ async function copy(s: string) {
           ><template #icon><Crown class="text-gold mr-3" :size="19" /></template
         ></van-cell>
         <van-cell v-if="t.Deputy" title="副房主" :value="name(t.Deputy)" />
+        <van-cell
+          v-else-if="host && lobby && t.Members.length > 1"
+          title="指定副房主"
+          label="房主离线约两分钟后，副手可接任管理"
+          is-link
+          @click="show('deputy')"
+        />
       </van-cell-group>
       <p class="small-text px-2" v-if="t.Notice">{{ t.Notice }}</p>
       <p v-if="!t.Control" class="small-text">

@@ -10,6 +10,8 @@ import {
   show,
   busy,
   canInvite,
+  sending,
+  verifying,
   connected,
   panel,
   name as label,
@@ -135,6 +137,11 @@ const observer = computed(
     (!!actor.value && actor.value !== me.value) ||
     (k.value === "mission" && !s.value.team.includes(me.value)),
 );
+const lastRejection = computed(() =>
+  finished.value && t.value.Rejected === 5
+    ? t.value.History?.at(-1)
+    : undefined,
+);
 const waiting = computed(() => !recap.value && t.value.Done);
 const capacity = computed(() => (k.value === "propose" ? need.value : 1));
 const picks = draft;
@@ -181,6 +188,7 @@ const needsAction = computed(
 const heading = computed(() => {
   if (!t.value.Control) return "继续这局？";
   if (t.value.Paused) return "对局已暂停";
+  if (sending.value) return verifying.value ? "正在核对" : "正在送达";
   if (waiting.value)
     return k.value === "vote"
       ? "已表决"
@@ -274,6 +282,7 @@ const line = computed(() => {
   const r = t.value;
   if (!r.Control) return "当前仅可旁观";
   if (r.Paused) return "等待房主恢复";
+  if (sending.value) return "请勿重复提交";
   if (guest.value && ["deal", "vote", "mission", "early"].includes(k.value))
     return (
       "已收 " +
@@ -283,7 +292,7 @@ const line = computed(() => {
     );
   if (waiting.value)
     return (
-      "收齐 " +
+      "已收 " +
       r.Count +
       " / " +
       (k.value === "mission" ? need.value : seats.value)
@@ -334,7 +343,9 @@ const line = computed(() => {
             r.Assailant +
             " → " +
             r.Target
-        : "任务 " + r.Blue + " ∶ " + r.Red;
+        : r.Blue + r.Red === 0
+          ? "尚未执行任务"
+          : "任务 " + r.Blue + " ∶ " + r.Red;
   }
 });
 const helper = computed(() => {
@@ -345,6 +356,7 @@ const helper = computed(() => {
     return s.value.team.length
       ? "出征　" + list(s.value.team)
       : "只读观战 · 请勿向玩家展示身份";
+  if (sending.value) return "正在确认服务器是否收到你的选择";
   if (waiting.value) return "正在等待其他玩家";
   if (seatAlert.value) return seatAlert.value;
   switch (k.value) {
@@ -352,13 +364,14 @@ const helper = computed(() => {
       return r.Locked
         ? "已锁房 · 仅原玩家可找回座位"
         : r.Members.length === seats.value
-          ? "点座号看详情，皇冠为房主"
+          ? "点座号看详情 · " + r.Host + " 号房主"
           : host.value
             ? "点空位邀请朋友，按现实座次入座"
             : "你的座号是 " + r.Me + " 号 · 等待朋友入座";
     case "deal":
       return "点开身份牌，查看本人和开局信息";
     case "propose":
+      if (r.Rejected === 4) return "最后一次提案 · 再次否决，红方获胜";
       return picking.value
         ? "点座号选人，再点取消 · 选满后核对名单"
         : r.Rejected
@@ -401,16 +414,16 @@ const helper = computed(() => {
     case "kill":
       return "讨论后选定一人，确认后立即结算";
     case "result":
-      return seats.value >= 9
-        ? "点座号查看昵称、身份和投票记录"
-        : (red(r.Me) === (r.Winner === "红") ? "你赢了" : "本局落败") +
-            " · " +
-            r.Me +
-            " 号初始" +
-            role(r.Me) +
-            "，最终" +
-            (red(r.Me) ? "红" : "蓝") +
-            "方";
+      return (
+        (red(r.Me) === (r.Winner === "红") ? "你赢了" : "本局落败") +
+        " · " +
+        r.Me +
+        " 号初始" +
+        role(r.Me) +
+        "，最终" +
+        (red(r.Me) ? "红" : "蓝") +
+        "方"
+      );
   }
 });
 let suppressClick = 0;
@@ -778,6 +791,15 @@ const portraitsSrc = portraits.src;
             <Trophy class="ico" :size="48" />
             <h2>{{ heading }}</h2>
             <p>{{ t.Reason }} · {{ line }}</p>
+            <button
+              v-if="lastRejection"
+              class="last-decision"
+              @click="show('latest')"
+            >
+              末次表决 · {{ lastRejection.Yes?.length || 0 }} 赞成
+              {{ lastRejection.No?.length || 0 }} 反对
+              <ChevronRight :size="14" />
+            </button>
             <div class="reveal">
               <button
                 v-for="(m, i) in t.Members"
@@ -835,7 +857,12 @@ const portraitsSrc = portraits.src;
             <div class="orbit" aria-hidden="true"><b></b><b></b></div>
             <div class="middle spell" :key="k + t.Stage">
               <span v-if="recap" class="burst"></span>
-              <ScrollText v-if="k === 'vote'" :size="33" /><KeyRound
+              <Relic
+                v-if="waiting && ['vote', 'mission'].includes(k)"
+                kind="mask"
+                class="seal-pulse"
+                :size="34"
+              /><ScrollText v-else-if="k === 'vote'" :size="33" /><KeyRound
                 v-else-if="k === 'mission'"
                 :size="34"
               /><Relic v-else :kind="icon" :size="39" />
@@ -873,8 +900,11 @@ const portraitsSrc = portraits.src;
                 ><Plus v-if="!t.Members[n - 1]" :size="18" /><template v-else>{{
                   n
                 }}</template>
+                <span v-if="n === me" class="self-mark" aria-hidden="true"
+                  >我</span
+                >
                 <Crown
-                  v-if="lead === n"
+                  v-if="lead === n && !lobby"
                   class="coronet"
                   fill="#b27d30"
                   :size="22"
@@ -912,10 +942,12 @@ const portraitsSrc = portraits.src;
                 >{{ t.Members[n - 1]?.Name || "空位"
                 }}<b
                   v-if="
-                    n === me && [...(t.Members[n - 1]?.Name || '')].length <= 2
+                    lobby &&
+                    lead === n &&
+                    (t.Members[n - 1]?.Name.length || 0) <= 2
                   "
                 >
-                  · 我</b
+                  · 房主</b
                 ></span
               >
             </button>
@@ -966,6 +998,14 @@ const portraitsSrc = portraits.src;
                 @click="act('pause', { Value: false })"
               >
                 {{ host ? "恢复对局" : "已暂停" }}
+              </button>
+              <button
+                v-else-if="sending"
+                class="outline mutedAction"
+                disabled
+                role="status"
+              >
+                {{ verifying ? "正在核对…" : "正在送达…" }}
               </button>
               <button
                 v-else-if="waiting || observer"
@@ -1039,7 +1079,7 @@ const portraitsSrc = portraits.src;
                     :size="16"
                   /><Waves v-else :size="16" />{{
                     k === "kill"
-                      ? "刺杀！梅林！"
+                      ? "锁定目标"
                       : k === "lady"
                         ? "湖中女神 · 查验"
                         : picks.length === need
@@ -1074,7 +1114,7 @@ const portraitsSrc = portraits.src;
                 v-else-if="k === 'mission'"
                 @click="privateView('mission')"
               >
-                <Relic kind="ok" :size="23" />秘密出牌
+                <Relic kind="mask" :size="23" />秘密出牌
               </button>
               <button
                 class="primary goldBtn"

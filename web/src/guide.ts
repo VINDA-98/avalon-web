@@ -82,7 +82,11 @@ export function roleGuide(config: Config, i: number) {
         (config.Oberon ? "除奥伯伦外的" : "") +
         "红方同伴。" +
         (config.Assassin ? "" : "本局由你执行刺杀。"),
-      tip,
+      config.Percy
+        ? tip
+        : config.Assassin
+          ? "用公开票型为队友争取信任，避免一起暴露。"
+          : "留意谁在保护梅林，终局由你出手。",
     ];
   if (name === "莫德雷德" && !config.Lady)
     return [

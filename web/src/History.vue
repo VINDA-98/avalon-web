@@ -1,30 +1,64 @@
+<script lang="ts">
+// Only public reading position, in memory, for the current table and game.
+let bookmark:
+  | {
+      room: string;
+      game: number;
+      tab: number;
+      open: number;
+      seat: number;
+      scroll: number;
+    }
+  | undefined;
+</script>
 <script setup lang="ts">
 import Portrait from "./Portrait.vue";
-import { ref, computed } from "vue";
+import { ref, computed, onMounted, nextTick } from "vue";
 import { ChevronDown, LockKeyhole } from "lucide-vue-next";
 import { roleGuide, roles, rules, hints, zh } from "./guide";
-import { publicTimeline } from "./round";
-import { table, show, toast, name as label, connected } from "./client";
+import { publicTimeline, advance } from "./round";
+import {
+  table,
+  show,
+  toast,
+  name as label,
+  connected,
+  busy,
+  hide,
+  panel,
+} from "./client";
 import Piece from "./Piece.vue";
 import Relic from "./Relic.vue";
 const p = defineProps<{ manual?: boolean; latest?: boolean }>();
 const t = computed(() => table.value!);
 const log = computed(() => !p.manual);
-const names = computed(() => ["", ...t.value.Members.map((m) => m.Name)]);
 const guest = computed(() => t.value.Spectating);
 const events = computed(() => publicTimeline(t.value));
+function teamChanges(team: number[], i: number) {
+  const history = t.value.History!;
+  const old = history[i - 1];
+  if (!old || old.Quest !== history[i].Quest) return "";
+  const added = team.filter((n) => !old.Team.includes(n));
+  const removed = old.Team.filter((n) => !team.includes(n));
+  return added.length
+    ? added.join("、") + " 号替换 " + removed.join("、") + " 号"
+    : "与上队相同";
+}
 const rows = computed(() =>
-  (t.value.History || []).slice(p.latest ? -1 : 0).map((h) => ({
-    q: h.Quest,
-    a: h.Try,
-    lead: h.Leader,
-    team: h.Team,
-    opp: h.No || [],
-    yes: h.Yes || [],
-    pass: h.Pass,
-    result: h.Result,
-    bad: h.Result ? h.Fails : -1,
-  })),
+  (t.value.History || [])
+    .map((h, i) => ({
+      delta: teamChanges(h.Team, i),
+      q: h.Quest,
+      a: h.Try,
+      lead: h.Leader,
+      team: h.Team,
+      opp: h.No || [],
+      yes: h.Yes || [],
+      pass: h.Pass,
+      result: h.Result,
+      bad: h.Result ? h.Fails : -1,
+    }))
+    .slice(p.latest ? -1 : 0),
 );
 const set = (ns: number[]) => ns.join("、");
 const n = computed(() => t.value.Config.N);
@@ -120,6 +154,75 @@ const tab = ref(0),
   focus = ref(0),
   open = ref(-1),
   seat = ref(t.value.Me || 1);
+const tabsEl = ref<HTMLElement>();
+const guideOrder = computed(() =>
+  roles
+    .map((_, i) => i)
+    .sort(
+      (a, b) =>
+        Number(t.value.Roles?.includes(roles[b][0])) -
+        Number(t.value.Roles?.includes(roles[a][0])),
+    ),
+);
+const pending = computed(() => {
+  const r = t.value;
+  if (
+    !["history", "latest"].includes(panel.value) ||
+    !connected.value ||
+    !r.Control ||
+    r.Paused ||
+    r.Spectating ||
+    r.Done ||
+    busy.value
+  )
+    return "";
+  switch (r.Phase) {
+    case "vote":
+      return "轮到你表决 · 去投票";
+    case "mission":
+      return r.Team?.includes(r.Me) ? "有待处理操作 · 回到圆桌" : "";
+    case "early":
+    case "deal":
+      return "有待处理操作 · 回到圆桌";
+    case "read":
+      return r.Reader === r.Me ? "有待处理操作 · 回到圆桌" : "";
+    case "propose":
+      return r.Leader === r.Me ? "轮到你组队 · 回到圆桌" : "";
+    case "kill":
+    case "lady":
+      return (r.Phase === "lady" ? r.Lady : r.Assailant) === r.Me
+        ? "轮到你行动 · 回到圆桌"
+        : "";
+    default:
+      return "";
+  }
+});
+function respond() {
+  if (!pending.value) return;
+  if (!p.latest)
+    bookmark = {
+      room: t.value.ID,
+      game: t.value.Game,
+      tab: tab.value,
+      open: open.value,
+      seat: seat.value,
+      scroll: tabsEl.value?.closest(".content")?.scrollTop || 0,
+    };
+  advance();
+  if (t.value.Phase === "vote") show("vote");
+  else hide();
+}
+onMounted(async () => {
+  const b = bookmark;
+  if (!b || p.manual || p.latest || panel.value !== "history") return;
+  bookmark = undefined;
+  if (b.room !== t.value.ID || b.game !== t.value.Game) return;
+  tab.value = b.tab;
+  seat.value = b.seat;
+  open.value = b.open;
+  await nextTick();
+  tabsEl.value?.closest(".content")?.scrollTo(0, b.scroll);
+});
 const ordered = computed(() => rows.value.slice().reverse());
 const tasks = computed(() => [...new Set(ordered.value.map((r) => r.q))]);
 type Round = (typeof rows.value)[number];
@@ -134,7 +237,15 @@ function secret() {
 </script>
 <template>
   <template v-if="log">
-    <div class="tabs">
+    <button
+      v-if="pending"
+      class="history-action"
+      @click="respond"
+      aria-live="polite"
+    >
+      {{ pending }}
+    </button>
+    <div class="tabs" ref="tabsEl">
       <button
         v-for="(x, i) in ['按任务', '按玩家', '公开事件']"
         :aria-pressed="tab === i"
@@ -204,15 +315,15 @@ function secret() {
               ><span>{{ r.pass ? "出征" : "提名" }}</span
               ><b>{{ set(r.team) }} 号</b>
             </div>
+            <p v-if="r.delta" class="small">{{ r.delta }}</p>
             <p class="small" v-if="r.opp.length">
-              <span class="loss">反对</span>　{{
-                r.opp.map((n) => n + " 号" + names[n]).join("、")
-              }}
+              <span class="loss">反对</span>　{{ set(r.opp) + " 号" }}
             </p>
             <p class="small" v-else>全票通过</p>
           </button>
           <div class="detail" v-if="open === rows.indexOf(r)">
-            <p>赞成　{{ set(r.yes) }} 号</p>
+            <p>赞成　{{ r.yes.map(label).join("、") || "无" }}</p>
+            <p>反对　{{ r.opp.map(label).join("、") || "无" }}</p>
             <p v-if="r.bad >= 0">
               失败牌 {{ r.bad }} 张 ·
               {{ q0 === 4 && n >= 7 ? "至少 2 张才失败" : "1 张即失败" }}
@@ -223,12 +334,23 @@ function secret() {
       </article>
     </template>
     <div v-if="tab === 1" class="box">
-      <div class="seatlist" :style="{ '--seats': t.Config.N }">
-        <button v-for="n in t.Members.length" @click="seat = n">
+      <div
+        class="seatlist"
+        :class="{ many: n >= 9 }"
+        :style="{ '--seats': t.Config.N }"
+      >
+        <button
+          v-for="n in t.Members.length"
+          :aria-label="label(n)"
+          :aria-pressed="seat === n"
+          @click="seat = n"
+        >
           <Piece
             :n="n"
             :selected="seat === n"
-            size="min(calc(74cqw / var(--seats)),34px)"
+            :size="
+              t.Config.N >= 9 ? '32px' : 'min(calc(74cqw / var(--seats)),34px)'
+            "
           />
         </button>
       </div>
@@ -280,15 +402,22 @@ function secret() {
           <LockKeyhole :size="15" />我的身份
         </button>
       </div>
+      <p class="small">本局角色优先 · 灰色为未启用角色</p>
       <div class="roster">
         <button
-          v-for="(r, i) in roles"
+          v-for="i in guideOrder"
+          :key="i"
+          :class="{
+            absent: !t.Roles?.includes(roles[i][0]),
+            selected: focus === i,
+          }"
           :aria-pressed="focus === i"
-          :class="{ selected: focus === i }"
           @click="focus = i"
         >
           <Portrait :index="i" />
-          <b :class="{ loss: i > 3 }">{{ r[0].replace("斯洛特", "") }}</b>
+          <b :class="{ loss: i > 3 }">{{
+            roles[i][0].replace("斯洛特", "")
+          }}</b>
         </button>
       </div>
       <div class="box">

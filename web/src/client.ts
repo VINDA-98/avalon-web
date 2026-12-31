@@ -71,6 +71,9 @@ export type HallRoom = {
   Lady: boolean;
   Early: boolean;
   Mine: boolean;
+  Watching?: boolean;
+  Invited?: boolean;
+  MySeat?: number;
 };
 type Hall = { Rooms: HallRoom[]; People: { Name: string; Status: string }[] };
 export const account = shallowRef<{ Name: string; Until: number } | null>(null);
@@ -97,6 +100,7 @@ export type Table = {
   Me: number;
   Host: number;
   Deputy: number;
+  Speaker?: number;
   Offer: number;
   Leader: number;
   Quest: number;
@@ -146,6 +150,19 @@ export const busy = ref(false),
   recovery = ref(""),
   until = ref(0);
 export const verifying = ref(false);
+const pendingBallot = shallowRef<Table | null>(null);
+export const sending = computed(() => {
+  const old = pendingBallot.value,
+    t = table.value;
+  return (
+    !!old &&
+    t?.ID === old.ID &&
+    t.Stage === old.Stage &&
+    t.Control &&
+    !t.Done &&
+    !t.Paused
+  );
+});
 export const confirmingLeave = ref(false);
 export const initialFailure = ref(false);
 export const restoring = ref(false);
@@ -161,17 +178,49 @@ export const canInvite = computed(() => {
     connected.value
   );
 });
+// The invitation only locates a room. Never retain passwords or spectator codes.
+const invitationKey = "avalon.pending-invite";
+let inviteUntil = 0;
 export const invite = ref("");
+export function forgetInvite() {
+  invite.value = "";
+  inviteUntil = 0;
+  try {
+    sessionStorage.removeItem(invitationKey);
+  } catch {}
+}
+try {
+  const pending = JSON.parse(sessionStorage.getItem(invitationKey) || "null");
+  if (
+    pending?.until > Date.now() &&
+    /^[a-zA-Z0-9_-]{1,80}$/.test(pending.token)
+  ) {
+    inviteUntil = pending.until;
+    invite.value = pending.token;
+  } else forgetInvite();
+} catch {
+  forgetInvite();
+}
+
 export const invitationChange = ref(0);
 function readInvitation() {
   if (!location.hash.startsWith("#join=")) return;
   const token = location.hash.slice(6, 86);
   history.replaceState(null, "", location.pathname + location.search);
-  if (!token || table.value || busy.value) return;
+  forgetInvite();
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(token) || table.value || busy.value) return;
+  inviteUntil = Date.now() + 15 * 60 * 1000;
+  try {
+    sessionStorage.setItem(
+      invitationKey,
+      JSON.stringify({ token, until: inviteUntil }),
+    );
+  } catch {}
   hide();
   recovery.value = "";
   invite.value = token;
   invitationChange.value++;
+  if (loaded.value) void sync();
 }
 window.addEventListener("hashchange", readInvitation);
 let csrf = "",
@@ -321,6 +370,12 @@ async function request(
       method: body ? "POST" : "GET",
       headers: {
         "X-Tab": tab,
+        ...(path === "view" && invite.value
+          ? { "X-Invite": invite.value }
+          : {}),
+        ...(path === "view" && recovery.value
+          ? { "X-Recovery": recovery.value }
+          : {}),
         ...(path === "view" && returning ? { "X-Resume": "1" } : {}),
         "X-CSRF": csrf,
         "Content-Type": "application/json",
@@ -407,7 +462,18 @@ async function drain() {
 async function readView() {
   try {
     const resumeRequest = returning;
-    let data = await (initialView() ?? request("view"));
+    if (invite.value && Date.now() >= inviteUntil) {
+      forgetInvite();
+      toast("邀请已过期，请重新选择房间");
+    }
+    const checking = recovery.value;
+    const target = invite.value;
+    const opening = initialView();
+    let data = await (opening ?? request("view"));
+    if (opening && target && data.Account && !data.View) {
+      csrf = data.CSRF;
+      data = await request("view");
+    }
     const first: Table | null = data.View;
     if (!loaded.value && first && !first.Control && !document.hidden) {
       restoring.value = true;
@@ -499,8 +565,48 @@ async function readView() {
       toast(r.Notice);
     if (panel.value === "invite" && !r?.Invite) hide();
     table.value = r;
+    if (
+      !r &&
+      checking &&
+      recovery.value === checking &&
+      data.PendingRecovery === false
+    ) {
+      recovery.value = "";
+      until.value = 0;
+      toast("换机申请已失效，请重新申请");
+    }
+    if (
+      !r &&
+      data.Account &&
+      invite.value &&
+      target === invite.value &&
+      !hall.value.Rooms.some((room) => room.Invited)
+    ) {
+      forgetInvite();
+      toast("邀请已失效，请在大厅重新选择");
+    }
+    if (
+      old &&
+      r &&
+      r.ID === old.ID &&
+      !r.Spectating &&
+      old.Control &&
+      r.Control
+    ) {
+      const before = old.Spectators ?? [],
+        after = r.Spectators ?? [];
+      if (before.length !== after.length && panel.value !== "spectators")
+        toast(
+          !r.WatchEnabled
+            ? "房主已关闭观战"
+            : (after.length > before.length ? "有人加入观战" : "有人离开观战") +
+                " · 观战 " +
+                after.length +
+                "/2",
+        );
+    }
     if (r) {
-      invite.value = "";
+      if (invite.value) forgetInvite();
       recovery.value = "";
       openWS();
     } else if (socket) {
@@ -527,7 +633,7 @@ export async function act(
   onSuccess?: () => Promise<void>,
 ) {
   if (busy.value || !connected.value) return false;
-  if (["mission", "early", "read", "deal"].includes(kind)) cover();
+  if (["vote", "mission", "early", "read", "deal"].includes(kind)) cover();
   rejection.value = "";
   const t = table.value;
   // A socket update can open the next ballot before this HTTP request settles.
@@ -539,6 +645,7 @@ export async function act(
     table.value?.Stage === t?.Stage;
   busy.value = true;
   acting = Date.now();
+  if (kind === "vote" || kind === "mission") pendingBallot.value = t;
   const verifyTimer = ["vote", "mission"].includes(kind)
     ? window.setTimeout(() => {
         if (stillAtSource() && !table.value?.Done) verifying.value = true;
@@ -559,7 +666,7 @@ export async function act(
       until.value = res.Until;
     }
     if (kind === "leave" || kind === "close") {
-      invite.value = "";
+      forgetInvite();
       toast(kind === "close" ? "房间已解散" : "已返回大厅");
     }
     if (
@@ -594,6 +701,7 @@ export async function act(
   } finally {
     clearTimeout(verifyTimer);
     verifying.value = false;
+    pendingBallot.value = null;
     busy.value = false;
   }
 }
@@ -670,6 +778,10 @@ window.setInterval(() => {
             : Infinity)
   )
     void sync();
+  if (invite.value && Date.now() >= inviteUntil) {
+    forgetInvite();
+    toast("邀请已过期，请在大厅重新选择");
+  }
   if (recovery.value && Date.now() > until.value * 1000) {
     recovery.value = "";
     toast("展示码已过期，请重新申请");

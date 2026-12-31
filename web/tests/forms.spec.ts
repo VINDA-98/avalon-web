@@ -21,7 +21,10 @@ test("invite, login, refreshed session and private fields", async ({
   await expect(p.locator(".motto")).toContainText("守住梅林");
   await button(p, "注册").tap();
   await p.getByPlaceholder("输入你的玩家名").fill(name + "多余");
-  await expect(p.getByPlaceholder("输入你的玩家名")).toHaveValue(name);
+  await button(p, "注册并进入").tap();
+  await expect(p.getByRole("alert")).toContainText("1–4");
+  await expect(p.getByPlaceholder("输入你的玩家名")).toHaveValue(name + "多余");
+  await p.getByPlaceholder("输入你的玩家名").fill(name);
   await p.getByPlaceholder("至少 8 位").fill(pass);
   const invite = p.getByPlaceholder("请输入朋友分享的邀请码");
   await invite.fill("invalid");
@@ -64,8 +67,29 @@ test("invitation survives login and clears secrets when replaced", async ({
   page: p,
 }) => {
   await register(p, handle());
+  await p.route("**/api/v1/view", async (route) => {
+    const data = {
+      Account: { Name: "骑士" },
+      Hall: { People: [], Rooms: [] as object[] },
+      View: null,
+    };
+    data.Hall.Rooms = [
+      {
+        Code: "ABCD1234",
+        Title: "测试邀请",
+        Seats: 1,
+        N: 8,
+        Phase: "lobby",
+        Invited: true,
+      },
+    ];
+    await route.fulfill({ json: data });
+  });
   await p.goto("http://127.0.0.1:5197/#join=sample");
   const door = p.getByPlaceholder("由房主私下告知");
+  await door.fill("sample");
+  await p.reload();
+  await expect(door).toHaveValue("");
   await door.fill("sample");
   await p.evaluate(() => (location.hash = "join=second"));
   await expect(door).toHaveValue("");

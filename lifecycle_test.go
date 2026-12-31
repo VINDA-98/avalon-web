@@ -110,3 +110,71 @@ func TestReservedHost(t *testing.T) {
 		t.Fatal("paused abort", e)
 	}
 }
+
+func TestTwoRecoveriesKeepIndependentVotes(t *testing.T) {
+	a := newApp(nil, "", "", "")
+	r := sample()
+	r.Host = 1
+	r.Members[0].Tab = "ctrl"
+	r.next("vote")
+	r.Votes[2] = false
+	r.Votes[3] = true
+	deadline := time.Now().Add(time.Minute).Unix()
+	r.Recoveries = []Recovery{
+		{SID: "two", Tab: "new2", Seat: 2, Until: deadline, Code: "second"},
+		{SID: "three", Tab: "new3", Seat: 3, Until: deadline, Code: "third"},
+	}
+	for _, test := range []struct {
+		seat      int
+		code      string
+		remaining int
+	}{{2, "second", 1}, {3, "third", 0}} {
+		c := Command{Kind: "approve", Code: test.code, Seat: test.seat, Stage: r.Stage, Rev: r.Rev}
+		if err := a.manage(&r, 1, c, "ctrl", ""); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Recoveries) != test.remaining || !a.view(&r, test.seat, true).Done || r.Votes[test.seat] != (test.seat == 3) {
+			t.Fatal("unrelated request or ballot changed")
+		}
+		if a.manage(&r, 1, c, "ctrl", "") == nil {
+			t.Fatal("replayed approval")
+		}
+	}
+}
+func TestObserverIdentityAndSpeakerStayInScope(t *testing.T) {
+	a := newApp(nil, "", "", "")
+	r := sample()
+	r.Host = 1
+	r.Spectators = []Spectator{{Session: "spectator", Account: "observer"}}
+	r.removeSpectator(0)
+	if !r.observed("other-session", "observer") || !r.observed("spectator", "") || r.observed("fresh", "player") {
+		t.Fatal("observer scope")
+	}
+	r.Members[1].Tab = "second"
+	if a.manage(&r, 2, Command{Kind: "speaker", Stage: r.Stage, Value: true}, "second", "") != nil || r.Speaker != 2 {
+		t.Fatal("volunteer")
+	}
+	r.lobby()
+	if r.observed("spectator", "observer") {
+		t.Fatal("observer status carried into rematch")
+	}
+	if err := a.manage(&r, 1, Command{Kind: "swap", Stage: r.Stage, Seat: 2, Other: 3}, "", ""); err != nil || r.Speaker != 3 {
+		t.Fatal("seat swap lost speaker")
+	}
+	r.remove(3)
+	if r.Speaker != 0 {
+		t.Fatal("speaker transferred to unrelated seat")
+	}
+}
+func TestDeviceFailureDelay(t *testing.T) {
+	a := newApp(nil, "", "", "")
+	for n := 1; n <= 5; n++ {
+		delay := a.backoff("first", true)
+		if (n < 4 && delay != 0) || (n == 4 && delay != 1) || (n == 5 && delay != 2) {
+			t.Fatalf("unexpected delay at %d", n)
+		}
+	}
+	if a.backoff("other", false) != 0 {
+		t.Fatal("shared device failures")
+	}
+}

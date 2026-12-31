@@ -220,7 +220,7 @@ export function hostRound() {
           forget();
         return;
       }
-      defaultVoice(t.Me === t.Host);
+      defaultVoice(t.Me === (t.Speaker || t.Host));
       if (
         t.ID !== old?.ID ||
         t.Game !== old.Game ||

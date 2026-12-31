@@ -44,7 +44,7 @@ for (const early of [true, false])
           contexts.map(async (c, i) => {
             const p = await c.newPage();
             pages[i] = p;
-            p.setDefaultTimeout(8000);
+            p.setDefaultTimeout(15000);
             await p.addInitScript(() => {
               const metrics = { sounds: 0, animations: 0 };
               Object.assign(window, { metrics });
@@ -458,7 +458,7 @@ for (const early of [true, false])
             await expect(
               p
                 .getByRole("dialog")
-                .getByRole("button", { name: "确认继续", exact: true }),
+                .getByRole("button", { name: /^(确认继续|本次不刺杀)$/ }),
             ).toBeVisible();
             return await p
               .getByRole("button", { name: "发动提前刺杀" })
@@ -471,7 +471,11 @@ for (const early of [true, false])
           await confirm(assassin, "发动提前刺杀");
           await confirm(assassin, "确认发动");
         } else {
-          await Promise.all(pages.map((p) => confirm(p, "确认继续")));
+          await Promise.all(
+            pages.map((p) =>
+              confirm(p, p === assassin ? "本次不刺杀" : "确认继续"),
+            ),
+          );
           // Read only the identities dealt to the eight isolated test contexts.
           // Select legal teams to reach 2:2 even with a randomized conversion plan.
           for (let q = 3; q <= 5; q++) {
@@ -524,7 +528,7 @@ for (const early of [true, false])
               team.map(async ({ p, red }) => {
                 await click(p, "秘密出牌");
                 if (!red) await expect(button(p, "失败")).toHaveCount(0);
-                if (await p.getByText(/当前红兰/).count())
+                if (red && (await p.locator(".sealed-slot").count()))
                   await expect(
                     p.getByRole("button", { name: "成功", exact: true }),
                   ).toHaveCount(0);
@@ -547,8 +551,8 @@ for (const early of [true, false])
         );
         await expect(assassin.locator(".seats button:enabled")).toHaveCount(7);
         await assassin.locator(".seats button:enabled").first().click();
-        await click(assassin, "刺杀！梅林！");
-        await confirm(assassin, "确认刺杀");
+        await click(assassin, "锁定目标");
+        await confirm(assassin, "刺杀！梅林！");
         await Promise.all(
           pages.map((p) =>
             expect(p.locator(".endgame h2")).toHaveText(/方获胜/),

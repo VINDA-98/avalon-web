@@ -174,3 +174,77 @@ test("sound settings reflect actual phases and parity", async ({ page }) => {
   for (const label of ["湖中女神", "双兰换阵", "提前刺杀"])
     await expect(btn(label)).toBeVisible();
 });
+
+test("a covered identity cannot spend the early decision", async ({ page }) => {
+  const { btn, actions } = await fixture(page);
+  await btn("身份").tap();
+  await expect(btn("本次不刺杀")).toBeVisible();
+  await btn("盖上").tap();
+  await expect(btn("本次不刺杀")).toHaveCount(0);
+  await expect(btn("确认继续")).toHaveCount(0);
+  await btn("轻点翻牌").tap();
+  await expect(btn("发动提前刺杀")).toBeVisible();
+  await expect(btn("轻点翻牌")).toBeVisible({ timeout: 6800 });
+  await expect(btn("本次不刺杀")).toHaveCount(0);
+  await btn("回到圆桌").tap();
+  expect(actions).toEqual([]);
+});
+test("the last proposal reaches a reader without dismissing the ledger", async ({
+  page,
+}) => {
+  const { btn, update } = await fixture(page, {
+    Phase: "propose",
+    Leader: 4,
+    Rejected: 4,
+  });
+  await btn("投票记录").tap();
+  await btn("按玩家").tap();
+  await update({ Phase: "vote", Team: [1, 2, 3, 5], Stage: 14 });
+  await btn("轮到你表决 · 去投票").tap();
+  await expect(page.locator(".proposal-context")).toContainText("4 号队长");
+  await expect(page.getByRole("alert")).toContainText("红方获胜");
+  await btn("稍后再投").tap();
+  await btn("投票记录").tap();
+  await expect(btn("按玩家")).toHaveAttribute("aria-pressed", "true");
+});
+test("one or two legal mission actions have the same public silhouette", async ({
+  page,
+}) => {
+  const { btn, actions } = await fixture(page, {
+    Phase: "mission",
+    Team: [1, 2, 3, 4],
+    Threshold: 1,
+  });
+  let shape;
+  for (const [Success, Fail] of [
+    [true, false],
+    [true, true],
+    [false, true],
+  ]) {
+    await page.route(
+      "**/api/v1/peek",
+      (route) =>
+        route.fulfill({
+          json: { Success, Fail, Role: Fail ? "刺客" : "忠臣", Red: Fail },
+        }),
+      { times: 1 },
+    );
+    await btn("秘密出牌").tap();
+    await expect(page.locator(".cards > *")).toHaveCount(2);
+    await expect(btn("成功")).toHaveCount(Number(Success));
+    await expect(btn("失败")).toHaveCount(Number(Fail));
+    const metrics = await page
+      .locator(".cards > *")
+      .evaluateAll((els) =>
+        els.map((el) => [
+          el.clientWidth,
+          el.clientHeight,
+          getComputedStyle(el).backgroundImage,
+        ]),
+      );
+    if (shape) expect(metrics).toEqual(shape);
+    shape = metrics;
+    await btn("稍后再出").tap();
+  }
+  expect(actions).toEqual([]);
+});

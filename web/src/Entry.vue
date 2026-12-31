@@ -8,6 +8,7 @@ import {
   hall,
   invite,
   invitationChange,
+  forgetInvite,
   act,
   connected,
   busy as working,
@@ -71,10 +72,17 @@ const rooms = computed(() =>
       phase: x.Phase,
       locked: x.Locked,
       mine: x.Mine,
+      watching: x.Watching,
+      invited: x.Invited,
+      seat: x.MySeat,
     };
   }),
 );
 type Room = (typeof rooms.value)[number];
+const myRoom = computed(() => rooms.value.find((r) => r.mine));
+const invited = computed(() =>
+  invite.value ? rooms.value.find((r) => r.invited)?.id : "",
+);
 const modal = ref(""),
   titles: Record<string, string> = {
     guide: "圆桌手册",
@@ -101,6 +109,36 @@ const filter = ref("全部"),
   mode = ref("join"),
   selected = ref("");
 const chosen = computed(() => rooms.value.find((r) => r.id === selected.value));
+const alias = ref("");
+const rename = ref(false);
+const watchingElsewhere = computed(() => chosen.value?.watching);
+const blockedReason = computed(() => {
+  const r = chosen.value;
+  if (!r) return "房间已解散或更换房号";
+  if (watchingElsewhere.value)
+    return "你正在其他设备观战。请在原设备退出，或请房主移除后重新索取观战码。";
+  if (mode.value === "watch") {
+    if (r.eye === null) return "房主已关闭观战";
+    if (r.eye >= 2) return "观战位已满";
+    if (r.mine) return "已有玩家座位";
+  }
+  if (mode.value === "join" && (!available(r) || r.mine))
+    return state(r) + " · 暂不能加入";
+  return "";
+});
+watch([mode, selected], () => {
+  alias.value = "";
+  rename.value = false;
+  err.value = "";
+  watchCode.value = "";
+});
+watch(blockedReason, (reason) => {
+  if (reason) {
+    watchCode.value = "";
+    door.value = "";
+    err.value = "";
+  }
+});
 const sheet = ref<HTMLElement>();
 const now = ref(Date.now());
 const timer = window.setInterval(() => {
@@ -123,7 +161,9 @@ const state = (r: Room) =>
   r.mine
     ? parked.value
       ? "回到圆桌"
-      : "已入座"
+      : r.watching
+        ? "观战中"
+        : "已入座"
     : r.phase === "result"
       ? "已结算"
       : r.phase !== "lobby"
@@ -134,14 +174,17 @@ const state = (r: Room) =>
             ? "已满员"
             : "可加入";
 const matches = computed(() =>
-  rooms.value.filter(
-    (r) =>
-      (filter.value === "全部" ||
-        (filter.value === "可加入" ? available(r) : state(r) === "游戏中")) &&
-      [r.name, r.id, r.owner].some((x) =>
-        x.toLowerCase().includes(query.value.toLowerCase()),
-      ),
-  ),
+  rooms.value
+    .slice()
+    .sort((a, b) => Number(b.mine) - Number(a.mine))
+    .filter(
+      (r) =>
+        (filter.value === "全部" ||
+          (filter.value === "可加入" ? available(r) : state(r) === "游戏中")) &&
+        [r.name, r.id, r.owner].some((x) =>
+          x.toLowerCase().includes(query.value.toLowerCase()),
+        ),
+    ),
 );
 function revealSide(side: string) {
   signal.value = side;
@@ -153,7 +196,6 @@ function revealSide(side: string) {
 function limitName(event: Event) {
   const input = event.target as HTMLInputElement;
   if ((event as InputEvent).isComposing) return;
-  input.value = [...input.value.trim().normalize("NFKC")].slice(0, 4).join("");
   form.value.name = input.value;
 }
 function authMode(tab: string) {
@@ -179,8 +221,13 @@ async function auth() {
       return;
     }
   }
-  const { name, pass, code } = form.value,
+  const name = form.value.name.trim().normalize("NFKC"),
+    { pass, code } = form.value,
     reg = authTab.value === "注册";
+  if ([...name].length > 4) {
+    err.value = "玩家名限 1–4 个字符，请修改后继续";
+    return;
+  }
   if (!name || !pass || (reg && !code.trim())) {
     err.value =
       "请填写" + (!name ? "玩家名" : !pass ? "账号密码" : "注册邀请码");
@@ -210,7 +257,7 @@ function show(v: string) {
 function dismiss() {
   if (working.value) return;
   modal.value = "";
-  invite.value = "";
+  forgetInvite();
   recovery.value = "";
 }
 let fromNumber = false;
@@ -242,6 +289,7 @@ function openRoom(r?: Room) {
     return;
   }
   fromNumber = modal.value === "number";
+  if (!r?.invited) forgetInvite();
   selected.value = r?.id || "";
   mode.value = r?.mine
     ? "recover"
@@ -280,6 +328,12 @@ async function create(Config: Config) {
     err.value = rejection.value;
 }
 async function join() {
+  if (blockedReason.value || working.value || !connected.value) return;
+  const nickname = alias.value.trim().normalize("NFKC");
+  if (rename.value && (!nickname || [...nickname].length > 4)) {
+    err.value = "本桌称呼限 1–4 个字符";
+    return;
+  }
   if (!door.value.trim()) {
     err.value = "请输入房间密码";
     return;
@@ -290,27 +344,32 @@ async function join() {
   }
   const ok = await act(mode.value, {
     Code: invite.value || selected.value,
+    ...(rename.value && mode.value !== "recover" ? { Name: nickname } : {}),
     Pass: door.value,
     Key: mode.value === "watch" ? watchCode.value : "",
   });
-  if (!ok) err.value = rejection.value;
-  else if (recovery.value) show("recover");
+  if (!ok) {
+    err.value = rejection.value;
+    if (mode.value !== "recover" && rejection.value.includes("昵称"))
+      rename.value = true;
+  } else if (recovery.value) show("recover");
 }
 async function logout() {
   if (await act("logout")) {
     modal.value = "";
-    invite.value = "";
+    forgetInvite();
     authMode("登录");
     home();
   } else err.value = rejection.value;
 }
 watch(
-  [me, invitationChange],
+  [me, invitationChange, invited],
   () => {
     door.value = "";
     watchCode.value = "";
     modal.value = "";
-    if (me.value && invite.value) openRoom();
+    if (me.value && invited.value)
+      openRoom(rooms.value.find((r) => r.id === invited.value));
     if (!me.value) {
       query.value = "";
       person.value = "";
@@ -626,11 +685,16 @@ watch(modal, async (v) => {
             </div>
           </div>
           <button
-            v-if="!parked && rooms.some((r) => r.mine)"
+            v-if="!parked && myRoom"
             class="text"
-            @click="openRoom(rooms.find((r) => r.mine))"
+            @click="openRoom(myRoom)"
           >
-            <MonitorSmartphone :size="17" /> 已在其他设备入座 · 找回原座
+            <MonitorSmartphone :size="17" />
+            {{
+              myRoom.watching
+                ? "正在其他设备观战 · 查看说明"
+                : "已在其他设备入座 · 找回 " + myRoom.seat + " 号位"
+            }}
           </button>
           <div class="rooms">
             <button
@@ -654,7 +718,13 @@ watch(modal, async (v) => {
                 </div>
                 <div class="mobile roomstate">
                   {{ r.mode
-                  }}<span v-if="r.eye !== null"> · 观战 {{ r.eye }}/2</span>
+                  }}<span v-if="r.eye !== null">
+                    ·
+                    {{
+                      !available(r) && r.eye < 2 && !r.mine ? "可观战" : "观战"
+                    }}
+                    {{ r.eye }}/2</span
+                  >
                 </div>
               </div>
               <div class="rmodes">
@@ -788,7 +858,7 @@ watch(modal, async (v) => {
             <div class="end"><button class="primary">查找房间</button></div>
           </form>
           <form v-if="modal === 'join'" class="arrival" @submit.prevent="join">
-            <template v-if="chosen || invite">
+            <template v-if="chosen">
               <template v-if="chosen"
                 ><div class="joinhead">
                   <emblem :k="chosen.mark" />
@@ -801,8 +871,7 @@ watch(modal, async (v) => {
                 </div>
                 <p>{{ chosen.mode }} · {{ chosen.spec }}</p>
               </template>
-              <h3 v-else>已载入房间邀请</h3>
-              <div class="tabs">
+              <div v-if="!watchingElsewhere" class="tabs">
                 <button
                   type="button"
                   :disabled="chosen && (!available(chosen) || chosen.mine)"
@@ -830,7 +899,13 @@ watch(modal, async (v) => {
                   找回原座
                 </button>
               </div>
-              <template v-if="!chosen || available(chosen) || mode !== 'join'">
+              <template v-if="!blockedReason">
+                <label v-if="rename"
+                  >本桌称呼 · 不修改账号名<input
+                    v-model="alias"
+                    placeholder="换个 1–4 字的称呼"
+                    autocomplete="off"
+                /></label>
                 <label
                   >房间密码<secret v-model="door" hint="由房主私下告知"
                 /></label>
@@ -847,7 +922,7 @@ watch(modal, async (v) => {
                       ? "上帝可看全桌身份，不能参与操作。全桌可见观战人数。"
                       : mode === "recover"
                         ? "同账号换机须由房主当面核对，旧设备将失去席位。"
-                        : "以「" + me + "」入座 · 不保存房间密码"
+                        : "以「" + (alias || me) + "」入座 · 不保存房间密码"
                   }}
                 </p>
                 <p v-if="err" class="error" role="alert">{{ err }}</p>
@@ -876,7 +951,7 @@ watch(modal, async (v) => {
                 </div>
               </template>
               <div v-else>
-                <p>{{ state(chosen) }} · 暂不能加入</p>
+                <p role="status">{{ blockedReason }}</p>
                 <button type="button" class="outline" @click="dismiss">
                   返回大厅
                 </button>
@@ -892,10 +967,13 @@ watch(modal, async (v) => {
           <template v-if="modal === 'recover'"
             ><p>
               请房主在「房间管理 →
-              当面找回原座」选择你的座位，输入展示码。房主换机请在原设备上确认。
+              当面找回原座」选择你的座位，输入展示码。房主换机请在原设备上确认。原机丢失时，副房主可在房主离线约两分钟后接任。未指定副手请联系管理员协助移交。
             </p>
-            <h2>{{ recovery || "已过期" }}</h2>
-            <p>
+            <h2>{{ recovery || "申请已失效" }}</h2>
+            <button v-if="!recovery" class="outline" @click="dismiss">
+              回到大厅重新申请
+            </button>
+            <p v-else>
               {{ Math.max(0, Math.ceil(until - now / 1000)) }} 秒内有效
             </p></template
           >

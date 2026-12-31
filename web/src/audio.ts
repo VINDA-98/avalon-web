@@ -61,9 +61,12 @@ export const sound = reactive({
 });
 const settingsKey = "avalon.voice";
 let explicit = false;
+let preferenceOn = true;
+let audioSeat = "";
 try {
   const old = JSON.parse(window.localStorage.getItem(settingsKey) || "{}");
   if (typeof old.enabled === "boolean") {
+    preferenceOn = old.enabled;
     sound.enabled = old.enabled;
     explicit = true;
   }
@@ -75,22 +78,32 @@ try {
   if (Array.isArray(old.groups))
     sound.groups = groups.map((_, i) => old.groups[i] !== false);
 } catch {}
-const preferences = () => ({
-  enabled: explicit ? sound.enabled : undefined,
-  voice: sound.voice,
-  effects: sound.effects,
-  asides: sound.asides,
-  volume: sound.volume,
-  fxVolume: sound.fxVolume,
-  groups: [...sound.groups],
-});
+const preferences = () => {
+  // Keep tracking local changes while excluding automatic table hand-offs.
+  void sound.enabled;
+  return {
+    enabled: explicit ? preferenceOn : undefined,
+    voice: sound.voice,
+    effects: sound.effects,
+    asides: sound.asides,
+    volume: sound.volume,
+    fxVolume: sound.fxVolume,
+    groups: [...sound.groups],
+  };
+};
 watch(preferences, (settings) => {
   try {
     window.localStorage.setItem(settingsKey, JSON.stringify(settings));
   } catch {}
 });
 export function defaultVoice(owner: boolean) {
-  if (!explicit) sound.enabled = owner;
+  const room = table.value;
+  if (!room) return;
+  const seat = [room.ID, room.Speaker || 0, room.Host, room.Me].join("/");
+  if (seat === audioSeat) return;
+  audioSeat = seat;
+  sound.enabled = owner && preferenceOn;
+  if (!sound.enabled) stop();
 }
 const voiceOn = computed(
   () => sound.enabled && sound.voice && sound.volume > 0,
@@ -321,7 +334,7 @@ watch(
     }
     if (room && allowed && !audible.value) void inspectCache();
   },
-  { flush: "sync", immediate:true },
+  { flush: "sync", immediate: true },
 );
 watch(
   [audioRoom, audible],
@@ -378,7 +391,8 @@ export function rememberPhase(ids: string[]) {
 export function mute() {
   if (!canListen.value) return;
   explicit = true;
-  sound.enabled = !sound.enabled;
+  preferenceOn = !sound.enabled;
+  sound.enabled = preferenceOn;
   if (sound.enabled) retryAudio();
 }
 watch(
