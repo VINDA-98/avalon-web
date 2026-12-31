@@ -90,6 +90,26 @@ for (const logout of [true, false])
         expect(m.reads).toBe(2);
     });
   }
+test("leaving the lobby releases its pending background before logout completes", async ({
+  page,
+}) => {
+  let started = 0;
+  await page.route("**/avalon.webp*", (r) => {
+    if (r.request().resourceType() === "fetch") {
+      started++;
+      return;
+    }
+    return r.continue();
+  });
+  await session(page, true);
+  await expect.poll(() => started).toBe(1);
+  const cancelled = page.waitForEvent("requestfailed", {
+    predicate: (r) => r.url().includes("/avalon.webp"),
+  });
+  await button(page, "退出登录").tap();
+  await cancelled;
+  await expect(page.locator(".authpanel")).toBeVisible();
+});
 test("slow initial read has no polling duplicate", async ({ page }) => {
   let count = 0;
   await page.route("**/api/v1/view", async (r) => {

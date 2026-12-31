@@ -13,6 +13,7 @@ function scene(name: string, url: string) {
     warm = localStorage.getItem(hint) === url;
   } catch {}
   let selectedAt = 0;
+  let afterSession = false;
   let desired = false,
     attempt = 0,
     timer = 0;
@@ -110,14 +111,16 @@ function scene(name: string, url: string) {
       return;
     }
     attempt = 0;
-    timer = window.setTimeout(
-      load,
-      warm
-        ? 0
-        : name === "duel"
-          ? 350 + Math.random() * 400
-          : 400 + Math.random() * 500,
-    );
+    // A fresh lobby or logout can be followed immediately by a new action.
+    // On slow starts spread those cold downloads across devices. A cache hit
+    // or returning directly to a game incurs no extra delay.
+    const cost =
+      performance.getEntriesByName("avalon.interactive")[0]?.duration ?? 0;
+    const delay =
+      afterSession && cost > 1400
+        ? 1650 + Math.random() * 750
+        : 350 + Math.random() * 450;
+    timer = window.setTimeout(load, warm ? 0 : delay);
   }
   // Leave the connection available when a returning player fills both
   // fields immediately. Never defer the original indefinitely while typing.
@@ -139,9 +142,10 @@ function scene(name: string, url: string) {
   window.addEventListener("offline", schedule);
   return {
     art,
-    select(value: boolean) {
+    select(value: boolean, transition: boolean) {
       if (desired === value) return;
       desired = value;
+      afterSession = transition;
       selectedAt = performance.now();
       schedule();
     },
@@ -152,9 +156,12 @@ const login = scene("duel", duel),
 export function useScenes(screen: ComputedRef<string>) {
   watch(
     screen,
-    (mode) => {
-      login.select(mode === "auth");
-      hall.select(mode === "hall");
+    (mode, previous) => {
+      const transition =
+        previous !== undefined &&
+        !!performance.getEntriesByName("avalon.interactive").length;
+      login.select(mode === "auth", transition);
+      hall.select(mode === "hall", transition);
     },
     { immediate: true },
   );

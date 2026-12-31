@@ -371,7 +371,7 @@ function retryTick() {
   retrySeconds.value = Math.max(0, Math.ceil((coolUntil - Date.now()) / 1000));
 }
 class Refused extends Error {}
-let changingSession = false;
+export const changingSession = ref(false);
 let currentRead: AbortController | undefined;
 let entrance: Promise<void> | undefined;
 export const sessionCheck = ref<"" | "login" | "logout">("");
@@ -408,7 +408,7 @@ async function request(
   const deadline =
     path === "view" && sessionCheck.value
       ? 5500
-      : path === "action" && changingSession
+      : path === "action" && changingSession.value
         ? 12000
         : 10500;
   let timeout = window.setTimeout(
@@ -516,7 +516,7 @@ async function request(
 let reading: Promise<void> | undefined;
 let dirty = false;
 export async function sync() {
-  if (document.hidden || changingSession) return;
+  if (document.hidden || changingSession.value) return;
   clearRetry();
   if (reading) {
     dirty = true;
@@ -754,7 +754,7 @@ export async function authenticate(
       rejection.value = "请先离开房间";
       return false;
     }
-    changingSession = true;
+    changingSession.value = true;
     dirty = false;
     currentRead?.abort();
     let accepted = false;
@@ -765,14 +765,14 @@ export async function authenticate(
       if (e instanceof Refused && !logout) {
         rejection.value = e.message;
         if (!needsPassword.value && !retrySeconds.value) {
-          changingSession = false;
+          changingSession.value = false;
           void sync();
         }
         return false;
       }
       if (e instanceof Refused) rejection.value = e.message;
     } finally {
-      changingSession = false;
+      changingSession.value = false;
     }
     clearTimeout(hint);
     sessionCheck.value = logout ? "logout" : "login";
@@ -1009,7 +1009,7 @@ window.setInterval(() => {
   if (
     !reading &&
     !retryTimer &&
-    !changingSession &&
+    !changingSession.value &&
     Date.now() - last >
       (connected.value && socket?.readyState === 1
         ? 32000

@@ -5,6 +5,7 @@ import Entry from "./Entry.vue";
 import {
   table,
   account,
+  changingSession,
   sessionCheck,
   bulletins,
   parked,
@@ -23,7 +24,7 @@ import { measure } from "./timing";
 import { useScenes } from "./duel";
 const castle = useScenes(
   computed(() =>
-    !loaded.value || sessionCheck.value === "logout"
+    !loaded.value || changingSession.value || sessionCheck.value === "logout"
       ? ""
       : account.value || table.value
         ? "hall"
