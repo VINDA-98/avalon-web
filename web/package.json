@@ -8,7 +8,9 @@
     "test": "playwright test",
     "predev": "node prepare.mjs",
     "postbuild": "node compress.mjs",
-    "prebuild": "node prepare.mjs"
+    "prebuild": "node prepare.mjs",
+    "build:admin": "vue-tsc -p tsconfig.admin.json --noEmit && vite build --config vite.admin.config.ts",
+    "build:all": "npm run build && npm run build:admin"
   },
   "dependencies": {
     "lucide-vue-next": "^1.0.0",

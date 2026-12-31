@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { limits } from "./client";
 import { CountDown as VanCountDown, Switch as VanSwitch } from "vant";
 import "vant/es/count-down/style/index.mjs";
 import "vant/es/switch/style/index.mjs";
@@ -39,7 +40,8 @@ async function copy() {
   <div class="box">
     <div class="between">
       <h3 class="inline">
-        <Eye :size="20" />上帝观战 · {{ t.Spectators?.length || 0 }} / 2
+        <Eye :size="20" />上帝观战 · {{ t.Spectators?.length || 0 }} /
+        {{ limits.Watchers }}
       </h3>
       <van-switch
         v-if="control"
@@ -78,8 +80,9 @@ async function copy() {
   </div>
   <div class="box" v-if="control && t.WatchEnabled">
     <h3>邀请观战</h3>
-    <p v-if="t.Spectators?.length === 2" class="small">
-      已满 2 人。移除一位后可重新邀请。
+    <p v-if="!limits.Watchers" class="small">暂时关闭新增观战。</p>
+    <p v-else-if="(t.Spectators?.length || 0) >= limits.Watchers" class="small">
+      观战位已满。移除一位后可重新邀请。
     </p>
     <template v-else>
       <p class="small">

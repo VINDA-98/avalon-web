@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { limits } from "./client";
 import { ref, computed, watch, onUnmounted } from "vue";
 import {
   table,
@@ -281,7 +282,7 @@ const afterText = computed(
 const line = computed(() => {
   const r = t.value;
   if (!r.Control) return "当前仅可旁观";
-  if (r.Paused) return "等待房主恢复";
+  if (r.Paused) return r.AdminPaused ? "等待管理员恢复" : "等待房主恢复";
   if (sending.value) return "请勿重复提交";
   if (guest.value && ["deal", "vote", "mission", "early"].includes(k.value))
     return (
@@ -698,7 +699,7 @@ const portraitsSrc = portraits.src;
         >
           <Eye :size="16" />{{
             t.WatchEnabled
-              ? "观战 " + (t.Spectators?.length || 0) + "/2"
+              ? "观战 " + (t.Spectators?.length || 0) + "/" + limits.Watchers
               : "观战关闭"
           }}
         </button>
@@ -994,10 +995,12 @@ const portraitsSrc = portraits.src;
               <button
                 class="primary goldBtn"
                 v-else-if="t.Paused"
-                :disabled="!host"
+                :disabled="!host || t.AdminPaused"
                 @click="act('pause', { Value: false })"
               >
-                {{ host ? "恢复对局" : "已暂停" }}
+                {{
+                  t.AdminPaused ? "管理员已暂停" : host ? "恢复对局" : "已暂停"
+                }}
               </button>
               <button
                 v-else-if="sending"

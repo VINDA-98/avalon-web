@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { limits } from "./client";
 import { computed, ref, watch, nextTick, onUnmounted } from "vue";
 import {
   account,
+  needsPassword,
   table,
   parked,
   toast,
@@ -48,6 +50,13 @@ import {
   MonitorSmartphone,
 } from "lucide-vue-next";
 defineProps<{ cfg: Config }>();
+const replacement = ref(""),
+  repeated = ref("");
+function resetPasswordForm() {
+  needsPassword.value = false;
+  replacement.value = "";
+  repeated.value = "";
+}
 const me = computed(() => account.value?.Name || "");
 const people = computed(() => hall.value.People.map((x) => [x.Name, x.Status]));
 const screen = computed(() => (me.value ? "hall" : "auth"));
@@ -119,7 +128,7 @@ const blockedReason = computed(() => {
     return "你正在其他设备观战。请在原设备退出，或请房主移除后重新索取观战码。";
   if (mode.value === "watch") {
     if (r.eye === null) return "房主已关闭观战";
-    if (r.eye >= 2) return "观战位已满";
+    if (r.eye >= limits.value.Watchers) return "观战位已满";
     if (r.mine) return "已有玩家座位";
   }
   if (mode.value === "join" && (!available(r) || r.mine))
@@ -196,10 +205,12 @@ function revealSide(side: string) {
 function limitName(event: Event) {
   const input = event.target as HTMLInputElement;
   if ((event as InputEvent).isComposing) return;
+  if (form.value.name !== input.value) resetPasswordForm();
   form.value.name = input.value;
 }
 function authMode(tab: string) {
   if (working.value) return;
+  resetPasswordForm();
   authTab.value = tab;
   form.value.pass = "";
   form.value.code = "";
@@ -234,11 +245,24 @@ async function auth() {
     return;
   }
   err.value = "";
+  if (
+    needsPassword.value &&
+    (!replacement.value || replacement.value !== repeated.value)
+  ) {
+    err.value = "请填写两次一致的新密码";
+    return;
+  }
   const ok = await act(
     reg ? "register" : "login",
-    { Name: name, Pass: pass, Key: reg ? code : "" },
+    {
+      Name: name,
+      Pass: pass,
+      Key: reg ? code : "",
+      ...(needsPassword.value ? { NewPass: replacement.value } : {}),
+    },
     async () => {
       form.value = { name: "", pass: "", code: "" };
+      resetPasswordForm();
       unlocking.value = true;
       if (!quiet.value)
         await new Promise((resolve) => setTimeout(resolve, 620));
@@ -293,7 +317,7 @@ function openRoom(r?: Room) {
   selected.value = r?.id || "";
   mode.value = r?.mine
     ? "recover"
-    : r && !available(r) && r.eye !== null && r.eye < 2
+    : r && !available(r) && r.eye !== null && r.eye < limits.value.Watchers
       ? "watch"
       : "join";
   show("join");
@@ -558,8 +582,23 @@ watch(modal, async (v) => {
           class="invitation"
           >注册邀请码<secret v-model="form.code" hint="请输入朋友分享的邀请码"
         /></label>
+        <template v-else-if="needsPassword">
+          <label
+            >设置新密码<secret
+              v-model="replacement"
+              hint="请设置自己的新密码"
+              fill="new-password"
+          /></label>
+          <label
+            >确认密码<secret
+              v-model="repeated"
+              hint="再次输入新密码"
+              fill="new-password"
+          /></label>
+        </template>
         <div class="sessionline" v-else>
-          <Clock3 class="ico" :size="15" :stroke-width="1.7" />登录保留 24
+          <Clock3 class="ico" :size="15" :stroke-width="1.7" />登录保留
+          {{ limits.Hours }}
           小时，每次回来自动续期
         </div>
         <p class="error" role="alert" v-if="accountCool || err">
@@ -721,9 +760,11 @@ watch(modal, async (v) => {
                   }}<span v-if="r.eye !== null">
                     ·
                     {{
-                      !available(r) && r.eye < 2 && !r.mine ? "可观战" : "观战"
+                      !available(r) && r.eye < limits.Watchers && !r.mine
+                        ? "可观战"
+                        : "观战"
                     }}
-                    {{ r.eye }}/2</span
+                    {{ r.eye }}/{{ limits.Watchers }}</span
                   >
                 </div>
               </div>
@@ -736,7 +777,7 @@ watch(modal, async (v) => {
                   {{ r.seats }}<small> / {{ r.n }}</small></span
                 ><small v-if="r.eye !== null"
                   ><Eye class="ico" :size="13" :stroke-width="1.7" />
-                  {{ r.eye }} / 2</small
+                  {{ r.eye }} / {{ limits.Watchers }}</small
                 >
               </div>
               <div
@@ -884,7 +925,9 @@ watch(modal, async (v) => {
                   type="button"
                   :disabled="
                     chosen &&
-                    (chosen.mine || chosen.eye === null || chosen.eye >= 2)
+                    (chosen.mine ||
+                      chosen.eye === null ||
+                      chosen.eye >= limits.Watchers)
                   "
                   :class="{ on: mode === 'watch' }"
                   @click="mode = 'watch'"
@@ -967,7 +1010,8 @@ watch(modal, async (v) => {
           <template v-if="modal === 'recover'"
             ><p>
               请房主在「房间管理 →
-              当面找回原座」选择你的座位，输入展示码。房主换机请在原设备上确认。原机丢失时，副房主可在房主离线约两分钟后接任。未指定副手请联系管理员协助移交。
+              当面找回原座」选择你的座位，输入展示码。房主换机请在原设备上确认。原机丢失时，副房主可在房主离线约
+              {{ limits.Inherit }} 秒后接任。未指定副手请联系管理员协助移交。
             </p>
             <h2>{{ recovery || "申请已失效" }}</h2>
             <button v-if="!recovery" class="outline" @click="dismiss">

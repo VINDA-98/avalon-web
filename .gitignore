@@ -24,3 +24,4 @@
 /media/*
 !/media/zhufeng.sha256
 /web/src/duel-preview.webp
+/web/console/dist/

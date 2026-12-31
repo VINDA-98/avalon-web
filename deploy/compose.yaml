@@ -48,6 +48,8 @@ services:
       DB_MAX_OPEN_CONNS: "6"
       LISTEN: ":8080"
       ADMIN_LISTEN: ":8082"
+      ADMIN_ORIGIN: "${ADMIN_ORIGIN:-http://127.0.0.1:18082}"
+      APP_VERSION: "${APP_VERSION:-v2}"
     mem_limit: 256m
     memswap_limit: 256m
     cpus: 1.0

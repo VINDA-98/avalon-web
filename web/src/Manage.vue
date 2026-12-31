@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { limits } from "./client";
 import {
   Button as VanButton,
   Cell as VanCell,
@@ -136,7 +137,7 @@ const keys = {
 const instructions: Record<string, string> = {
   swap: "点选两名玩家。交换后所有人需要重新准备。",
   transfer: "选择一名在线玩家。对方接受后，你可从左上角返回大厅。",
-  deputy: "房主离线满两分钟后，副房主可以接管房间。",
+  deputy: "房主持续离线达到接管时间后，副房主可以接管房间。",
   kick: "选中要移除的玩家。其他人需要重新准备。",
   approve: "当面核对玩家身份与座号，再输入新设备上的展示码。",
 };
@@ -200,7 +201,9 @@ async function copy(s: string) {
               : t.Members.length === t.Config.N
                 ? "座位已满，回桌后可发牌。"
                 : "朋友仍可凭密码入座，回桌后才能发牌。"
-            : "座位暂留。所有玩家离线约 1 小时后，房间和复盘可能被清理。"
+            : "座位暂留。所有玩家离线约 " +
+              limits.Recycle +
+              " 分钟后，房间和复盘可能被清理。"
         }}
       </p>
       <p v-if="t.Offer">离开将取消待接受的房主移交。</p>
@@ -262,7 +265,7 @@ async function copy(s: string) {
         <van-cell
           v-if="host && t.Control"
           title="上帝观战"
-          :value="(t.Spectators?.length || 0) + ' / 2'"
+          :value="(t.Spectators?.length || 0) + ' / ' + limits.Watchers"
           is-link
           @click="show('spectators')"
           ><template #icon><Eye :size="19" class="ocean mr-3" /></template
@@ -280,7 +283,7 @@ async function copy(s: string) {
         <van-cell
           v-else-if="host && lobby && t.Members.length > 1"
           title="指定副房主"
-          label="房主离线约两分钟后，副手可接任管理"
+          :label="'房主离线约 ' + limits.Inherit + ' 秒后，副手可接任管理'"
           is-link
           @click="show('deputy')"
         />
@@ -328,6 +331,7 @@ async function copy(s: string) {
           </template>
           <template v-else-if="t.Phase !== 'result'">
             <van-cell
+              v-if="!t.AdminPaused"
               :title="t.Paused ? '恢复对局' : '暂停对局'"
               is-link
               @click="act('pause', { Value: !t.Paused })"
@@ -338,7 +342,7 @@ async function copy(s: string) {
                   :size="19" /></template
             ></van-cell>
             <van-cell
-              v-if="t.Paused"
+              v-if="t.Paused && !t.AdminPaused"
               title="中止本局"
               is-link
               @click="

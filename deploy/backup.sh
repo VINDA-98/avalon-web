@@ -13,7 +13,7 @@ fi
 tmp=$(mktemp "$dir/.encrypted.XXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
 docker --host unix:///var/run/docker.sock exec avalon-db-1 pg_dump -U postgres -d avalon -Fc \
-  --no-owner --no-acl --exclude-table-data=public.rooms --exclude-table-data=public.members --exclude-table-data=public.sessions \
+  --no-owner --no-acl --exclude-table-data=public.rooms --exclude-table-data=public.members --exclude-table-data=public.sessions --exclude-table-data=public.admin_sessions --exclude-table-data=public.close_notices \
   | openssl cms -encrypt -binary -stream -aes-256-gcm -outform DER -out "$tmp" /etc/avalon/backup.crt
 test -s "$tmp"
 mv "$tmp" "$dir/avalon-$(date -u +%Y%m%dT%H%M%SZ).cms"

@@ -76,6 +76,14 @@ export type HallRoom = {
   MySeat?: number;
 };
 type Hall = { Rooms: HallRoom[]; People: { Name: string; Status: string }[] };
+export const limits = ref({
+  Hours: 24,
+  Watchers: 2,
+  Inherit: 120,
+  Recycle: 60,
+});
+export const bulletins = ref<string[]>([]),
+  needsPassword = ref(false);
 export const account = shallowRef<{ Name: string; Until: number } | null>(null);
 export const hall = shallowRef<Hall>({ Rooms: [], People: [] });
 export type Table = {
@@ -118,6 +126,7 @@ export type Table = {
   Done: boolean;
   Locked: boolean;
   Paused: boolean;
+  AdminPaused?: boolean;
   EarlyUsed: boolean;
   Flipped: boolean;
   CanInherit: boolean;
@@ -429,6 +438,7 @@ async function request(
       retryTick();
     }
 
+    if (r.status === 428) needsPassword.value = true;
     if (!r.ok) throw new Error(data.Error || "操作失败");
     return data;
   } finally {
@@ -502,6 +512,7 @@ async function readView() {
     if (document.hidden) return;
     initialFailure.value = false;
     csrf = data.CSRF;
+    if (data.Limits) limits.value = data.Limits;
     if (resumeRequest) {
       lastResume = Date.now();
       returning = false;
@@ -512,6 +523,8 @@ async function readView() {
       if (!busy.value) toast("登录已到期，请重新登录");
     }
     account.value = data.Account;
+    bulletins.value = data.Announcements || [];
+    if (data.Closed) toast("房间已由管理员解散，已返回大厅");
     hall.value = data.Hall || { Rooms: [], People: [] };
 
     if (
@@ -547,7 +560,8 @@ async function readView() {
         (!rosterChange && !["history", "latest"].includes(panel.value))
       )
         hide();
-      if (!r && !busy.value) toast("本桌已结束或座位已变更，已返回大厅");
+      if (!r && !busy.value && data.Account && !data.Closed)
+        toast("本桌已结束或座位已变更，已返回大厅");
       if (r && wasOwner && !isOwner) toast("管理权已移交，可从左上角返回大厅");
       if (r && old.Stage !== r.Stage)
         document.getElementById("screen")?.scrollTo(0, 0);
@@ -602,7 +616,8 @@ async function readView() {
             : (after.length > before.length ? "有人加入观战" : "有人离开观战") +
                 " · 观战 " +
                 after.length +
-                "/2",
+                "/" +
+                limits.value.Watchers,
         );
     }
     if (r) {

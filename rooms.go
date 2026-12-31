@@ -17,6 +17,7 @@ type MemberView struct {
 	Color         string `json:",omitempty"`
 }
 type View struct {
+	AdminPaused                                                                                                                      bool `json:",omitempty"`
 	Speaker                                                                                                                          int
 	Title                                                                                                                            string
 	NoticeRev                                                                                                                        int    `json:",omitempty"`
@@ -47,6 +48,7 @@ func (a *App) project(r *Room, me int, tab string) View {
 func (a *App) view(r *Room, me int, control bool) View {
 	_, done := r.Votes[me]
 	v := View{Title: r.Title, ID: r.ID, Code: r.Code, Phase: r.Phase, Rev: r.Rev, Stage: r.Stage, Me: me, Host: r.Host, Offer: r.Offer, Deputy: r.Deputy, Game: r.Game, Leader: r.Leader, Quest: r.Quest, Blue: r.Blue, Red: r.Red, Rejected: r.Rejected, Lady: r.Lady, Holders: r.Holders, Assailant: r.Assailant, Target: r.Target, Count: len(r.Votes), Threshold: r.threshold(), Control: control, Spectating: me == 0, Done: done, Locked: r.Locked, Paused: r.Paused, EarlyUsed: r.EarlyUsed, Flipped: r.Flipped, Config: r.Config, Sizes: sizes[r.Config.N-5], Team: r.Team, History: r.History, Winner: r.Winner, Reason: r.Reason, Notice: r.Notice}
+	v.AdminPaused = r.AdminPaused
 	v.WatchEnabled = r.watchEnabled()
 	v.Speaker = r.Speaker
 	if !v.Spectating {
@@ -68,7 +70,7 @@ func (a *App) view(r *Room, me int, control bool) View {
 		v.Reader = r.Checks[len(r.Checks)-1].From
 	}
 	for j, p := range r.Members {
-		m := MemberView{Name: p.Name, Avatar: p.Avatar, Ready: p.Ready, Online: a.online(p.Session, 45)}
+		m := MemberView{Name: p.Name, Avatar: p.Avatar, Ready: p.Ready, Online: a.online(p.Session, a.policy().Offline)}
 		m.Left = p.Session == "" && me == r.Host && control && (r.Phase == "lobby" || r.Phase == "result")
 		if (!v.Spectating && r.Phase == "result") || (v.Spectating && control && !r.Paused && len(r.Roles) == len(r.Members)) {
 			m.Role = r.Roles[j]
@@ -80,7 +82,7 @@ func (a *App) view(r *Room, me int, control bool) View {
 		v.Members = append(v.Members, m)
 	}
 	for _, p := range r.Spectators {
-		v.Spectators = append(v.Spectators, SpectatorView{Name: p.Name, Online: a.online(p.Session, 45)})
+		v.Spectators = append(v.Spectators, SpectatorView{Name: p.Name, Online: a.online(p.Session, a.policy().Offline)})
 	}
 	if v.Spectating {
 		v.Code = ""
@@ -89,7 +91,7 @@ func (a *App) view(r *Room, me int, control bool) View {
 		v.Notice = ""
 		return v
 	}
-	v.CanInherit = r.Deputy == me && !a.online(r.Members[r.Host-1].Session, 120) && time.Since(a.started) > 120*time.Second
+	v.CanInherit = r.Deputy == me && !a.online(r.Members[r.Host-1].Session, a.policy().Inherit) && time.Since(a.started) > time.Duration(a.policy().Inherit)*time.Second
 	return v
 }
 func (r *Room) named(name string) int {
@@ -205,23 +207,12 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		if r.Phase == "lobby" {
 			r.remove(me)
 		} else {
-			if r.Offer == me {
-				r.Offer = 0
-			}
-			if r.Deputy == me {
-				r.Deputy = 0
-			}
-			if r.Speaker == me {
-				r.Speaker = 0
-			}
-			r.Members[me-1].Session = ""
-			r.Members[me-1].Tab = ""
-			r.Recoveries = nil
+			r.vacate(me)
 		}
 		return nil
 	case "speaker":
 		// A player can volunteer their own device, never activate someone else's audio.
-		if r.Rev != c.Rev || r.Paused || (r.Speaker != 0 && r.Speaker != me && !owner && a.online(r.Members[r.Speaker-1].Session, 45)) {
+		if r.Rev != c.Rev || r.Paused || (r.Speaker != 0 && r.Speaker != me && !owner && a.online(r.Members[r.Speaker-1].Session, a.policy().Offline)) {
 			return errors.New("请先由当前外放设备交还，或由房主接管")
 		}
 		if c.Value {
@@ -239,7 +230,7 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		r.transfer(me)
 		return nil
 	case "inherit":
-		if me != r.Deputy || a.online(r.Members[r.Host-1].Session, 120) || time.Since(a.started) < 120*time.Second {
+		if me != r.Deputy || a.online(r.Members[r.Host-1].Session, a.policy().Inherit) || time.Since(a.started) < time.Duration(a.policy().Inherit)*time.Second {
 			return illegal
 		}
 		r.transfer(me)
@@ -252,6 +243,9 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 	}
 	switch c.Kind {
 	case "watchMode", "watchCode", "removeSpectator":
+		if c.Kind == "watchCode" && c.Value && len(r.Spectators) >= a.policy().Watchers {
+			return errors.New("观战人数已达上限")
+		}
 		return r.manageSpectators(c)
 	case "config":
 		if r.Phase != "lobby" || c.Config.N < len(r.Members) {
@@ -287,7 +281,7 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		}
 		r.remove(c.Seat)
 	case "offer", "deputy":
-		if c.Seat != 0 && (!r.has(c.Seat) || me == c.Seat || !a.online(r.Members[c.Seat-1].Session, 45)) {
+		if c.Seat != 0 && (!r.has(c.Seat) || me == c.Seat || !a.online(r.Members[c.Seat-1].Session, a.policy().Offline)) {
 			return illegal
 		}
 		if c.Kind == "offer" {
@@ -328,25 +322,27 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 				return nil
 			}
 		}
-		return errors.New("请核对座号和两分钟内的展示码")
+		return errors.New("请核对座号和有效期内的展示码")
 	case "start":
 		if r.Phase != "lobby" || len(r.Members) != r.Config.N {
 			return illegal
 		}
 		for _, p := range r.Members {
-			if !p.Ready || !a.online(p.Session, 45) {
+			if !p.Ready || !a.online(p.Session, a.policy().Offline) {
 				return errors.New("需要全员在线且已准备")
 			}
 		}
 		return r.deal()
 	case "pause":
+		if r.AdminPaused {
+			return errors.New("请等待管理员恢复对局")
+		}
 		if r.Phase == "lobby" || r.Phase == "result" {
 			return illegal
 		}
-		r.Paused = c.Value
-		r.Stage++
+		r.setPause(c.Value, false)
 	case "abort":
-		if !r.Paused || !r.inGame() {
+		if r.AdminPaused || !r.Paused || !r.inGame() {
 			return illegal
 		}
 		r.lobby()

@@ -3,14 +3,14 @@ package main
 import (
 	"context"
 	"errors"
-	"github.com/jackc/pgx/v5"
-	"golang.org/x/text/cases"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/text/cases"
 )
 
 type account struct {
@@ -38,6 +38,7 @@ func (r *Room) inGame() bool {
 	}
 	return true
 }
+
 func source(q *http.Request) string {
 	if ip := q.Header.Get("X-Real-IP"); ip != "" {
 		return ip
@@ -51,7 +52,8 @@ func source(q *http.Request) string {
 
 // An expired account session is usable only by its own active player.
 // A spectator or a different device of the same account cannot prolong it.
-const currentSession = `s.sid=$1 AND (s.expires>now() OR EXISTS (
+const activeAccount = `a.status!='deleted' AND (a.status!='banned' OR a.ban_until<=now())`
+const currentSession = `s.sid=$1 AND s.revoked_at IS NULL AND s.credential_version=a.credential_version AND ` + activeAccount + ` AND (NOT a.must_change) AND (s.expires>now() OR EXISTS (
  SELECT FROM members m JOIN rooms r ON r.id=m.room
  WHERE m.sid=s.sid AND m.account=s.account
  AND r.doc->>'Phase' NOT IN ('lobby','result','closed')
@@ -61,8 +63,8 @@ func (a *App) account(ctx context.Context, sid string, view, resume bool) (accou
 	var u account
 	sql := `SELECT a.id,a.name,extract(epoch from s.expires)::bigint FROM sessions s JOIN accounts a ON s.account=a.id WHERE ` + currentSession
 	if view {
-		sql = `UPDATE sessions s SET seen=now(),expires=CASE WHEN $2 OR s.expires<=now() THEN now()+interval '24 hours' ELSE s.expires END FROM accounts a WHERE s.account=a.id AND ` + currentSession + ` RETURNING a.id,a.name,extract(epoch from s.expires)::bigint`
-		err := a.db.QueryRow(ctx, sql, sid, resume).Scan(&u.ID, &u.Name, &u.Until)
+		sql = `UPDATE sessions s SET seen=now(),expires=CASE WHEN $2 OR s.expires<=now() THEN now()+$3*interval '1 hour' ELSE s.expires END FROM accounts a WHERE s.account=a.id AND ` + currentSession + ` RETURNING a.id,a.name,extract(epoch from s.expires)::bigint`
+		err := a.db.QueryRow(ctx, sql, sid, resume, a.policy().Hours).Scan(&u.ID, &u.Name, &u.Until)
 		return u, err
 	}
 	err := a.db.QueryRow(ctx, sql, sid).Scan(&u.ID, &u.Name, &u.Until)
@@ -73,6 +75,7 @@ func (a *App) account(ctx context.Context, sid string, view, resume bool) (accou
 	}
 	return u, err
 }
+
 func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.Request, c Command, sid string, u account) {
 	if c.Kind == "logout" {
 		tx, e := a.db.Begin(ctx)
@@ -109,12 +112,12 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 	}
 	name := cleanName(c.Name)
 	key := cases.Fold().String(name)
-	if name == "" || utf8.RuneCountInString(c.Pass) < 8 || len(c.Pass) > 128 || strings.TrimSpace(c.Pass) == "" || len(c.Key) > 128 {
+	if name == "" || !validPassword(c.Pass) || len(c.Key) > 128 {
 		fail(w, 400, "玩家名限 1–4 个字符，账号密码至少 8 位且不超过 128 字节")
 		return
 	}
 	reg := c.Kind == "register"
-	if reg && env("REGISTRATION_PAUSED", "") == "1" {
+	if reg && (!a.policy().Registration || env("REGISTRATION_PAUSED", "") == "1") {
 		fail(w, 403, "暂时停止注册，已有账号可正常登录")
 		return
 	}
@@ -136,9 +139,11 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 		fail(w, 429, "验证排队中，请稍后再试")
 		return
 	}
-	var id, stored string
+	var id, stored, replacement string
+	var must bool
+	cfg := a.policy()
 	if reg {
-		if !validHash(strings.TrimSpace(c.Key), a.inviteHash) {
+		if !validHash(strings.TrimSpace(c.Key), cfg.invite) {
 			a.backoff(penalty, true)
 			fail(w, 403, "请核对注册邀请码")
 			return
@@ -146,7 +151,7 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 		stored = hash(c.Pass, token(16))
 		id = token(18)
 	} else {
-		err := a.db.QueryRow(ctx, "SELECT id,verifier FROM accounts WHERE handle=$1", key).Scan(&id, &stored)
+		err := a.db.QueryRow(ctx, "SELECT id,verifier,must_change FROM accounts WHERE handle=$1", key).Scan(&id, &stored, &must)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			dbfail(w, err)
 			return
@@ -159,6 +164,17 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 			fail(w, 403, "玩家名或账号密码不正确")
 			return
 		}
+		if must {
+			if c.NewPass == "" {
+				fail(w, 428, "请先设置自己的新密码")
+				return
+			}
+			if c.NewPass == c.Pass || !validPassword(c.NewPass) {
+				fail(w, 400, "请设置不同的新密码，至少8个字符，不超过128字节")
+				return
+			}
+			replacement = hash(c.NewPass, token(16))
+		}
 	}
 	tx, e := a.db.Begin(ctx)
 	if e != nil {
@@ -167,7 +183,20 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 	}
 	defer tx.Rollback(ctx)
 	if reg {
-		tag, e := tx.Exec(ctx, "INSERT INTO accounts(id,handle,name,verifier) VALUES($1,$2,$3,$4) ON CONFLICT(handle) DO NOTHING", id, key, name, stored)
+		if e = cfg.lockVersion(ctx, tx); errors.Is(e, stale) || !cfg.Registration {
+			fail(w, 409, "注册设置已修改，请重新确认")
+			return
+		} else if e != nil {
+			dbfail(w, e)
+			return
+		}
+	}
+	if _, e = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", id); e != nil {
+		dbfail(w, e)
+		return
+	}
+	if reg {
+		tag, e := tx.Exec(ctx, "INSERT INTO accounts(id,handle,name,verifier,login_name,display_key) VALUES($1,$2,$3,$4,$3,$2) ON CONFLICT DO NOTHING", id, key, name, stored)
 		if e != nil {
 			dbfail(w, e)
 			return
@@ -177,19 +206,47 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 			return
 		}
 	}
-	raw := token(32)
-	// Re-authentication on the original browser can restore a waiting seat.
-	var bound bool
-	if e = tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM members WHERE sid=$1 AND account=$2)", sid, id).Scan(&bound); e != nil {
+	// Recheck the verifier under the same account lock as reset/ban. Always
+	// rotate the browser SID; a revoked browser token must never become valid again.
+	var generation int64
+	e = tx.QueryRow(ctx, `UPDATE accounts a SET last_login_at=now(),verifier=coalesce(nullif($3,''),verifier),
+ must_change=false,credential_version=credential_version+CASE WHEN must_change THEN 1 ELSE 0 END
+ WHERE id=$1 AND verifier=$2 AND `+activeAccount+` RETURNING credential_version`, id, stored, replacement).Scan(&generation)
+	if errors.Is(e, pgx.ErrNoRows) {
+		fail(w, 403, "账号不可用或密码已变化")
+		return
+	}
+	if e != nil {
 		dbfail(w, e)
 		return
 	}
-	if bound {
-		_, e = tx.Exec(ctx, "UPDATE sessions SET seen=now(), expires=now()+interval '24 hours' WHERE sid=$1 AND account=$2", sid, id)
-	} else {
-		_, e = tx.Exec(ctx, "INSERT INTO sessions(sid,account) VALUES($1,$2)", sign(a.pepper, "sid"+raw), id)
+	raw := token(32)
+	next := sign(a.pepper, "sid"+raw)
+	if _, e = tx.Exec(ctx, `INSERT INTO sessions(sid,account,credential_version,expires) VALUES($1,$2,$3,now()+$4*interval '1 hour')`, next, id, generation, cfg.Hours); e != nil {
+		dbfail(w, e)
+		return
 	}
-	if e != nil {
+	var r Room
+	var notify map[string]bool
+	e = tx.QueryRow(ctx, `SELECT doc FROM rooms r JOIN members m ON m.room=r.id WHERE m.sid=$1 AND m.account=$2 FOR UPDATE OF r`, sid, id).Scan(&r)
+	if e == nil {
+		notify = ids(&r)
+		if i := r.seat(sid); i > 0 {
+			r.Members[i-1].Session = next
+			r.Members[i-1].Tab = q.Header.Get("X-Tab")
+			r.Recoveries = sliceRequests(r.Recoveries, sid, i)
+		} else if i := r.spectator(sid); i >= 0 {
+			r.Spectators[i].Session = next
+			r.Spectators[i].Tab = q.Header.Get("X-Tab")
+		} else {
+			fail(w, 409, "席位已变化")
+			return
+		}
+		if e = save(ctx, tx, &r, notify, r.Code); e != nil {
+			dbfail(w, e)
+			return
+		}
+	} else if !errors.Is(e, pgx.ErrNoRows) {
 		dbfail(w, e)
 		return
 	}
@@ -200,14 +257,17 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 	a.mu.Lock()
 	delete(a.limits, penalty)
 	a.mu.Unlock()
-	if !bound {
-		a.setBrowser(w, raw)
+	a.setBrowser(w, raw)
+	if notify != nil {
+		a.broadcast(notify)
 	}
 	reply(w, true)
 }
+
 func (a *App) lobby(ctx context.Context, u account) (hall, error) {
 	return a.hallFor(ctx, u, "")
 }
+
 func (a *App) hallFor(ctx context.Context, u account, invite string) (hall, error) {
 	h := hall{Rooms: []hallRoom{}, People: []hallPlayer{}}
 	rows, e := a.db.Query(ctx, `SELECT r.doc, COALESCE((SELECT m.sid FROM members m WHERE m.room=r.id AND m.account=$1),'') FROM rooms r ORDER BY r.changed DESC`, u.ID)
@@ -236,7 +296,7 @@ func (a *App) hallFor(ctx context.Context, u account, invite string) (hall, erro
 	}
 	rows, e = a.db.Query(ctx, `SELECT a.name,CASE WHEN r.id IS NULL OR (r.doc->>'HostAway'='true' AND r.doc->'Members'->((r.doc->>'Host')::int - 1)->>'Session'=m.sid) THEN '在大厅' WHEN r.doc->>'Phase' IN ('lobby','result') THEN '房间中' ELSE '游戏中' END
  FROM accounts a LEFT JOIN members m ON m.account=a.id LEFT JOIN rooms r ON m.room=r.id
- WHERE EXISTS (SELECT FROM sessions s WHERE s.account=a.id AND s.expires>now() AND s.seen>now()-interval '50 seconds')
+ WHERE EXISTS (SELECT FROM sessions s WHERE s.account=a.id AND s.revoked_at IS NULL AND s.credential_version=a.credential_version AND s.expires>now() AND s.seen>now()-interval '50 seconds')
  ORDER BY (a.id=$1) DESC,a.name`, u.ID)
 	if e != nil {
 		return h, e

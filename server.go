@@ -43,7 +43,7 @@ type App struct {
 	limits                          map[string]limit
 	streams                         map[chan bool]string
 	offline                         map[string]time.Time
-	admin                           adminState
+	admin                           consoleState
 }
 
 func env(k, def string) string {
@@ -244,6 +244,8 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		sid := a.cookie(w, q, true)
 		tab := q.Header.Get("X-Tab")
 		response := map[string]any{"CSRF": sign(a.pepper, "csrf"+sid), "View": nil, "Account": nil}
+		cfg := a.policy()
+		response["Limits"] = object{"Hours": cfg.Hours, "Watchers": cfg.Watchers, "Inherit": cfg.Inherit, "Recycle": cfg.Recycle}
 		u, err := a.account(ctx, sid, true, q.Header.Get("X-Resume") == "1" && len(tab) >= 12)
 		if errors.Is(err, pgx.ErrNoRows) {
 			reply(w, response)
@@ -283,6 +285,10 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			return
 		}
 		response["View"] = v
+		if err := a.playerMessages(ctx, sid, v, response); err != nil {
+			dbfail(w, err)
+			return
+		}
 		if v == nil || v.Parked {
 			h, err := a.hallFor(ctx, u, q.Header.Get("X-Invite"))
 			if err != nil {
@@ -344,7 +350,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 	}
 	if path == "peek" {
 		var room Room
-		e := a.db.QueryRow(ctx, "SELECT doc FROM rooms r JOIN members m ON m.room=r.id WHERE m.sid=$1 AND r.id=$2", sid, c.Room).Scan(&room)
+		e := a.db.QueryRow(ctx, "SELECT doc FROM rooms r JOIN members m ON m.room=r.id WHERE m.sid=$1 AND r.id=$2 AND EXISTS(SELECT FROM sessions WHERE sid=$1 AND revoked_at IS NULL)", sid, c.Room).Scan(&room)
 		i := room.seat(sid)
 		if e != nil || i == 0 || room.Members[i-1].Tab != tab || room.Paused || (room.HostAway && i == room.Host) {
 			fail(w, 403, "请重新核对当前席位")
@@ -370,6 +376,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		fail(w, 429, "请稍后重试")
 		return
 	}
+	cfg := a.policy()
 	var newHash, roomID, prior string
 	entry := c.Kind == "create" || c.Kind == "join" || c.Kind == "recover" || c.Kind == "watch"
 	if entry || c.Kind == "pass" {
@@ -389,8 +396,8 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		}
 		switch c.Kind {
 		case "create", "pass":
-			ok := c.Kind != "create" || validHash(c.Key, a.key)
-			if ok && !validHash(c.Pass, a.key) {
+			ok := c.Kind != "create" || validHash(c.Key, cfg.create)
+			if ok && !validHash(c.Pass, cfg.create) {
 				newHash = hash(c.Pass, token(16))
 			}
 			<-a.slots
@@ -421,16 +428,41 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 	op := sign(sid, c.Op)
 	var r Room
 	var boundSID, boundRoom string
-	if entry {
-		var accountID string
-		if e = tx.QueryRow(ctx, "SELECT account FROM sessions WHERE sid=$1 FOR UPDATE", sid).Scan(&accountID); e != nil || accountID != u.ID {
+	// Serialize the credential check with revocation before taking a room lock.
+	if _, e = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", u.ID); e != nil {
+		dbfail(w, e)
+		return
+	}
+	var restriction string
+	e = tx.QueryRow(ctx, `SELECT CASE WHEN a.ban_until<=now() THEN 'normal' ELSE a.status END,a.name FROM sessions s JOIN accounts a ON s.account=a.id WHERE `+currentSession+` AND a.id=$2 FOR UPDATE OF s`, sid, u.ID).Scan(&restriction, &u.Name)
+	if e != nil {
+		if errors.Is(e, pgx.ErrNoRows) {
 			fail(w, 401, "请重新登录")
-			return
+		} else {
+			dbfail(w, e)
 		}
-		if _, e = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", u.ID); e != nil {
+		return
+	}
+	if entry && (restriction == c.Kind || restriction == "join" && c.Kind == "watch") {
+		fail(w, 403, "账号已被限制此操作")
+		return
+	}
+	if c.Kind == "create" {
+		if _, e = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(5173341221)"); e != nil {
 			dbfail(w, e)
 			return
 		}
+	}
+	if c.Kind == "create" || c.Kind == "pass" {
+		if e = cfg.lockVersion(ctx, tx); errors.Is(e, stale) {
+			fail(w, 409, "建房设置已更改，请重试")
+			return
+		} else if e != nil {
+			dbfail(w, e)
+			return
+		}
+	}
+	if entry {
 		e = tx.QueryRow(ctx, "SELECT sid,room FROM members WHERE account=$1", u.ID).Scan(&boundSID, &boundRoom)
 		if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 			dbfail(w, e)
@@ -461,12 +493,8 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			fail(w, 400, e.Error())
 			return
 		}
-		if _, e = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(5173341221)"); e != nil {
-			dbfail(w, e)
-			return
-		}
 		var paused bool
-		if e = tx.QueryRow(ctx, "SELECT value OR (SELECT count(*) FROM rooms)>=20 FROM settings WHERE name='pause'").Scan(&paused); e != nil {
+		if e = tx.QueryRow(ctx, "SELECT value OR (SELECT count(*) FROM rooms)>=COALESCE((SELECT (options->>'Limit')::int FROM system_config),20) FROM settings WHERE name='pause'").Scan(&paused); e != nil {
 			dbfail(w, e)
 			return
 		}
@@ -482,7 +510,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		if title == "" {
 			title = name + "的圆桌"
 		}
-		r = Room{Title: title, ID: token(18), Host: 1, Config: c.Config, Phase: "lobby", Hash: newHash}
+		r = Room{CreatedAt: time.Now().Unix(), Title: title, ID: token(18), Host: 1, Config: c.Config, Phase: "lobby", Hash: newHash}
 		r.rotate()
 		e = r.join(name, sid, tab)
 	} else {
@@ -510,6 +538,10 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 				return
 			}
 			if c.Kind == "watch" {
+				if len(r.Spectators) >= a.policy().Watchers {
+					fail(w, 409, "观战人数已达上限")
+					return
+				}
 				e = r.watch(name, sid, tab, c.Key)
 				if e == nil {
 					r.Spectators[len(r.Spectators)-1].Account = u.ID
@@ -530,7 +562,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 					fail(w, 409, "此账号没有可找回的玩家席位")
 					return
 				}
-				until := time.Now().Add(2 * time.Minute).Unix()
+				until := time.Now().Add(time.Duration(cfg.Recovery) * time.Second).Unix()
 				r.Recoveries = sliceRequests(r.Recoveries, sid, target)
 				code := fmt.Sprintf("%06d", random(1000000))
 				r.Recoveries = append(r.Recoveries, Recovery{sid, tab, code, target, until})
@@ -558,7 +590,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 						continue
 					}
 					var accountID string
-					err := tx.QueryRow(ctx, `SELECT s.account FROM sessions s WHERE s.sid=$1 AND s.expires>now() AND NOT EXISTS (SELECT FROM members WHERE sid=s.sid)
+					err := tx.QueryRow(ctx, `SELECT s.account FROM sessions s JOIN accounts a ON a.id=s.account WHERE s.sid=$1 AND s.revoked_at IS NULL AND s.credential_version=a.credential_version AND s.expires>now() AND NOT EXISTS (SELECT FROM members WHERE sid=s.sid)
  AND ($2='' OR EXISTS (SELECT FROM members WHERE sid=$2 AND account=s.account))`, req.SID, r.Members[c.Seat-1].Session).Scan(&accountID)
 					if err != nil || r.observed(req.SID, accountID) {
 						fail(w, 409, "换机申请已失效")
@@ -569,7 +601,20 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			if me == 0 {
 				e = r.spectatorAction(sid, tab, c)
 			} else {
+				previous := r.Phase
+				if c.Kind == "close" {
+					if err := logClose(ctx, tx, &r, "host"); err != nil {
+						dbfail(w, err)
+						return
+					}
+				}
 				e = a.manage(&r, me, c, tab, newHash)
+				if e == nil && previous != "result" && r.Phase == "result" {
+					if _, err := tx.Exec(ctx, "INSERT INTO game_completions(room,game) VALUES($1,$2) ON CONFLICT DO NOTHING", r.ID, r.Game); err != nil {
+						dbfail(w, err)
+						return
+					}
+				}
 			}
 		}
 	}

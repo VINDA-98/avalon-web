@@ -4,6 +4,7 @@ import { Castle, RefreshCw } from "lucide-vue-next";
 import Entry from "./Entry.vue";
 import {
   table,
+  bulletins,
   parked,
   initialFailure,
   restoring,
@@ -17,6 +18,7 @@ import { delayed } from "./lazy";
 import { less } from "./ux";
 import { measure } from "./timing";
 
+const dismissed = ref("");
 const Room = delayed(() => import("./App.vue"));
 const entry = ref<InstanceType<typeof Entry>>();
 const atTable = computed(() => !!table.value && !parked.value);
@@ -70,6 +72,18 @@ watch(
 );
 </script>
 <template>
+  <aside
+    v-if="bulletins.length && dismissed !== bulletins.join()"
+    class="broadcast"
+    role="status"
+  >
+    <div>
+      <p v-for="m in bulletins">{{ m }}</p>
+    </div>
+    <button aria-label="收起公告" @click="dismissed = bulletins.join()">
+      知道了
+    </button>
+  </aside>
   <Room v-if="atTable" />
   <main v-else class="court" :class="{ still: less }">
     <button v-if="offline" class="moon-reconnect" @click="sync()">
@@ -99,3 +113,33 @@ watch(
     </div>
   </main>
 </template>
+
+<style scoped>
+.broadcast {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: max(10px, env(safe-area-inset-top));
+  width: min(540px, 94vw);
+  border-radius: 14px;
+  padding: 12px 16px;
+  background: #102344;
+  color: #fff8e2;
+  box-shadow: 0 5px 28px #00153538;
+  z-index: 2400;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.broadcast > div {
+  max-height: 26vh;
+  overflow: auto;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.broadcast button {
+  color: #ffe2a6;
+  font-weight: 600;
+  min-height: 40px;
+}
+</style>

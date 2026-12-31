@@ -1,0 +1,22 @@
+# Optional HTTPS console. Install this file as /etc/nginx/avalon-console.inc.
+# Only the management listener serves these routes.
+location = /admin { return 308 /admin/; }
+location ^~ /admin/ {
+    client_max_body_size 32k;
+    limit_req zone=avalon_login burst=3 nodelay;
+    limit_req zone=avalon_console_requests burst=24 nodelay;
+    limit_req_status 429;
+    # Only the embedded HTML and its assets need their URI prefix removed.
+    rewrite ^/admin/(assets/.*)?$ /$1 break;
+    proxy_pass http://127.0.0.1:18082;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Cookie $avalon_console_cookie;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header Connection "";
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 20s;
+}
