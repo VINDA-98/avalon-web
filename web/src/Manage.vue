@@ -6,7 +6,6 @@ import {
   CellGroup as VanCellGroup,
   Field as VanField,
   Loading as VanLoading,
-  NoticeBar as VanNoticeBar,
   Switch as VanSwitch,
 } from "vant";
 import "vant/es/button/style/index.mjs";
@@ -14,7 +13,6 @@ import "vant/es/cell/style/index.mjs";
 import "vant/es/cell-group/style/index.mjs";
 import "vant/es/field/style/index.mjs";
 import "vant/es/loading/style/index.mjs";
-import "vant/es/notice-bar/style/index.mjs";
 import "vant/es/switch/style/index.mjs";
 import { ref, computed, watch } from "vue";
 import {
@@ -70,6 +68,31 @@ const url = computed(
   () => location.origin + "/#join=" + (t.value?.Invite || ""),
 );
 const lobby = computed(() => t.value?.Phase === "lobby");
+const canClose = computed(() => {
+  const room = t.value;
+  return (
+    !!room &&
+    host.value &&
+    room.Control &&
+    !room.Parked &&
+    (lobby.value || room.Phase === "result")
+  );
+});
+// The server checks the room revision. Never silently confirm a newer snapshot.
+watch(
+  () => t.value?.Rev,
+  () => {
+    if (panel.value === "close" && !busy.value) {
+      hide();
+      toast("房间已更新，请重新确认解散");
+    }
+  },
+);
+function confirmClose() {
+  const room = t.value;
+  if (!room || !canClose.value || busy.value || !connected.value) return;
+  void act("close", { Code: room.Code.slice(-2) });
+}
 const canJoin = computed(
   () =>
     lobby.value &&
@@ -543,30 +566,47 @@ async function copy(s: string) {
         >取消指定</van-button
       >
     </template>
-    <template v-else-if="panel === 'close'">
-      <van-notice-bar
-        wrapable
-        :scrollable="false"
-        text="解散后，所有席位和旧邀请永久失效，无法恢复。"
-      />
-      <van-cell-group inset
-        ><van-field
-          v-model="text"
-          :label="'房号 ' + t.Code"
-          label-width="8em"
-          maxlength="2"
-          placeholder="输入房号末两位"
-          :formatter="(s: string) => s.toUpperCase()"
-          autocomplete="off"
-      /></van-cell-group>
-      <van-button
-        type="danger"
-        class="action self-center"
-        :disabled="text.length !== 2 || !t.Code.endsWith(text)"
-        :loading="busy"
-        @click="act('close', { Code: text })"
-        >永久解散房间</van-button
-      >
+    <template v-else-if="panel === 'close' && canClose">
+      <section class="surface p-4 stack" aria-label="待解散房间">
+        <h3 class="book-title text-lg readable">{{ t.Title }}</h3>
+        <dl class="stack text-sm">
+          <div class="apart">
+            <dt class="muted">房号</dt>
+            <dd class="font-mono text-base font-bold tracking-wider">
+              {{ t.Code }}
+            </dd>
+          </div>
+          <div class="apart">
+            <dt class="muted">房间人数</dt>
+            <dd>
+              {{ t.Members.filter((m) => !m.Left).length }} 名玩家 ·
+              {{ t.Spectators?.length ?? 0 }} 名观战者
+            </dd>
+          </div>
+          <div class="apart">
+            <dt class="muted">游戏状态</dt>
+            <dd class="ocean font-semibold">
+              {{
+                lobby ? (t.Locked ? "等待开始 · 已锁房" : "等待开始") : "已结算"
+              }}
+            </dd>
+          </div>
+        </dl>
+      </section>
+      <p class="rose text-sm leading-6 px-1">
+        所有人将返回大厅，房号和邀请永久失效。解散后无法恢复。
+      </p>
+      <div class="grid grid-cols-2 gap-3">
+        <van-button round :disabled="busy" @click="hide">取消</van-button>
+        <van-button
+          round
+          type="danger"
+          :disabled="!connected || busy"
+          :loading="busy"
+          @click="confirmClose"
+          >确认解散</van-button
+        >
+      </div>
     </template>
     <template v-else-if="panel === 'pass' || panel === 'rename'">
       <van-cell-group inset>

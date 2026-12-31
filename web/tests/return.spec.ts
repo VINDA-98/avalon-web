@@ -111,3 +111,90 @@ test("invites require control, survive QR errors and close on transfer", async (
   await button(page, "取消").tap();
   await expect(page.locator(".room-code")).toBeVisible();
 });
+
+for (const width of [320, 1280]) {
+  test(`host reviews room details and closes without typing at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 600 : 820 });
+    const settled = width > 730;
+    const view = {
+      ID: "room-fixture",
+      Title: "骑士的圆桌",
+      Code: "ABCD3456",
+      Host: 1,
+      Me: 1,
+      Control: true,
+      Stage: 1,
+      Rev: 4,
+      Game: settled ? 1 : 0,
+      Phase: settled ? "result" : "lobby",
+      Winner: settled ? "蓝" : "",
+      Reason: "",
+      Members: Array.from({ length: 5 }, (_, i) => ({
+        Name: "玩家" + (i + 1),
+        Avatar: i + 1,
+        Online: i < 3,
+        Left: settled && i === 4,
+      })),
+      Spectators: [{ Name: "观众", Online: true }],
+      Config: { N: 5, First: 1 },
+      Sizes: [2, 3, 2, 3, 3],
+      Roles: [],
+      History: [],
+    };
+    const writes: Record<string, unknown>[] = [];
+    await page.routeWebSocket("**/api/v1/events", () => {});
+    await page.route("**/api/v1/view", (route) =>
+      route.fulfill({
+        json: {
+          View: writes.length ? null : view,
+          Account: { Name: "玩家1" },
+          Hall: { Rooms: [], People: [] },
+        },
+      }),
+    );
+    await page.route("**/api/v1/action", (route) => {
+      writes.push(route.request().postDataJSON());
+      return route.fulfill({ json: true });
+    });
+    await page.goto(base);
+    await button(page, "返回大厅").tap();
+    await button(page, "解散房间").tap();
+    const preview = page.getByLabel("待解散房间");
+    await expect(preview).toContainText(view.Code);
+    await expect(preview).toContainText(settled ? "已结算" : "等待开始");
+    await expect(preview).toContainText(
+      (settled ? 4 : 5) + " 名玩家 · 1 名观战者",
+    );
+    await expect(page.locator(".sheet input")).toHaveCount(0);
+    await button(page, "取消").tap();
+    await expect(preview).toHaveCount(0);
+    const open = async () => {
+      await button(page, "房间管理").tap();
+      await button(page, "永久解散房间").tap();
+      await expect(preview).toContainText(view.Code);
+    };
+    await open();
+    view.Code = "NEWR6789";
+    view.Rev++;
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(preview).toHaveCount(0);
+    expect(writes).toHaveLength(0);
+    await open();
+    await expect(button(page, "确认解散")).toBeInViewport();
+    expect(
+      await preview.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await button(page, "确认解散").tap();
+    await expect(page.locator(".hallbody")).toBeVisible();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      Kind: "close",
+      Room: view.ID,
+      Rev: view.Rev,
+      Stage: view.Stage,
+      Code: "89",
+    });
+  });
+}

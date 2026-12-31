@@ -585,14 +585,24 @@ for (const early of [true, false])
           await closeSheet(host);
           await expect(select(pages[1], "观战 0 人")).toBeVisible();
         }
+        await click(host, "返回大厅");
+        await confirm(host, "解散房间");
+        const preview = host.getByLabel("待解散房间");
+        await expect(preview).toContainText("已结算");
+        await expect(preview).toContainText(code);
+        await expect(preview).toContainText("8 名玩家");
+        await expect(host.locator(".sheet input")).toHaveCount(0);
+        await confirm(host, "取消");
         await click(host, "再战一局");
         await confirm(host, "再来一局");
         await expect(host.locator(".rail h2")).toHaveText("等待入座");
         await expect(host.locator("#screen")).toContainText("已锁房");
         await click(host, "房间管理");
         await confirm(host, "永久解散房间");
-        await host.locator(".sheet input").fill(code.slice(-2));
-        await confirm(host, "永久解散房间");
+        await expect(preview).toContainText("等待开始 · 已锁房");
+        await expect(preview).toContainText(code);
+        await expect(host.locator(".sheet input")).toHaveCount(0);
+        await confirm(host, "确认解散");
         await Promise.all(
           pages.map((p) =>
             expect(p.locator(".hallbody")).toBeVisible({ timeout: 7000 }),
