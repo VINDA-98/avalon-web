@@ -35,6 +35,7 @@ async function mediaStatus(page: Page, room: string, otherTab = false) {
 test("only seated players load the recording, and each track can play alone", async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   let downloads = 0;
   page.on("response", (r) => {
     if (r.headers()["content-type"]?.startsWith("application/octet-stream"))
@@ -135,6 +136,26 @@ test("only seated players load the recording, and each track can play alone", as
     allowDownload();
     await expect.poll(tracks).toEqual([cues.swap[1], cues.swap[3]]);
     await sample.tap();
+    // Vite can append HMR timestamps. Use the same player instance as the UI.
+    const loadedModule = (path: string) =>
+      page.evaluate((path) => {
+        const entry = performance
+          .getEntriesByType("resource")
+          .find((r) => new URL(r.name).pathname === path);
+        if (!entry) throw Error("页面没有加载 " + path);
+        return entry.name;
+      }, path);
+    const cached = async () =>
+      page.evaluate(
+        async (url) => {
+          const { cacheState } = await import(url);
+          return cacheState.count;
+        },
+        await loadedModule("/src/recordings.ts"),
+      );
+    // Muting both channels cancels an in-flight pack. Finish the simulated
+    // 429 retry before testing mute so its request count is deterministic.
+    await expect.poll(cached, { timeout: 12_000 }).toBe(5);
     await toggle("中文主持");
     await sample.tap();
     await expect.poll(tracks).toHaveLength(3);
@@ -146,22 +167,16 @@ test("only seated players load the recording, and each track can play alone", as
     await sample.tap();
     await expect.poll(tracks).toHaveLength(4);
     expect((await tracks()).at(-1)).toBe(cues.swap[3]);
+    // Stop the short sample before waiting for unrelated network transfers.
+    // A tap after natural completion would start a second sample.
+    await sample.tap();
+    await expect(sample).toHaveAttribute("aria-pressed", "false");
     await expect.poll(() => downloads).toBe(5);
     await expect.poll(() => images).toBe(2);
     await expect(page.locator(".wheel[data-loaded=true]")).toBeVisible();
-    await sample.tap();
     await toggle("场景音效");
     // A ballot supersedes the invitation. A quick inspection and handoff
     // must keep both earcons and the recorded handoff, then play the swap.
-    // Vite can append HMR timestamps. Use the same player instance as the UI.
-    const loadedModule = (path: string) =>
-      page.evaluate((path) => {
-        const entry = performance
-          .getEntriesByType("resource")
-          .find((r) => new URL(r.name).pathname === path);
-        if (!entry) throw Error("页面没有加载 " + path);
-        return entry.name;
-      }, path);
     const audioURL = await loadedModule("/src/audio.ts");
     const run = async (ids: string[]) =>
       page.evaluate(
@@ -269,14 +284,6 @@ test("only seated players load the recording, and each track can play alone", as
           clips[i - 1].at + clips[i - 1].len - 0.001,
         );
     }
-    const cached = async () =>
-      page.evaluate(
-        async (url) => {
-          const { cacheState } = await import(url);
-          return cacheState.count;
-        },
-        await loadedModule("/src/recordings.ts"),
-      );
     await expect.poll(cached).toBe(5);
     expect(resultRequests).toBe(2);
     const refreshed = page.waitForResponse(
