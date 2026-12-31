@@ -249,10 +249,26 @@ function prepare(gesture = false) {
         decoded.value = true;
         sound.buffering = false;
         measure("ready", started, { packs: 2 });
-        // Reserve the first idle window for arrivals and the room bundle.
-        // get() still services a real cue immediately, sharing any pending work.
-        if (table.value?.Phase === "lobby" && performance.now() - started > 900)
-          await new Promise((resolve) => setTimeout(resolve, 1800));
+        // A/B are enough for the opening. Fast delivery of these two to the
+        // host alone does not mean the seven guests have downloaded the board.
+        // A requested cue always bypasses this background-only wait.
+        const currentPhase = () => table.value?.Phase;
+        if (currentPhase() === "lobby" && cacheState.count < 5) {
+          const slow =
+            (performance.getEntriesByName("avalon.interactive")[0]?.duration ??
+              0) > 1400;
+          await new Promise<void>((resolve) => {
+            const end = () => {
+              clearTimeout(timer);
+              unwatch();
+              resolve();
+            };
+            const timer = setTimeout(end, slow ? 16000 : 3200);
+            const unwatch = watch(() => table.value?.Phase, end);
+          });
+          if (current === session && currentPhase() === "deal")
+            await new Promise((resolve) => setTimeout(resolve, 1400));
+        }
         if (current === session) await current.background();
       } catch {
         if (current !== session) return;

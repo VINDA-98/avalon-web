@@ -355,8 +355,23 @@ function receive(r: Table, source: "stream" | "action", entering = false) {
   const start = performance.now();
   applyTable(r, { Account: account.value });
   measure(source, start, { phase: r.Phase, rev: r.Rev });
-  // Pull room announcements independently of the entrance path.
-  if (!current) void sync();
+  // The command already returned a complete seat. Give the board and
+  // stream handshake priority over the first optional bulletin read.
+  if (!current) {
+    const entered = Date.now();
+    setTimeout(
+      () => {
+        if (
+          table.value?.ID === r.ID &&
+          last < entered &&
+          !reading &&
+          connected.value
+        )
+          void sync();
+      },
+      3200 + r.Me * 140,
+    );
+  }
   return true;
 }
 function openWS() {

@@ -125,7 +125,7 @@ function scene(name: string, url: string) {
       performance.getEntriesByName("avalon.interactive")[0]?.duration ?? 0;
     const delay =
       name === "castle" && cost > 1400
-        ? 6500 + Math.random() * 2200
+        ? 8200 + Math.random() * 3100
         : afterSession && cost > 1400
           ? 1650 + Math.random() * 750
           : 350 + Math.random() * 450;

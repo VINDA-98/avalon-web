@@ -24,7 +24,7 @@ import "virtual:uno.css";
 import Board from "./Board.vue";
 const WatchBoard = delayed(() => import("./WatchBoard.vue"));
 import { portraits, roundArt } from "./artwork";
-import Rules from "./Rules.vue";
+const Rules = delayed(() => import("./Rules.vue"));
 import Manage from "./Manage.vue";
 const History = delayed(() => import("./History.vue"));
 const Player = delayed(() => import("./Player.vue"));
