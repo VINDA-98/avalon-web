@@ -1,3 +1,19 @@
+# A short burst of simultaneous visitors can crowd out TLS and session reads.
+# The worker pool's active connection count is only a pressure signal. Only
+# first-screen files on this host are paced. Never rate-limit API/WS or audio.
+map $connections_active $avalon_boot_rate {
+    default 10k;
+    ~^[0-4]$ 0;
+}
+map $uri $avalon_text_rate {
+    default 0;
+    ~^/assets/(main|vue)-[^/]+\.(js|css) $avalon_boot_rate;
+}
+map $connections_active $avalon_cover_rate {
+    default 38k;
+    ~^[0-3]$ 0;
+    ~^[4-6]$ 72k;
+}
 # This include runs in the http context. Only the Avalon vhost uses these variables.
 map $http_accept_encoding $avalon_variant {
     default "";
@@ -58,12 +74,18 @@ server {
         gzip_comp_level 4;
         gzip_types application/javascript text/javascript text/css;
         try_files $uri =404;
+        location ~ ^/assets/duel-[^/]+\.webp$ {
+            limit_rate $avalon_cover_rate;
+            try_files $uri =404;
+        }
         location ~ \.js$ {
+            limit_rate $avalon_text_rate;
             gzip off;
             types { application/javascript js br gz; }
             try_files $uri$avalon_variant $uri =404;
         }
         location ~ \.css$ {
+            limit_rate $avalon_text_rate;
             gzip off;
             types { text/css css br gz; }
             try_files $uri$avalon_variant $uri =404;
