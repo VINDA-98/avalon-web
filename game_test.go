@@ -200,3 +200,61 @@ func TestAbsentSeatOnlyShowsPresenceOfTeamBallot(t *testing.T) {
 		t.Fatal("clear the indicator on reconnect")
 	}
 }
+
+func TestPendingConfirmationsAreStageScoped(t *testing.T) {
+	a := &App{}
+	r := sample()
+	r.Host = 1
+	r.Members[0].Session = "player"
+	r.Members[0].Tab = "controlling-tab"
+	for _, phase := range []string{"deal", "early"} {
+		r.next(phase)
+		// A private read is not an acknowledgement. Both confirmation
+		// stages must start over, independent of lobby readiness.
+		r.Members[5].Ready = true
+		_ = r.private(6)
+		full := a.project(&r, 1, r.Members[0].Tab)
+		if !slices.Equal(full.PendingConfirmations, []int{1, 2, 3, 4, 5, 6, 7, 8}) {
+			t.Fatal("incorrect initial roster", full.PendingConfirmations)
+		}
+		for _, seat := range []int{8, 3, 1, 5, 7, 2} {
+			do(t, &r, seat, Command{Kind: phase})
+		}
+		want := []int{4, 6}
+		frame := a.playerFrame(&r, r.Members[0].Session, r.Members[0].Tab)
+		if frame == nil || !slices.Equal(frame.View.PendingConfirmations, want) {
+			t.Fatal("missing player update")
+		}
+		for _, me := range []int{0, 1, 4, 6} {
+			v := a.view(&r, me, true)
+			if v.Count != 6 || !slices.Equal(v.PendingConfirmations, want) || v.Done != (me == 1) {
+				t.Fatalf("%s wrong progress for seat %d", phase, me)
+			}
+			if me != 0 && (v.Assailant != 0 || v.Members[5].Role != "" || v.Members[5].Color != "") {
+				t.Fatal("public confirmation leaked private information")
+			}
+		}
+		do(t, &r, 6, Command{Kind: phase})
+		if !slices.Equal(a.view(&r, 1, true).PendingConfirmations, []int{4}) {
+			t.Fatal("did not remove confirmed seat")
+		}
+		do(t, &r, 4, Command{Kind: phase})
+		if r.Phase != "propose" || len(a.view(&r, 1, true).PendingConfirmations) > 0 {
+			t.Fatal("stale pending list after last confirmation")
+		}
+	}
+	r.next("early")
+	do(t, &r, 6, Command{Kind: "early", Value: true})
+	if r.Phase != "kill" || len(a.view(&r, 1, true).PendingConfirmations) > 0 {
+		t.Fatal("early assassination must immediately end confirmation")
+	}
+	for _, phase := range []string{"lobby", "vote", "mission", "lady", "read", "result"} {
+		r.next(phase)
+		r.Checks = []Reading{{From: 1, To: 2}}
+		r.Votes[1] = false
+		b, err := json.Marshal(a.view(&r, 2, true))
+		if err != nil || strings.Contains(string(b), "PendingConfirmations") {
+			t.Fatalf("unexpected public roster during %s", phase)
+		}
+	}
+}

@@ -46,6 +46,7 @@ import HouseMark from "./HouseMark.vue";
 import Ornament from "./Ornament.vue";
 import Medallion from "./Medallion.vue";
 import Endgame from "./Endgame.vue";
+import ConfirmationProgress from "./ConfirmationProgress.vue";
 import { position } from "./seating";
 import { DoorOpen, Swords } from "lucide-vue-next";
 import preview from "./table-preview.webp";
@@ -160,6 +161,25 @@ const observer = computed(
     (k.value === "mission" && !s.value.team.includes(me.value)),
 );
 const waiting = computed(() => !recap.value && t.value.Done);
+const confirming = computed(
+  () =>
+    connected.value &&
+    !t.value.Paused &&
+    (k.value === "deal" || k.value === "early"),
+);
+function confirmed(n: number) {
+  const pending = t.value.PendingConfirmations;
+  if (confirming.value && pending && !vacant(n)) return !pending.includes(n);
+}
+function seatCheck(n: number) {
+  if (!lobby.value) return confirmed(n);
+  const m = t.value.Members[n - 1];
+  return m?.Online ? m.Ready : undefined;
+}
+function seatStatus(n: number) {
+  const done = confirmed(n);
+  return done === undefined ? readiness(n) : done ? "已确认" : "待确认";
+}
 const capacity = computed(() => (k.value === "propose" ? need.value : 1));
 const picks = draft;
 watch(
@@ -294,6 +314,7 @@ const heading = computed(() => {
   if (!t.value.Control) return "继续这局？";
   if (t.value.Paused) return "对局已暂停";
   if (sending.value) return verifying.value ? "正在核对" : "正在送达";
+  if (k.value === "deal" && guest.value) return "等待确认";
   if (waiting.value)
     return k.value === "vote"
       ? "已表决"
@@ -399,6 +420,8 @@ const line = computed(() => {
   if (!r.Control) return "当前仅可旁观";
   if (r.Paused) return r.AdminPaused ? "等待管理员恢复" : "等待房主恢复";
   if (sending.value) return "请勿重复提交";
+  if (k.value === "deal" && confirming.value)
+    return waiting.value || guest.value ? "等待其他玩家" : "还需确认身份";
   if (guest.value && ["deal", "vote", "mission", "early"].includes(k.value))
     return (
       "已收 " +
@@ -473,6 +496,7 @@ const helper = computed(() => {
       ? "出征　" + list(s.value.team)
       : "只读观战 · 请勿向玩家展示身份";
   if (sending.value) return "正在确认服务器是否收到你的选择";
+  if (waiting.value && confirming.value) return "全员确认后自动继续";
   if (waiting.value) return "正在等待其他玩家";
   if (seatAlert.value) return seatAlert.value;
   switch (k.value) {
@@ -638,7 +662,8 @@ function description(n: number) {
     !lobby.value && !finished.value && n === holder.value && quest.value <= 4
       ? "湖中女神"
       : "",
-    readiness(n) || connectionLabel(n),
+    seatStatus(n),
+    !lobby.value && connectionLabel(n),
     active.value.includes(n) ? "队员" : "",
     k.value === "ballot" ? (last.value?.yes.includes(n) ? "赞成" : "反对") : "",
     finished.value ? role(n) + "，最终" + (red(n) ? "红" : "蓝") + "方" : "",
@@ -1038,7 +1063,12 @@ watch(
           >
             {{ k === "swap" ? journeyTitle : heading }}
           </h2>
-          <p class="sub" :class="{ transfer: k === 'read' }" role="status">
+          <p
+            v-if="!confirming"
+            class="sub"
+            :class="{ transfer: k === 'read' }"
+            role="status"
+          >
             {{
               k === "swap"
                 ? "第 " + q + " 次任务前 · 两位兰斯洛特交换阵营"
@@ -1061,9 +1091,7 @@ watch(
             <span class="blue">蓝方 {{ s.blue }}</span> ✦
             <span class="red">{{ s.red }} 红方</span>
           </div>
-          <p v-else-if="k === 'early'" class="prose">
-            已确认　{{ t.Count }} / {{ seats }}
-          </p>
+          <ConfirmationProgress v-else-if="confirming" :table="t" />
         </div>
         <template v-else>
           <h1 :class="{ roomTitle: lobby }">
@@ -1077,7 +1105,8 @@ watch(
                     : journeyTitle
             }}
           </h1>
-          <p class="sub phaseHelp">
+          <ConfirmationProgress v-if="confirming" :table="t" on-dial />
+          <p v-else class="sub phaseHelp">
             <template v-if="lobby"
               >{{ seats }} 人局 · {{ extensions }}</template
             >
@@ -1113,7 +1142,7 @@ watch(
             :class="{
               kill: k === 'kill',
               lady: k === 'lady',
-              wait: lobby,
+              wait: lobby || confirming,
               team: k === 'propose',
             }"
           >
@@ -1172,8 +1201,7 @@ watch(
                 vacant: vacant(n),
                 away: !!connectionLabel(n),
                 reconnecting: n === me && !connected,
-                prepared:
-                  lobby && t.Members[n - 1]?.Ready && t.Members[n - 1]?.Online,
+                prepared: seatCheck(n) === true,
                 picked: active.includes(n),
                 self: n === me,
                 excluded: picking && forbidden(n),
@@ -1217,16 +1245,18 @@ watch(
                     :is="k === 'kill' ? Crosshair : k === 'lady' ? Eye : Flag"
                 /></i>
                 <i
-                  v-else-if="lobby && t.Members[n - 1]?.Online"
+                  v-else-if="seatCheck(n) !== undefined"
                   class="pin ready-pin"
                   aria-hidden="true"
                 >
-                  <component :is="t.Members[n - 1].Ready ? Check : Clock3" />
+                  <component :is="seatCheck(n) ? Check : Clock3" />
                 </i>
                 <i v-if="connectionLabel(n)" class="offline" aria-hidden="true"
                   ><component
                     :is="n === me && !connected ? RefreshCw : WifiOff"
-                  />{{ connectionLabel(n) }}</i
+                  /><template v-if="!confirming">{{
+                    connectionLabel(n)
+                  }}</template></i
                 >
               </span>
               <span class="who"
@@ -1235,9 +1265,11 @@ watch(
                   v-if="n === me && (t.Members[n - 1]?.Name.length || 0) <= 2"
                 >
                   · 我</em
-                ><small v-if="lobby && !vacant(n)" class="seat-status">{{
-                  readiness(n)
-                }}</small></span
+                ><small v-if="seatStatus(n)" class="seat-status"
+                  ><template v-if="confirming && connectionLabel(n)"
+                    >{{ connectionLabel(n) }} · </template
+                  >{{ seatStatus(n) }}</small
+                ></span
               >
             </button>
           </div>
@@ -1589,7 +1621,8 @@ watch(
             </div>
             <b>查看身份牌</b>
           </button>
-          <small class="helper">请遮住屏幕，独自查看</small>
+          <small class="helper">请遮住屏幕，独自查看并确认</small>
+          <ConfirmationProgress v-if="confirming" :table="t" />
         </template>
         <small
           v-if="host && pendingDelivery.length"

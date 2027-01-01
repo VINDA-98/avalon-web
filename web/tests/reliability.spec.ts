@@ -774,3 +774,38 @@ test("assassin recognises named allies but not a replacement red Lancelot", asyn
     await expect(page.locator(".recognition")).toHaveCount(0);
   }
 });
+
+test("round confirmation follows offline seats, reconnects and the next phase", async ({
+  page,
+}) => {
+  const members = Array.from({ length: 8 }, (_, i) => ({
+    Name: "玩家" + (i + 1),
+    Avatar: i + 1,
+    Online: i !== 6,
+  }));
+  const { update, actions } = await fixture(page, {
+    Members: members,
+    Count: 6,
+    PendingConfirmations: [2, 7],
+  });
+  const progress = page.locator(".confirm-progress");
+  const pending = progress.getByRole("listitem");
+  await expect(pending).toHaveCount(2);
+  await expect(pending.first()).toContainText("我");
+  await expect(pending.last()).toContainText("玩家7");
+  await expect(pending.last()).toContainText("离线");
+  await update({ Rev: 2, Count: 7, PendingConfirmations: [7], Done: true });
+  await expect(pending).toHaveCount(1);
+  await expect(progress).toContainText("7 号");
+  await expect(progress).not.toContainText("玩家2");
+  await expect(progress).not.toContainText("刺客");
+  await update({
+    Rev: 3,
+    Members: members.map((m) => ({ ...m, Online: true })),
+  });
+  await expect(progress).not.toContainText("离线");
+  await expect(progress).toContainText("待确认 1 人");
+  await update({ Phase: "propose", Stage: 14, Rev: 4, Quest: 3, Done: false });
+  await expect(progress).toHaveCount(0);
+  expect(actions).toEqual([]);
+});

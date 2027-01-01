@@ -529,3 +529,48 @@
     margin-bottom: 1px;
   }
 }
+
+/* Keep all ten acknowledgements in view on short phones. */
+.world.p-deal .board .confirm-progress {
+  margin-block: 6px;
+}
+.world.p-deal .board .orbit.wait {
+  width: min(90vw, 49svh, 520px);
+  margin-block: clamp(20px, 3svh, 40px) clamp(36px, 5svh, 60px);
+}
+.world.p-early .board .sigil {
+  margin-bottom: clamp(12px, 3svh, 34px);
+}
+@media (max-height: 720px) {
+  .world .dawn .back {
+    min-height: 40svh;
+    margin-block: 10px;
+    gap: 12px;
+  }
+  .world .dawn .back .sigil,
+  .world.p-early .board .sigil {
+    width: min(40vw, 25svh);
+  }
+  .world.p-early .special {
+    padding-bottom: 3px;
+  }
+  .world.p-deal .board .orbit.wait {
+    width: min(90vw, 44svh);
+    margin-block: 14px 28px;
+  }
+  .world.p-deal .board .helper {
+    margin-block: 1px;
+  }
+}
+.world.game.p-deal .wait .chair.away .offline {
+  left: -5px;
+  top: -3px;
+  transform: none;
+  border-radius: 50%;
+  padding: 2px;
+}
+.world.p-deal .wait .chair.away .seat-status {
+  font-size: clamp(10px, 3cqw, 13px);
+  color: #ffdb96;
+  letter-spacing: 0;
+}

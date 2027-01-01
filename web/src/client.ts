@@ -146,6 +146,7 @@ export type Table = {
   Roles: string[];
   Plan: boolean[] | null;
   Members: Member[];
+  PendingConfirmations?: number[];
   SeatRequest?: { ID: string; From: number; To: number; Remaining: number };
   History: RecordItem[] | null;
 };

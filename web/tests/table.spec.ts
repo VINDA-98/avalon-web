@@ -257,21 +257,42 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
             .poll(() => host.evaluate(() => (window as any).metrics.sounds))
             .toBeGreaterThanOrEqual(3);
         await expect(host.locator(".card b")).toHaveCount(0);
+        await expect(
+          host.getByRole("list", { name: "待确认玩家" }).locator("li"),
+        ).toHaveCount(8);
+        const lastPlayer = pages[6];
+        const lastSeat = views[6].Me;
+        const lastMember = views[6].Members[lastSeat - 1];
         await Promise.all(
-          pages.map(async (p) => {
-            await click(p, "查看身份牌");
-            await expect(p.locator(".card b")).not.toBeEmpty();
-            if (p === host) {
-              await p.getByRole("dialog").getByLabel("关闭").hover();
-              await p.screenshot({
-                path:
-                  (process.env.AVALON_QA_DIR || test.info().outputDir) +
-                  "/identity.png",
-              });
-            }
-            await confirm(p, "确认身份");
-          }),
+          pages
+            .filter((p) => p !== lastPlayer)
+            .map(async (p) => {
+              await click(p, "查看身份牌");
+              await expect(p.locator(".card b")).not.toBeEmpty();
+              if (p === host) {
+                await p.getByRole("dialog").getByLabel("关闭").hover();
+                await p.screenshot({
+                  path:
+                    (process.env.AVALON_QA_DIR || test.info().outputDir) +
+                    "/identity.png",
+                });
+              }
+              await confirm(p, "确认身份");
+            }),
         );
+        const pending = host
+          .getByRole("list", { name: "待确认玩家" })
+          .locator("li");
+        await expect(pending).toHaveCount(1);
+        await expect(pending).toContainText(lastSeat + " 号");
+        await expect(pending).toContainText(lastMember.Name);
+        await expect(lastPlayer.locator(".confirm-count")).toContainText(
+          "待确认 1 人",
+        );
+        await click(lastPlayer, "查看身份牌");
+        await expect(lastPlayer.locator(".card b")).not.toBeEmpty();
+        await expect(pending).toHaveCount(1);
+        await confirm(lastPlayer, "确认身份");
         await expect(host.locator(".p-propose")).toBeVisible({ timeout: 9000 });
         if (mode === "abort") {
           await click(host, "房间管理");
@@ -603,6 +624,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         };
         await lady();
         await expect(host.locator(".spell h2")).toHaveText("回合确认");
+        await expect(host.locator(".confirm-progress li")).toHaveCount(8);
         await Promise.all(
           pages.map((p) => expect(p.getByText("发动提前刺杀")).toHaveCount(0)),
         );

@@ -26,6 +26,7 @@ type seatInvitation struct {
 	Remaining int64
 }
 type View struct {
+	PendingConfirmations                                                                                                             []int           `json:",omitempty"`
 	SeatRequest                                                                                                                      *seatInvitation `json:",omitempty"`
 	AdminPaused                                                                                                                      bool            `json:",omitempty"`
 	Speaker                                                                                                                          int
@@ -90,6 +91,13 @@ func (a *App) view(r *Room, me int, control bool) View {
 			continue
 		}
 		m := MemberView{Name: p.Name, Avatar: p.Avatar, Ready: p.Ready, Online: a.online(p.Session, a.policy().Offline)}
+		// Only these two phases ask every player for an acknowledgement.
+		// Delivery receipts, opening a card and spectator seats do not count.
+		if r.Phase == "deal" || r.Phase == "early" {
+			if _, confirmed := r.Votes[j+1]; !confirmed {
+				v.PendingConfirmations = append(v.PendingConfirmations, j+1)
+			}
+		}
 		// Only explain an absent seat during a public team vote. Never project
 		// the direction, a private decision or individual mission participation.
 		if r.Phase == "vote" && !m.Online {
