@@ -44,6 +44,7 @@ test("invite, login, refreshed session and private fields", async ({
   await button(p, "创建房间").tap();
   const key = p.getByPlaceholder("房主专用");
   await key.fill(pass);
+  await p.getByRole("switch", { name: "使用默认密码" }).click();
   await p.getByPlaceholder("单独设置").fill(pass);
   await button(p, "显示密码").first().tap();
   await expect(key).toHaveAttribute("type", "text");

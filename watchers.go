@@ -2,10 +2,8 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
-	"time"
 )
 
 // Spectators share the session binding and notifications, never a numbered seat.
@@ -24,20 +22,27 @@ func (r *Room) watchingName(name string) bool {
 	return slices.ContainsFunc(r.Spectators, func(p Spectator) bool { return strings.EqualFold(p.Name, name) })
 }
 
-// Older room snapshots have no explicit switch but may have a seat or live invite.
+type WatchBlock struct{ Name, Account string }
+
 func (r *Room) watchEnabled() bool {
-	return r.WatchEnabled || len(r.Spectators) > 0 || (r.WatchCode != "" && r.WatchUntil > time.Now().Unix())
+	return r.WatchEnabled || len(r.Spectators) > 0
 }
-func (r *Room) revokeCode() {
-	r.WatchCode = ""
-	r.WatchUntil = 0
+func (r *Room) blockSpectator(i int) {
+	p := r.Spectators[i]
+	if p.Account != "" {
+		r.BlockedWatch = append(r.BlockedWatch, WatchBlock{p.Name, p.Account})
+	}
+	r.removeSpectator(i)
 }
-func (r *Room) watch(name, sid, tab, code string) error {
+func (r *Room) watch(name, sid, tab, account string) error {
+	if !r.watchEnabled() || account == "" {
+		return errors.New("房主尚未开启观战")
+	}
+	if slices.ContainsFunc(r.BlockedWatch, func(b WatchBlock) bool { return b.Account == account }) {
+		return errors.New("本局已被移出观战，请联系房主解除限制")
+	}
 	if len(r.Spectators) >= maxSpectators {
 		return errors.New("两个上帝位均已入座")
-	}
-	if r.WatchCode == "" || r.WatchCode != code || r.WatchUntil <= time.Now().Unix() {
-		return errors.New("观战码无效或已过期，请向房主索取新码")
 	}
 	if name == "" || r.named(name) > 0 || r.watchingName(name) {
 		return errors.New("本桌已有相同昵称，请先在大厅「我的账号」修改昵称")
@@ -45,8 +50,7 @@ func (r *Room) watch(name, sid, tab, code string) error {
 	if r.seat(sid) != 0 || r.spectator(sid) >= 0 {
 		return illegal
 	}
-	r.revokeCode()
-	r.Spectators = append(r.Spectators, Spectator{Name: name, Session: sid, Tab: tab})
+	r.Spectators = append(r.Spectators, Spectator{Name: name, Session: sid, Tab: tab, Account: account})
 	return nil
 }
 
@@ -56,32 +60,21 @@ func (r *Room) manageSpectators(c Command) error {
 	case "watchMode":
 		r.WatchEnabled = c.Value
 		if !c.Value {
-			r.revokeCode()
 			for len(r.Spectators) > 0 {
 				r.removeSpectator(len(r.Spectators) - 1)
 			}
 		}
-	case "watchCode":
-		if !c.Value {
-			r.revokeCode()
-			return nil
-		}
-		if !r.watchEnabled() {
-			return errors.New("请先开启观战")
-		}
-		if len(r.Spectators) >= maxSpectators {
+	case "allowSpectator":
+		if c.Seat < 1 || c.Seat > len(r.BlockedWatch) || r.BlockedWatch[c.Seat-1].Name != c.Name {
 			return illegal
 		}
-		r.WatchEnabled = true
-		r.WatchCode = fmt.Sprintf("%06d", random(1000000))
-		r.WatchUntil = time.Now().Add(2 * time.Minute).Unix()
+		r.BlockedWatch = slices.Delete(r.BlockedWatch, c.Seat-1, c.Seat)
 	case "removeSpectator":
 		i := slices.IndexFunc(r.Spectators, func(p Spectator) bool { return p.Name == c.Name })
 		if i < 0 {
 			return illegal
 		}
-		r.removeSpectator(i)
-		r.revokeCode()
+		r.blockSpectator(i)
 	default:
 		return illegal
 	}

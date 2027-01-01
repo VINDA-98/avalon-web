@@ -35,6 +35,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   save: [cfg: Config, pending: Partial<Preferences>];
 }>();
+import HuntMode from "./HuntMode.vue";
 const cfg = ref({ ...props.initial });
 // Remember only choices suspended by a resize. A cancelled draft never commits them.
 const pending = ref<Partial<Preferences>>({ ...props.pending });
@@ -102,9 +103,11 @@ const recommendedName = computed(
 );
 function applyPreset(standard = false) {
   const { N, First } = cfg.value;
+  const hunt = cfg.value.Hunt;
   cfg.value = standard
     ? { ...preset, N, First, Twins: false, Lady: false, Early: false }
     : { ...recommendation.value };
+  cfg.value.Hunt = hunt;
   pending.value = {};
   note.value = "";
 }
@@ -211,7 +214,7 @@ function setFirst(i: number) {
         }}</span
       ><i class="toggle" :aria-checked="cfg[k]"></i>
     </button>
-    <slot />
+    <HuntMode v-model="cfg.Hunt" /><slot />
     <small v-if="small">双兰和湖中女神需 7 人以上</small>
     <details>
       <summary>首任队长与角色 · 蓝 {{ cfg.N - red }} / 红 {{ red }}</summary>
@@ -328,6 +331,7 @@ function setFirst(i: number) {
       {{ note ? note + "。" : ""
       }}{{ small ? "双兰和湖中女神需 7 人起，当前已关闭。" : "" }}
     </p>
+    <HuntMode v-model="cfg.Hunt" />
     <div v-for="g in groups" :key="g.label">
       <div class="apart mb-2 px-1">
         <b>{{ g.label }}</b><small class="muted" v-if="g.label === '角色配置'"

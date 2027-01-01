@@ -344,7 +344,7 @@ const kinds: Record<string, string> = {
               '更换房号',
               {},
               true,
-              '原房号、旧邀请、观战码和未确认的换机请求将失效。保留当前席位和进度。',
+              '原房号、旧邀请、未确认的换机请求将失效。保留当前席位和进度。',
             )
           "
         >
@@ -358,7 +358,7 @@ const kinds: Record<string, string> = {
               { Value: lock },
               true,
               (lock ? '同时锁房并更换房号，旧邀请失效。' : '') +
-                '保留原有席位，观战码和未确认的换机请求失效。',
+                '保留原有席位，未确认的换机请求失效。',
             )
           "
         >
@@ -415,7 +415,7 @@ const kinds: Record<string, string> = {
                     (i + 1) +
                     ' 号 ' +
                     s.Name +
-                    '。观战码和未确认的换机请求将失效。',
+                    '。未确认的换机请求将失效。',
                 )
               "
             >
@@ -451,7 +451,7 @@ const kinds: Record<string, string> = {
                 '移除观战者',
                 { Seat: i + 1 },
                 true,
-                '将移除观战者 · ' + s.Name + '，现有观战码将失效。',
+                '将移除观战者 · ' + s.Name + '，本局不可重新加入。',
               )
             "
           >
@@ -467,24 +467,12 @@ const kinds: Record<string, string> = {
                 { Value: !r.WatchEnabled },
                 r.WatchEnabled,
                 r.WatchEnabled
-                  ? '将移除全部观战者，并作废观战码。'
-                  : '房主可以生成观战码并邀请观战者。',
+                  ? '将移除全部观战者。'
+                  : '允许凭房间密码只读观战。',
               )
             "
           >
-            {{ r.WatchEnabled ? "关闭观战" : "开启观战" }}</button><button
-            v-if="r.WatchEnabled"
-            @click="
-              change(
-                'revoke-watch',
-                '撤销观战码',
-                {},
-                false,
-                '现有观战码将失效，已加入的观战者可以继续观战。',
-              )
-            "
-          >
-            撤销观战码
+            {{ r.WatchEnabled ? "关闭观战" : "开启观战" }}
           </button>
         </div>
       </section>

@@ -101,7 +101,7 @@ for (const dark of [true, false]) {
     });
     await page.setViewportSize({ width: 568, height: 320 });
     await page.reload();
-    await button(page, "再战一局").tap();
+    await button(page, "再来一局").tap();
     await expect(dialog).toHaveCSS("opacity", "1");
     await readable(dialog.locator("p").first());
     await expect(label).toHaveText("再来一局");

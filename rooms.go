@@ -9,6 +9,7 @@ import (
 )
 
 type MemberView struct {
+	NextReady     bool `json:",omitempty"`
 	Vacant        bool `json:",omitempty"`
 	Name          string
 	Avatar        int
@@ -26,6 +27,7 @@ type seatInvitation struct {
 	Remaining int64
 }
 type View struct {
+	NextSeats                                                                                                                        []int           `json:",omitempty"`
 	PendingConfirmations                                                                                                             []int           `json:",omitempty"`
 	SeatRequest                                                                                                                      *seatInvitation `json:",omitempty"`
 	AdminPaused                                                                                                                      bool            `json:",omitempty"`
@@ -36,8 +38,10 @@ type View struct {
 	Spectating                                                                                                                       bool
 	Spectators                                                                                                                       []SpectatorView
 	WatchEnabled                                                                                                                     bool
-	WatchCode                                                                                                                        string
-	WatchUntil                                                                                                                       int64
+	PendingActions                                                                                                                   []int    `json:",omitempty"`
+	Attempts                                                                                                                         []int    `json:",omitempty"`
+	BlockedWatch                                                                                                                     []string `json:",omitempty"`
+	DefaultPassword                                                                                                                  bool     `json:",omitempty"`
 	ID, Code, Invite, Phase, Winner, Reason, Notice                                                                                  string
 	Rev, Stage, Game, Me, Host, Deputy, Offer, Leader, Quest, Blue, Red, Rejected, Lady, Reader, Assailant, Target, Count, Threshold int
 	Parked                                                                                                                           bool
@@ -65,6 +69,10 @@ func (a *App) view(r *Room, me int, control bool) View {
 		}
 	}
 	v.AdminPaused = r.AdminPaused
+	v.DefaultPassword = r.DefaultPassword
+	if r.Phase == "kill" || r.Phase == "result" {
+		v.Attempts = slices.Clone(r.Attempts)
+	}
 	v.WatchEnabled = r.watchEnabled()
 	v.Speaker = r.Speaker
 	if !v.Spectating {
@@ -73,10 +81,10 @@ func (a *App) view(r *Room, me int, control bool) View {
 	v.Parked = me == r.Host && r.HostAway
 	if v.Control && me == r.Host && !v.Parked {
 		v.Invite = r.Invite
-		if r.WatchUntil > time.Now().Unix() {
-			v.WatchCode = r.WatchCode
-			v.WatchUntil = r.WatchUntil
+		for _, b := range r.BlockedWatch {
+			v.BlockedWatch = append(v.BlockedWatch, b.Name)
 		}
+
 	}
 	if r.Phase != "deal" {
 		v.Plan = r.Plan
@@ -90,7 +98,7 @@ func (a *App) view(r *Room, me int, control bool) View {
 			v.Members = append(v.Members, MemberView{Vacant: true})
 			continue
 		}
-		m := MemberView{Name: p.Name, Avatar: p.Avatar, Ready: p.Ready, Online: a.online(p.Session, a.policy().Offline)}
+		m := MemberView{NextReady: r.Phase == "result" && p.NextReady, Name: p.Name, Avatar: p.Avatar, Ready: p.Ready, Online: a.online(p.Session, a.policy().Offline)}
 		// Only these two phases ask every player for an acknowledgement.
 		// Delivery receipts, opening a card and spectator seats do not count.
 		if r.Phase == "deal" || r.Phase == "early" {
@@ -98,12 +106,20 @@ func (a *App) view(r *Room, me int, control bool) View {
 				v.PendingConfirmations = append(v.PendingConfirmations, j+1)
 			}
 		}
-		// Only explain an absent seat during a public team vote. Never project
-		// the direction, a private decision or individual mission participation.
+		// Only the receipt is public. A negative selection is still a submission.
+		if r.Phase == "vote" || (r.Phase == "mission" && slices.Contains(r.Team, j+1)) {
+			if _, done := r.Votes[j+1]; !done {
+				v.PendingActions = append(v.PendingActions, j+1)
+			}
+		}
+		// Keep the legacy indicator for pre-upgrade clients.
 		if r.Phase == "vote" && !m.Online {
 			_, m.BallotCast = r.Votes[j+1]
 		}
 		m.Left = p.Session == "" && me == r.Host && control && (r.Phase == "lobby" || r.Phase == "result")
+		if r.Phase == "result" && p.Session != "" {
+			v.NextSeats = append(v.NextSeats, j+1)
+		}
 		if (!v.Spectating && r.Phase == "result") || (v.Spectating && control && !r.Paused && len(r.Roles) == len(r.Members)) {
 			m.Role = r.Roles[j]
 			m.Color = "蓝"
@@ -155,37 +171,21 @@ func (r *Room) join(name, sid, tab string) error {
 	r.Offer = 0
 	return nil
 }
+
+// Keep numbered chairs stable, including when a vacated chair is released
+// between games. put trims only trailing empty chairs.
 func (r *Room) remove(i int) {
-	if r.Phase == "lobby" {
-		if r.Deputy == i {
-			r.Deputy = 0
-		}
-		if r.Speaker == i {
-			r.Speaker = 0
-		}
-		r.put(i, Member{Vacant: true})
-		r.resetReady()
-		return
-	}
-	// The result -> rematch flow explicitly requests compaction.
-	r.Members = slices.Delete(r.Members, i-1, i)
-	if r.Speaker == i {
-		r.Speaker = 0
-	} else if r.Speaker > i {
-		r.Speaker--
-	}
-	if r.Host > i {
-		r.Host--
-	}
 	if r.Deputy == i {
 		r.Deputy = 0
-	} else if r.Deputy > i {
-		r.Deputy--
 	}
+	if r.Speaker == i {
+		r.Speaker = 0
+	}
+	r.put(i, Member{Vacant: true})
 	r.resetReady()
 }
 func (r *Room) transfer(i int) {
-	r.revokeCode()
+	r.Members[i-1].NextReady = false
 	r.Host = i
 	r.HostAway = false
 	r.Deputy = 0
@@ -194,7 +194,6 @@ func (r *Room) transfer(i int) {
 	r.Notice = fmt.Sprintf("%d 号已接任房主", i)
 }
 func (r *Room) rotate() {
-	r.revokeCode()
 	r.Code = shortCode()
 	r.Invite = token(24)
 }
@@ -216,7 +215,7 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		r.Members[me-1].Tab = tab
 		return nil
 	}
-	if r.Members[me-1].Tab != tab || r.Stage != c.Stage {
+	if r.Members[me-1].Tab != tab || r.Stage != c.Stage || (c.Game != nil && *c.Game != r.Game) {
 		return illegal
 	}
 	// A parked owner retains the seat, but cannot manage or start from the hall.
@@ -238,6 +237,12 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		return nil
 	case "move", "inviteSwap", "replySwap":
 		return a.adjustSeat(r, me, c)
+	case "nextReady":
+		if owner || r.Phase != "result" || r.Members[me-1].Session == "" {
+			return illegal
+		}
+		r.Members[me-1].NextReady = c.Value
+		return nil
 	case "ready":
 		if r.Phase != "lobby" {
 			return illegal
@@ -286,10 +291,7 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		return errors.New("桌面已更新，请由房主重新确认")
 	}
 	switch c.Kind {
-	case "watchMode", "watchCode", "removeSpectator":
-		if c.Kind == "watchCode" && c.Value && len(r.Spectators) >= a.policy().Watchers {
-			return errors.New("观战人数已达上限")
-		}
+	case "watchMode", "allowSpectator", "removeSpectator":
 		return r.manageSpectators(c)
 	case "config":
 		if r.Phase != "lobby" || c.Config.N < len(r.Members) {
@@ -328,8 +330,8 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		if newHash == "" {
 			return illegal
 		}
-		r.revokeCode()
 		r.Hash = newHash
+		r.DefaultPassword = c.DefaultPassword
 	case "rotate":
 		r.rotate()
 	case "start":
@@ -370,7 +372,14 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 				}
 			}
 		}
+		prepared := make([]bool, len(r.Members))
+		for j, p := range r.Members {
+			prepared[j] = p.NextReady && p.Session != ""
+		}
 		r.lobby()
+		for j, v := range prepared {
+			r.Members[j].Ready = v
+		}
 		r.Locked = !c.Unlock
 	case "close":
 		if r.AdminPaused {

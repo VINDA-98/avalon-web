@@ -276,7 +276,6 @@ for (const width of [320, 1440]) {
       ["移交房主", "transfer", "2 号 玩家2", { Seat: 2 }],
       ["移除", "remove-spectator", "观众", { Seat: 1 }],
       ["关闭观战", "watch", "移除全部观战者", { Value: false }],
-      ["撤销观战码", "revoke-watch", "继续观战", {}],
     ] as const;
     for (const [button, action, impact, fields] of actions) {
       await page

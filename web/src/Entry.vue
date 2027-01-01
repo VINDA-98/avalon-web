@@ -81,6 +81,7 @@ const rooms = computed(() =>
     ].filter(Boolean);
     return {
       id: x.Code,
+      quick: !!x.DefaultPassword,
       owner: x.Owner,
       name: x.Title || x.Owner + "的圆桌",
       seats: x.Seats,
@@ -127,10 +128,16 @@ const filter = ref("全部"),
   person = ref(""),
   number = ref(""),
   door = ref(""),
-  watchCode = ref(""),
+  useDefault = ref(true),
   mode = ref("join"),
   selected = ref("");
 const chosen = computed(() => rooms.value.find((r) => r.id === selected.value));
+watch(
+  () => chosen.value?.quick,
+  (quick) => {
+    if (!quick && modal.value === "join") useDefault.value = false;
+  },
+);
 const displayName = ref("");
 const profileVersion = ref(0);
 const inRoom = computed(() => !!myRoom.value || !!table.value);
@@ -178,11 +185,9 @@ const blockedReason = computed(() => {
 });
 watch([mode, selected], () => {
   err.value = "";
-  watchCode.value = "";
 });
 watch(blockedReason, (reason) => {
   if (reason) {
-    watchCode.value = "";
     door.value = "";
     err.value = "";
   }
@@ -370,6 +375,7 @@ function openRoom(r?: Room) {
   fromNumber = modal.value === "number";
   if (!r?.invited) forgetInvite();
   selected.value = r?.id || "";
+  useDefault.value = !!r?.quick;
   if (r?.mine) {
     // Freeze the confirmation shown to this device. A hall refresh must
     // never retarget a pending confirmation to another binding.
@@ -465,6 +471,7 @@ function fieldError(field: string, message: string) {
 }
 function startCreate() {
   if (inRoom.value) return;
+  useDefault.value = true;
   editingTitle.value = false;
   invalidField.value = "";
   watchOnCreate.value = false;
@@ -480,13 +487,23 @@ async function create(Config: Config) {
   if (!key.trim()) return fieldError("key", "请填写建房口令");
   if (new TextEncoder().encode(key).length > 128)
     return fieldError("key", "建房口令过长，请检查后重试");
-  if (!pass.trim()) return fieldError("pass", "请设置房间密码，再私下告诉朋友");
-  if (pass === key) return fieldError("pass", "请设置与建房口令不同的房间密码");
-  if (new TextEncoder().encode(pass).length > 128)
+  if (!useDefault.value && !pass.trim())
+    return fieldError("pass", "请设置房间密码，再私下告诉朋友");
+  if (!useDefault.value && pass === key)
+    return fieldError("pass", "请设置与建房口令不同的房间密码");
+  if (!useDefault.value && new TextEncoder().encode(pass).length > 128)
     return fieldError("pass", "房间密码过长，请缩短至 128 字节以内");
   invalidField.value = "";
   const watchRequested = watchOnCreate.value && limits.value.Watchers > 0;
-  if (!(await act("create", { Key: key, Pass: pass, Title: name, Config }))) {
+  if (
+    !(await act("create", {
+      Key: key,
+      DefaultPassword: useDefault.value,
+      Pass: useDefault.value ? "" : pass,
+      Title: name,
+      Config,
+    }))
+  ) {
     const reason = rejection.value;
     if (reason.includes("建房口令")) fieldError("key", reason);
     else if (reason.includes("房间名")) fieldError("title", reason);
@@ -508,18 +525,14 @@ async function create(Config: Config) {
 }
 async function join() {
   if (blockedReason.value || working.value || !connected.value) return;
-  if (!door.value.trim()) {
+  if (!useDefault.value && !door.value.trim()) {
     err.value = "请输入房间密码";
-    return;
-  }
-  if (mode.value === "watch" && !/^\d{6}$/.test(watchCode.value)) {
-    err.value = "请输入六位观战码";
     return;
   }
   const ok = await act(mode.value, {
     Code: invite.value || selected.value,
-    Pass: door.value,
-    Key: mode.value === "watch" ? watchCode.value : "",
+    Pass: useDefault.value ? "" : door.value,
+    DefaultPassword: useDefault.value,
   });
   if (!ok) {
     err.value = rejection.value;
@@ -538,7 +551,7 @@ watch(
   [me, invitationChange, invited],
   () => {
     door.value = "";
-    watchCode.value = "";
+
     modal.value = "";
     if (me.value) form.value = { name: "", pass: "", code: "" };
     if (me.value && invited.value)
@@ -553,7 +566,7 @@ watch(
 );
 watch(modal, async (v) => {
   door.value = "";
-  watchCode.value = "";
+
   if (v !== "create") draft.value = { name: "", pass: "", key: "" };
   await nextTick();
   sheet.value?.focus();
@@ -942,15 +955,23 @@ watch(modal, async (v) => {
                 </button>
               </div>
               <template v-if="!blockedReason">
-                <label
+                <button
+                  v-if="chosen?.quick"
+                  type="button"
+                  class="line"
+                  role="switch"
+                  aria-label="使用默认密码"
+                  :aria-checked="useDefault"
+                  @click="
+                    useDefault = !useDefault;
+                    err = '';
+                  "
+                >
+                  <span><LockKeyhole />使用默认密码</span
+                  ><i class="toggle" :aria-checked="useDefault"></i>
+                </button>
+                <label v-if="!useDefault"
                   >房间密码<secret v-model="door" hint="由房主私下告知"
-                /></label>
-                <label v-if="mode === 'watch'"
-                  >一次性观战码<input
-                    v-model="watchCode"
-                    inputmode="numeric"
-                    placeholder="向房主索取六位码"
-                    maxlength="6"
                 /></label>
                 <p class="small">
                   {{
@@ -1070,7 +1091,26 @@ watch(modal, async (v) => {
                 :invalid="invalidField === 'key'"
               />
             </label>
+            <button
+              type="button"
+              class="line"
+              role="switch"
+              aria-label="使用默认密码"
+              :aria-checked="useDefault"
+              @click="
+                useDefault = !useDefault;
+                invalidField = '';
+                err = '';
+              "
+            >
+              <span><LockKeyhole />使用默认密码 · 123456</span
+              ><i class="toggle" :aria-checked="useDefault"></i>
+            </button>
+            <p v-if="useDefault" class="small">
+              已注册玩家可快捷入座。仅限好友时请关闭并自设密码。
+            </p>
             <label
+              v-else
               class="fieldline"
               data-create="pass"
               :class="{ invalid: invalidField === 'pass' }"

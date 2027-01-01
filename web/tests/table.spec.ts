@@ -1,3 +1,4 @@
+import { recording } from "../src/cues";
 import { register, find, button } from "./accounts";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
@@ -29,6 +30,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
       }[mode],
     async ({ browser }) => {
       const early = mode === "early";
+      const quick = mode === "close";
       test.setTimeout(205000);
       const failure = mode === "failure";
       const err: string[] = [],
@@ -117,9 +119,30 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
           path:
             (process.env.AVALON_QA_DIR || test.info().outputDir) + "/entry.png",
         });
+        const holdSound = mode === "abort" && withSound;
+        let resumeSound = () => {},
+          requested = false;
+        if (holdSound) {
+          const resume = new Promise<void>((resolve) => {
+            resumeSound = resolve;
+          });
+          await host.route("**/api/v1/peek", async (route) => {
+            if (route.request().postDataJSON().Kind === recording) {
+              requested = true;
+              await resume;
+            }
+            await route.continue();
+          });
+        }
         await button(host, "创建房间").click();
         await host.getByPlaceholder("房主专用").fill("local-fixture-only");
-        await host.getByPlaceholder("单独设置").fill(roomKey);
+        const quickSwitch = (p: Page) =>
+          p.getByRole("switch", { name: "使用默认密码" });
+        await expect(quickSwitch(host)).toHaveAttribute("aria-checked", "true");
+        if (!quick) {
+          await quickSwitch(host).click();
+          await host.getByPlaceholder("单独设置").fill(roomKey);
+        }
         await host.locator(".sheet .primary").click();
         await expect(host.locator(".room-code")).toBeVisible();
         const code = (await host.locator(".room-code small").innerText())
@@ -135,7 +158,12 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         await Promise.all(
           pages.slice(1).map(async (p) => {
             await find(p, code);
-            await p.getByPlaceholder("由房主私下告知").fill(roomKey);
+            if (quick)
+              await expect(quickSwitch(p)).toHaveAttribute(
+                "aria-checked",
+                "true",
+              );
+            else await p.getByPlaceholder("由房主私下告知").fill(roomKey);
             await p.locator(".arrival button[type=submit]").click();
             await expect(p.locator("#screen")).toContainText("全员入座", {
               timeout: 15000,
@@ -179,9 +207,6 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         const closeSheet = async (p: Page) =>
           p.getByRole("dialog").getByLabel("关闭", { exact: true }).click();
         const joinWatcher = async (i: number) => {
-          await confirm(host, "生成观战码");
-          await expect(host.locator("button.code")).toHaveText(/^\d{6}$/);
-          const key = (await host.locator("button.code").textContent())!.trim();
           const ctx = await browser.newContext({
             viewport: { width: 375, height: 812 },
             hasTouch: true,
@@ -200,8 +225,13 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
           );
           await find(w, code);
           await button(w, "上帝观战").click();
-          await w.getByPlaceholder("由房主私下告知").fill(roomKey);
-          await w.getByPlaceholder("向房主索取六位码").fill(key);
+          if (quick)
+            await expect(quickSwitch(w)).toHaveAttribute(
+              "aria-checked",
+              "true",
+            );
+          else await w.getByPlaceholder("由房主私下告知").fill(roomKey);
+          await expect(w.getByPlaceholder("向房主索取六位码")).toHaveCount(0);
           await w.locator(".arrival button[type=submit]").click();
           await expect(select(w, "观战 " + i + " 人")).toBeVisible();
           await expect(host.locator("button.code")).toHaveCount(0);
@@ -216,7 +246,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         }
         await Promise.all(pages.map((p) => click(p, "我已就绪")));
         await click(host, "开始发牌");
-        await confirm(host, "开始发牌");
+
         console.log("all seated");
         const states = async () =>
           Promise.all(
@@ -241,8 +271,12 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
             (v) => v.Members.every((m: any) => !m.Role && !m.Color) && !v.Plan,
           ),
         ).toBe(true);
-        await expect(host.locator(".p-night")).toBeVisible();
-        await expect(host.locator(".cardBack")).toHaveCount(0);
+        await expect(host.locator(".p-night")).toHaveCount(0);
+        await expect(host.locator(".cardBack")).toBeVisible({ timeout: 4000 });
+        if (holdSound) {
+          resumeSound();
+          expect(requested).toBe(true);
+        }
         await expect(host.locator(".dawn")).toBeVisible({ timeout: 20500 });
         // Only a request from the controlling tab receives the recording version.
         expect(views.every((v) => !v.Recording)).toBe(true);
@@ -252,10 +286,9 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
             .View.Recording;
         });
         expect(available).toBe(withSound);
-        if (withSound)
-          await expect
-            .poll(() => host.evaluate(() => (window as any).metrics.sounds))
-            .toBeGreaterThanOrEqual(3);
+        expect(await host.evaluate(() => (window as any).metrics.sounds)).toBe(
+          0,
+        );
         await expect(host.locator(".card b")).toHaveCount(0);
         await expect(
           host.getByRole("list", { name: "待确认玩家" }).locator("li"),
@@ -327,8 +360,8 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
           }
           await Promise.all(pages.map((p) => click(p, "我已就绪")));
           await click(host, "开始发牌");
-          await confirm(host, "开始发牌");
-          await expect(host.locator(".p-night")).toBeVisible();
+
+          await expect(host.locator(".p-night")).toHaveCount(0);
           const next = await states();
           expect(
             next.every(
@@ -687,10 +720,66 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         await expect(assassin.locator(".spell h2")).toHaveText(
           early ? "刺杀已发动" : "终局刺杀",
         );
-        await expect(assassin.locator(".seats button:enabled")).toHaveCount(7);
-        await assassin.locator(".seats button:enabled").first().click();
-        await click(assassin, "锁定目标");
-        await confirm(assassin, "刺杀！梅林！");
+        if (early) {
+          await expect(assassin.locator(".seats button:enabled")).toHaveCount(
+            7,
+          );
+          await assassin.locator(".seats button:enabled").first().click();
+          await click(assassin, "锁定目标");
+          await confirm(assassin, "刺杀！梅林！");
+        } else {
+          const [view] = await states();
+          const seats = await Promise.all(
+            pages.map((p) =>
+              p.evaluate(async () => {
+                const headers = {
+                  "X-Tab": sessionStorage.getItem("controller")!,
+                  "Content-Type": "application/json",
+                };
+                const { View, CSRF } = await (
+                  await fetch("/api/v1/view", { headers })
+                ).json();
+                const data = await (
+                  await fetch("/api/v1/peek", {
+                    method: "POST",
+                    headers: { ...headers, "X-CSRF": CSRF },
+                    body: JSON.stringify({ Room: View.ID, Stage: View.Stage }),
+                  })
+                ).json();
+                return { seat: View.Me, ...data };
+              }),
+            ),
+          );
+          expect(seats.filter((x) => x.Allies)).toHaveLength(1);
+          const merlin = seats.find((x) => x.Role === "梅林").seat;
+          const sequence = [
+            ...seats
+              .filter((x) => !x.Red && x.seat !== merlin)
+              .map((x) => x.seat)
+              .slice(0, 2),
+            merlin,
+          ];
+          for (const [i, n] of sequence.entries()) {
+            await click(assassin, i ? "继续追猎" : "选择刺杀目标");
+            const targets = assassin.locator(".targets button");
+            await expect(targets).toHaveCount(5 - i);
+            await targets
+              .filter({ hasText: new RegExp("^\\s*" + n) })
+              .first()
+              .click();
+            await confirm(assassin, "刺杀！梅林！");
+            if (i < 2) {
+              await expect(select(assassin, "继续追猎")).toBeVisible();
+              await expect(assassin.locator(".targets")).toHaveCount(0);
+              const [next] = await states();
+              expect(next.Stage).toBe(view.Stage + i + 1);
+              expect(next.Winner).toBe("");
+              expect(next.Attempts).toEqual(sequence.slice(0, i + 1));
+              expect(next.Members.every((m: any) => !m.Role)).toBe(true);
+              if (i === 0) await assassin.reload();
+            }
+          }
+        }
         await Promise.all(
           pages.map((p) =>
             expect(p.locator(".endgame h2")).toHaveText(/方获胜/),
@@ -723,7 +812,19 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
           await closeSheet(host);
           await expect(select(pages[1], "观战 0 人")).toBeVisible();
         }
-        await click(host, "返回大厅");
+        await expect(select(host, "返回大厅")).toHaveCount(0);
+        await click(pages[1], "返回对局并准备");
+        await expect(host.locator(".next-status")).toContainText("1 / 7");
+        await host.locator(".next-status").click();
+        await expect(host.locator(".next-roster li")).toHaveCount(8);
+        await expect(host.locator(".next-roster .ready")).toHaveCount(1);
+        await closeSheet(host);
+        await click(pages[1], "已准备 · 取消");
+        await expect(host.locator(".next-status")).toContainText("0 / 7");
+        await click(pages[1], "返回对局并准备");
+        await expect(host.locator(".next-status")).toContainText("1 / 7");
+        await click(host, "房间管理");
+        await confirm(host, "离开或移交");
         await confirm(host, "解散房间");
         const preview = host.getByLabel("待解散房间");
         await expect(preview).toContainText("已结算");
@@ -731,7 +832,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         await expect(preview).toContainText("8 名玩家");
         await expect(host.locator(".sheet input")).toHaveCount(0);
         await confirm(host, "取消");
-        await click(host, "再战一局");
+        await click(host, "再来一局");
         await confirm(host, "再来一局");
         await expect(host.locator(".rail h2")).toHaveText("等待入座");
         await Promise.all(
@@ -739,7 +840,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
             expect(p.locator(".room-code")).toContainText("已锁房"),
           ),
         );
-        await expect(host.locator(".helper")).toContainText("未准备");
+        await expect(select(pages[1], "取消准备")).toBeVisible();
         await click(host, "房间管理");
         await confirm(host, "永久解散房间");
         await expect(preview).toContainText("等待开始 · 已锁房");

@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import {
-  Button as VanButton,
   ConfigProvider as VanConfigProvider,
   Dialog as VanDialog,
-  Loading as VanLoading,
   Popup as VanPopup,
-  Progress as VanProgress,
   Switch as VanSwitch,
 } from "vant";
 import "vant/es/button/style/index.mjs";
@@ -53,16 +50,9 @@ import {
 import { theme, light, dark, media } from "./ui";
 const Voice = delayed(() => import("./Voice.vue"));
 import { lakeTable, less, dark as night } from "./ux";
+import HuntPanel from "./HuntPanel.vue";
 import { hostRound } from "./round";
-import {
-  sound,
-  canListen,
-  startReady,
-  preparingOpening,
-  audioStatus,
-  retryAudio,
-  mute,
-} from "./audio";
+import { canListen, loadingPrompts } from "./audio";
 
 const Spectators = delayed(() => import("./Spectators.vue"));
 hostRound();
@@ -74,6 +64,7 @@ const title: Record<string, string> = {
   line: "核对组队名单",
   earlyConfirm: "发动提前刺杀",
   confirmKill: "确认刺杀",
+  hunt: "终局刺杀",
   confirmLady: "传递湖中女神",
   spectators: "上帝观战",
   audio: "声音与动效",
@@ -81,6 +72,7 @@ const title: Record<string, string> = {
   menu: "房间管理",
   identity: "我的身份",
   history: "投票与任务",
+  nextRoster: "下一局准备",
   latest: "上次表决",
   rules: "圆桌手册",
   config: "房间设置",
@@ -104,6 +96,7 @@ const decisions = [
   "vote",
   "line",
   "confirmKill",
+  "hunt",
   "confirmLady",
   "earlyConfirm",
 ];
@@ -119,6 +112,7 @@ const moonPanel = computed(
 const styled = [
   ...decisions,
   "roster",
+  "nextRoster",
   "spectators",
   "audio",
   "rules",
@@ -175,7 +169,6 @@ const confirmLabel = computed(() => {
   const { kind, data } = pending.value ?? { kind: "", data: {} };
   const clear = "Seat" in data && data.Seat === 0;
   const labels: Record<string, string> = {
-    start: "开始发牌",
     kick: "确认移除",
     move: "确认换座",
     swap: "确认换座",
@@ -224,19 +217,6 @@ function ask(
   };
   show("confirm");
 }
-watch(
-  () => t.value?.Members.every((m) => m.Ready && m.Online),
-  (allReady) => {
-    if (
-      allReady === false &&
-      panel.value === "confirm" &&
-      pending.value?.kind === "start"
-    ) {
-      hide();
-      toast("准备状态已变化，请等待全员就绪");
-    }
-  },
-);
 async function submit() {
   const action = pending.value;
   if (!action || panel.value !== "confirm" || !connected.value || busy.value)
@@ -250,7 +230,7 @@ async function submit() {
     toast("桌面已变化，请重新选择");
     return;
   }
-  if (action.kind === "start" && !startReady.value) return;
+
   const ok = await act(
     action.kind,
     action.kind === "again"
@@ -289,7 +269,7 @@ function leaveTable() {
   if (!r || busy.value || !connected.value || r.Parked) return;
   if (!r.Control) return toast("此页仅供查看，请在操作页返回大厅");
   if (r.Spectating)
-    return ask("退出观战？", "重返本桌需要新的观战码。", "leave");
+    return ask("退出观战？", "重新观战需验证房间密码。", "leave");
   if (!["lobby", "result"].includes(r.Phase))
     return toast("对局进行中，席位已保留，结算后可返回大厅");
   if (r.Me === r.Host) show("depart");
@@ -307,7 +287,13 @@ function back() {
   if (panel.value) {
     if (previous.value && panel.value !== "confirm") show(previous.value);
     else dismiss();
-  } else if (atTable.value) leaveTable();
+  } else if (
+    atTable.value &&
+    t.value?.Phase === "result" &&
+    !t.value.Spectating
+  )
+    show("menu");
+  else if (atTable.value) leaveTable();
 }
 function esc(e: KeyboardEvent) {
   if (e.key === "Escape" && !e.defaultPrevented) back();
@@ -385,12 +371,7 @@ watch(
 // The uplink is shared by the whole room. Show the tiny embedded table
 // immediately and stagger cold guest transfers, even on separate devices.
 watch(
-  [
-    () => t.value?.ID,
-    () => t.value?.Phase === "lobby",
-    preparingOpening,
-    parked,
-  ],
+  [() => t.value?.ID, () => t.value?.Phase === "lobby", loadingPrompts, parked],
   ([room, lobby, preparing], _, cleanup) => {
     const seat = t.value;
     if (!room || !seat || seat.Spectating || seat.Parked) return;
@@ -510,7 +491,9 @@ watch(
           <div
             class="panel"
             :class="{
-              'secret-panel': ['identity', 'mission', 'read'].includes(panel),
+              'secret-panel': ['identity', 'mission', 'read', 'hunt'].includes(
+                panel,
+              ),
             }"
           >
             <div class="handle"></div>
@@ -543,14 +526,41 @@ watch(
             <div class="content">
               <Voice v-if="panel === 'audio' && canListen" />
               <template v-else-if="t">
+                <section
+                  v-if="panel === 'nextRoster' && t.Phase === 'result'"
+                  class="next-roster"
+                >
+                  <p>准备后可继续复盘。房主点「再来一局」，全员回到原桌。</p>
+                  <ul>
+                    <template v-for="(m, i) in t.Members" :key="i">
+                      <li
+                        v-if="
+                          t.NextSeats?.includes(i + 1) ?? (!m.Left && !m.Vacant)
+                        "
+                      >
+                        <b>{{ i + 1 }} 号 {{ m.Name }}</b>
+                        <small>{{ m.Online ? "在线" : "离线" }}</small>
+                        <span :class="{ ready: m.NextReady }">{{
+                          i + 1 === t.Host
+                            ? "房主 · 待开局"
+                            : m.NextReady
+                              ? "已准备"
+                              : "待准备"
+                        }}</span>
+                      </li>
+                    </template>
+                  </ul>
+                </section>
                 <History
-                  v-if="['history', 'latest', 'rules'].includes(panel)"
+                  v-else-if="['history', 'latest', 'rules'].includes(panel)"
                   :manual="panel === 'rules'"
                   :latest="panel === 'latest'"
                 />
                 <WatchBoard v-else-if="panel === 'roster' && t.Spectating" />
                 <Spectators v-else-if="panel === 'spectators'" @ask="ask" />
-                <PrivatePanel v-else />
+                <HuntPanel v-else-if="panel === 'hunt'" /><PrivatePanel
+                  v-else
+                />
               </template>
             </div>
           </div>
@@ -605,9 +615,7 @@ watch(
         :class-name="
           destructive.has(pending?.kind || '') ? 'confirm-danger' : ''
         "
-        :confirm-button-disabled="
-          busy || !connected || (pending?.kind === 'start' && !startReady)
-        "
+        :confirm-button-disabled="busy || !connected"
         :cancel-button-disabled="busy"
         @confirm="submit"
         @cancel="dismiss"
@@ -620,7 +628,7 @@ watch(
               名玩家 · 观战 {{ t?.Spectators?.length || 0 }} 人
             </p>
             <p class="text-center mb-3 opacity-75">
-              保留相对座次与规则，清空本局记录。
+              保留座次、规则及下局准备，清空本局记录。
             </p>
             <div v-if="leftCount" class="apart py-2">
               释放 {{ leftCount }} 个主动退出的座位<van-switch
@@ -636,33 +644,6 @@ watch(
                 aria-label="保持房间锁定"
               />
             </div>
-          </div>
-        </template>
-        <template v-else-if="pending?.kind === 'start' && !startReady" #default>
-          <div class="px-4 py-3 text-center">
-            <p class="text-sm" role="status">{{ audioStatus }}</p>
-            <van-progress
-              v-if="sound.buffering && sound.percent"
-              :percentage="sound.percent"
-              :show-pivot="false"
-              class="my-3 mx-5"
-            />
-            <div class="row justify-center my-2">
-              <van-loading v-if="sound.buffering" size="18px" />
-              <van-button
-                v-else
-                size="small"
-                round
-                type="primary"
-                @click="retryAudio"
-              >
-                {{ sound.failure ? "重试加载" : "启用声音" }}
-              </van-button>
-              <van-button size="small" round @click="mute">改为静音</van-button>
-            </div>
-            <p class="text-xs opacity-75">
-              声音就绪或切换静音后，点「开始发牌」。
-            </p>
           </div>
         </template>
       </van-dialog>

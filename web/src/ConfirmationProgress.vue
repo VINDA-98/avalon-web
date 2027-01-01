@@ -1,33 +1,50 @@
 <script setup lang="ts">
 import { Clock3, WifiOff } from "lucide-vue-next";
+import { computed } from "vue";
 import type { Table } from "./client";
 
-defineProps<{ table: Table; onDial?: boolean }>();
+const props = defineProps<{
+  table: Table;
+  onDial?: boolean;
+  compact?: boolean;
+}>();
+const task = computed(() => props.table.Phase === "mission");
+const voting = computed(() => props.table.Phase === "vote" || task.value);
+const verb = computed(() =>
+  task.value ? "出牌" : voting.value ? "表决" : "确认",
+);
+const total = computed(() =>
+  task.value ? props.table.Team?.length : props.table.Config.N,
+);
+const pending = computed(() =>
+  voting.value ? props.table.PendingActions : props.table.PendingConfirmations,
+);
 </script>
 
 <template>
-  <div class="confirm-progress" role="status" aria-atomic="true">
+  <div
+    class="confirm-progress"
+    :class="{ compact, balloting: voting }"
+    role="status"
+    aria-atomic="true"
+  >
     <div class="confirm-count">
       <Clock3 :size="15" aria-hidden="true" />
-      已确认 {{ table.Count }} / {{ table.Config.N }}
-      <strong v-if="table.PendingConfirmations?.length">
-        待确认 {{ table.PendingConfirmations.length }} 人
+      已{{ verb }} {{ table.Count }} / {{ total }}
+      <strong v-if="pending?.length">
+        待{{ verb }} {{ pending.length }} 人
       </strong>
     </div>
     <!-- On the round table each pending seat already has a clock and a label.
          Repeat the last few names together so the table can call them out. -->
     <div
-      v-if="
-        onDial &&
-        table.PendingConfirmations &&
-        table.PendingConfirmations.length > 3
-      "
+      v-if="(onDial || compact) && pending && pending.length > 3"
       class="remaining-numbers"
     >
-      {{ table.PendingConfirmations.join("、") }} 号
+      {{ pending.join("、") }} 号
     </div>
-    <ul v-else-if="table.PendingConfirmations?.length" aria-label="待确认玩家">
-      <li v-for="n in table.PendingConfirmations" :key="n">
+    <ul v-else-if="pending?.length" :aria-label="'待' + verb + '玩家'">
+      <li v-for="n in pending" :key="n">
         <b>{{ n }} 号</b>
         {{ table.Members[n - 1].Name }}
         <span v-if="!table.Members[n - 1].Online" class="absent">
@@ -108,5 +125,28 @@ li {
     margin-top: 4px;
     gap: 3px 10px;
   }
+}
+.balloting {
+  margin: 4px auto;
+  min-height: 62px;
+  font-size: 13px;
+}
+.balloting ul {
+  margin-top: 3px;
+  gap: 2px 11px;
+}
+.compact {
+  font-size: 12px;
+  min-height: 58px;
+}
+.compact .remaining-numbers {
+  margin-top: 2px;
+}
+:global(.van-theme-light) .compact {
+  color: inherit;
+  text-shadow: none;
+}
+:global(.van-theme-light) .compact :is(b, strong, .absent, .remaining-numbers) {
+  color: #88500e;
 }
 </style>

@@ -809,3 +809,121 @@ test("round confirmation follows offline seats, reconnects and the next phase", 
   await expect(progress).toHaveCount(0);
   expect(actions).toEqual([]);
 });
+test("public receipt markers follow only the current eligible seats on a small phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 620 });
+  const Members = Array.from({ length: 10 }, (_, i) => ({
+    Name: "远征骑" + "一二三四五六七八九十"[i],
+    Online: i !== 6,
+    Avatar: i + 1,
+  }));
+  const { update, actions } = await fixture(page, {
+    Members,
+    Phase: "vote",
+    Team: [1, 3, 5, 7],
+    Done: true,
+    Count: 8,
+    PendingActions: [7, 8],
+    Config: { N: 10, Twins: true, Lady: true, Early: true },
+  });
+  const progress = page.locator("#screen .confirm-progress");
+  await expect(progress).toContainText("已表决 8 / 10");
+  await expect(progress).toContainText("远征骑七");
+  await expect(progress).toContainText("离线");
+  await expect(progress).toContainText("远征骑八");
+  await expect(
+    page.locator(".seat-status").filter({ hasText: "已表决" }),
+  ).toHaveCount(8);
+  await expect(
+    page.locator(".seat-status").filter({ hasText: "待表决" }),
+  ).toHaveCount(2);
+  await expect(progress).not.toContainText(/赞成|反对/);
+  await page.locator("#screen main").evaluate(async (el) => {
+    await Promise.allSettled(
+      el
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+        .map((a) => a.finished),
+    );
+  });
+  await page.screenshot({
+    path: test.info().outputPath("remaining-votes.png"),
+  });
+  await expect(page.locator("#screen footer")).toBeInViewport({ ratio: 0.99 });
+  await update({
+    Rev: 2,
+    Stage: 14,
+    Phase: "mission",
+    Done: false,
+    Count: 2,
+    PendingActions: [3, 7],
+  });
+  await expect(progress).toContainText("已出牌 2 / 4");
+  await expect(
+    page.locator(".seat-status").filter({ hasText: "已出牌" }),
+  ).toHaveCount(2);
+  await expect(
+    page.locator(".seat-status").filter({ hasText: "待出牌" }),
+  ).toHaveCount(2);
+  await expect(page.locator(".seat-alert")).toContainText("离线 · 待出牌");
+  await expect(progress).not.toContainText(/赞成|反对|成功|失败|远征骑八/);
+  await update({ Rev: 3, Count: 3, PendingActions: [3] });
+  await expect(page.locator(".seat-alert")).toHaveCount(0);
+  await expect(progress).toContainText("远征骑三");
+  await expect(progress).not.toContainText("远征骑七");
+  await update({ Rev: 4, Stage: 15, Phase: "lady", PendingActions: undefined });
+  await expect(progress).toHaveCount(0);
+  expect(actions).toEqual([]);
+});
+test("only the executor can open the hunt, backgrounding and a new stage discard the target", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 620 });
+  const { btn, actions, update } = await fixture(page, {
+    Phase: "kill",
+    Assailant: 3,
+    Config: { N: 8, Twins: true, Lady: true, Early: true, Hunt: "continuous" },
+  });
+  await expect(btn("选择刺杀目标")).toHaveCount(0);
+  await update({ Rev: 2, Assailant: 2 });
+  await page.route("**/api/v1/peek", (r) =>
+    r.fulfill({
+      json: {
+        Role: "莫甘娜",
+        Assassin: true,
+        Red: true,
+        Allies: [
+          { Seat: 5, What: "奥伯伦" },
+          { Seat: 7, What: "当前红兰" },
+        ],
+      },
+    }),
+  );
+  await btn("选择刺杀目标").tap();
+  const hunt = page.locator(".hunt-panel");
+  await expect(hunt).toContainText("奥伯伦");
+  await expect(hunt.locator(".targets button")).toHaveCount(5);
+  await expect(btn("刺杀！梅林！")).toBeDisabled();
+  await hunt.locator(".targets button").first().tap();
+  await expect(btn("刺杀！梅林！")).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(hunt).toHaveCount(0);
+  await update({ Rev: 3, Stage: 14, Attempts: [1] });
+  await btn("继续追猎").tap();
+  await expect(hunt.locator(".targets button")).toHaveCount(4);
+  await expect(hunt).toContainText("第 2 刀");
+  await expect(btn("刺杀！梅林！")).toBeDisabled();
+  await hunt.locator(".targets button").last().tap();
+  await expect(btn("刺杀！梅林！")).toBeInViewport({ ratio: 0.98 });
+  await page.screenshot({ path: test.info().outputPath("private-hunt.png") });
+  await update({ Rev: 4, Stage: 15, Attempts: [1, 3] });
+  await expect(hunt).toHaveCount(0);
+  await btn("投票记录").tap();
+  await btn("公开事件").tap();
+  await expect(page.getByRole("dialog")).toContainText(
+    "第 2 刀 · 3 号 · 未命中",
+  );
+  await expect(page.getByRole("dialog")).not.toContainText("奥伯伦");
+  expect(actions).toEqual([]);
+});

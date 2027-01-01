@@ -15,6 +15,7 @@ let bookmark:
 import Portrait from "./Portrait.vue";
 import { ref, computed, onMounted, nextTick } from "vue";
 import { ChevronDown, LockKeyhole } from "lucide-vue-next";
+import { huntRules } from "./hunt";
 import { roleGuide, roles, rules, hints, zh } from "./guide";
 import { publicTimeline, advance } from "./round";
 import {
@@ -93,7 +94,7 @@ const guide = computed(() =>
           : i === 3
             ? "只有出征队员出牌。蓝方只能出成功牌，" +
               (t.value.Config.Twins ? "当前红兰只能出失败牌，其他" : "") +
-              "红方可任选。个人出牌始终保密，只公开总数。" +
+              "红方可任选。公开提交进度，不公开个人牌面。" +
               (n.value >= 7
                 ? "第 4 次任务至少 2 张失败才会失败，其他任务只需 1 张。"
                 : "一张失败牌即失败。")
@@ -108,7 +109,8 @@ const guide = computed(() =>
                   (t.value.Config.Assassin
                     ? "由刺客执行。"
                     : "由莫甘娜执行。") +
-                  "确认目标后立即结算。"
+                  "终局仅执行者可见当前红方，不能选择队友。" +
+                  huntRules[t.value.Config.Hunt || "classic"].detail
                 : d,
     ])
     .filter(
@@ -134,7 +136,20 @@ const story = computed(() => {
         ? "一张失败牌，仍然成功"
         : h.Result + " · " + h.Fails + " 张失败牌"),
   );
-  if (r.Target)
+  if (r.Attempts?.length)
+    r.Attempts.forEach((n, i) =>
+      lines.push(
+        "第 " +
+          (i + 1) +
+          " 刀 · " +
+          n +
+          " 号" +
+          (n === r.Target && r.Members[n - 1]?.Role === "梅林"
+            ? " 命中梅林"
+            : " 未命中"),
+      ),
+    );
+  else if (r.Target)
     lines.push(
       (r.EarlyUsed ? "提前" : "终局") +
         "刺杀 · " +
@@ -238,7 +253,7 @@ type Round = (typeof rows.value)[number];
 const result = (r: Round) =>
   !r.pass ? "组队否决" : r.result ? "任务" + r.result : "组队通过";
 function secret() {
-  if (t.value.Phase === "lobby") return toast("开场后发放身份牌");
+  if (t.value.Phase === "lobby") return toast("房主发牌后即可查看身份");
   if (!connected.value || !t.value.Control || t.value.Paused)
     return toast("当前无法查看身份");
   show("identity");
@@ -271,7 +286,7 @@ function secret() {
       <article class="box" v-if="t.Phase === 'result' && !latest">
         <div class="between">
           <h3>本局回顾</h3>
-          <b>{{ t.Winner }}方胜利</b>
+          <b>{{ t.Winner ? t.Winner + "方胜利" : "追猎完成" }}</b>
         </div>
         <p>{{ t.Reason }} · 蓝 {{ t.Blue }} / 红 {{ t.Red }}</p>
         <p class="small">

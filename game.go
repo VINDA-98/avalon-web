@@ -13,6 +13,7 @@ import (
 )
 
 type Config struct {
+	Hunt                                                          string `json:",omitempty"`
 	N, First                                                      int
 	Twins, Lady, Early, Morgana, Assassin, Percy, Mordred, Oberon bool
 }
@@ -33,6 +34,11 @@ const (
 )
 
 func (c Config) deck() ([]string, error) {
+	switch c.Hunt {
+	case "", "classic", "continuous", "hunt":
+	default:
+		return nil, errors.New("请选择有效的终局刺杀模式")
+	}
 	if c.N < 5 || c.N > 10 || c.First < 0 || c.First > c.N {
 		return nil, errors.New("请检查人数和首任队长")
 	}
@@ -100,6 +106,7 @@ func cleanLabel(s string, max int) string {
 }
 
 type Member struct {
+	NextReady          bool `json:",omitempty"`
 	Vacant             bool `json:",omitempty"`
 	Name, Session, Tab string
 	Avatar             int
@@ -133,8 +140,9 @@ type Room struct {
 	Members                                  []Member
 	Spectators                               []Spectator
 	WatchEnabled                             bool
-	WatchCode                                string
-	WatchUntil                               int64
+	BlockedWatch                             []WatchBlock `json:",omitempty"`
+	Attempts                                 []int        `json:",omitempty"`
+	DefaultPassword                          bool         `json:",omitempty"`
 	Observed                                 []string
 	ObservedAccounts                         []string
 	Speaker                                  int
@@ -154,6 +162,8 @@ type Room struct {
 	Winner, Reason                           string
 }
 type Command struct {
+	DefaultPassword                                       bool
+	Game                                                  *int
 	CacheID                                               string `json:",omitempty"`
 	Kind, Name, Pass, Key, Code, Op, Room, Title, NewPass string
 	Seat, Other, Stage, Rev                               int
@@ -184,8 +194,11 @@ func (r *Room) resetReady() {
 }
 func (r *Room) next(s string) { r.Phase = s; r.Stage++; r.Votes = map[int]bool{} }
 func (r *Room) lobby() {
-	*r = Room{CreatedAt: r.CreatedAt, Speaker: r.Speaker, Title: r.Title, ID: r.ID, Rev: r.Rev, Code: r.Code, Hash: r.Hash, Invite: r.Invite, Config: r.Config, Members: r.Members, Spectators: r.Spectators, WatchEnabled: r.WatchEnabled, Host: r.Host, Deputy: r.Deputy, Locked: r.Locked, Stage: r.Stage, Game: r.Game, Phase: "lobby", Ops: r.Ops}
+	*r = Room{DefaultPassword: r.DefaultPassword, CreatedAt: r.CreatedAt, Speaker: r.Speaker, Title: r.Title, ID: r.ID, Rev: r.Rev, Code: r.Code, Hash: r.Hash, Invite: r.Invite, Config: r.Config, Members: r.Members, Spectators: r.Spectators, WatchEnabled: r.WatchEnabled, Host: r.Host, Deputy: r.Deputy, Locked: r.Locked, Stage: r.Stage, Game: r.Game, Phase: "lobby", Ops: r.Ops}
 	r.resetReady()
+	for i := range r.Members {
+		r.Members[i].NextReady = false
+	}
 }
 func initialRed(role string) bool {
 	return role != knight && role != merlin && role != percy && role != blueL
@@ -374,11 +387,30 @@ func (r *Room) play(me int, c Command) error {
 		}
 		r.afterLady()
 	case "kill":
-		if me != r.Assailant || !r.has(c.Seat) || c.Seat == me {
+		if me != r.Assailant || !r.has(c.Seat) || c.Seat == me || slices.Contains(r.Attempts, c.Seat) || (!r.EarlyUsed && r.red(c.Seat)) {
 			return illegal
 		}
+		r.Attempts = append(r.Attempts, c.Seat)
+		hit := r.Roles[c.Seat-1] == merlin
+		if !r.EarlyUsed && (r.Config.Hunt == "continuous" || r.Config.Hunt == "hunt") {
+			if !hit {
+				// A fresh stage rejects replays even when the phase stays "kill".
+				r.next("kill")
+				return nil
+			}
+			r.Target = c.Seat
+			switch {
+			case r.Config.Hunt == "hunt":
+				r.finish("", fmt.Sprintf("第 %d 刀找到梅林 · 不计阵营胜负", len(r.Attempts)))
+			case len(r.Attempts) > 1:
+				r.finish("蓝", "首刀未命中梅林")
+			default:
+				r.finish("红", "首刀命中梅林")
+			}
+			return nil
+		}
 		r.Target = c.Seat
-		if r.Roles[c.Seat-1] == merlin {
+		if hit {
 			r.finish("红", "刺中梅林")
 		} else {
 			r.finish("蓝", "刺杀未命中梅林")
@@ -394,6 +426,7 @@ type Hint struct {
 	What string
 }
 type Secret struct {
+	Allies                             []Hint `json:",omitempty"`
 	Role                               string
 	Red, Assassin, Held, Success, Fail bool
 	Hints                              []Hint
@@ -406,6 +439,13 @@ func (r *Room) private(i int) Secret {
 	for j, k := range r.Roles {
 		if i == j+1 {
 			continue
+		}
+		if r.Phase == "kill" && !r.EarlyUsed && i == r.Assailant && r.red(j+1) {
+			label := k
+			if k == redL || k == blueL {
+				label = "当前红兰"
+			}
+			s.Allies = append(s.Allies, Hint{j + 1, label})
 		}
 		hint := ""
 		switch {

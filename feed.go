@@ -219,7 +219,7 @@ func (a *App) runFeed(parent context.Context, c *websocket.Conn, ch chan bool, s
 
 func snapshotAction(kind string) bool {
 	switch kind {
-	case "create", "join", "move", "inviteSwap", "replySwap", "swap", "ready", "start", "propose", "vote", "mission", "deal", "read", "lady", "early", "kill":
+	case "create", "join", "move", "inviteSwap", "replySwap", "swap", "ready", "nextReady", "start", "propose", "vote", "mission", "deal", "read", "lady", "early", "kill":
 		return true
 	}
 	return false

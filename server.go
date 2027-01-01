@@ -420,6 +420,9 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	if entry || c.Kind == "pass" {
+		if c.DefaultPassword {
+			c.Pass = "123456"
+		}
 		if !a.permit("ip"+ip, 70) || !a.permit("login"+sid, 12) || !a.permit("total", 240) {
 			fail(w, 429, "尝试过多，一分钟后再试")
 			return
@@ -548,6 +551,10 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 	old := map[string]bool{}
 	oldCode := ""
 	if c.Kind == "create" {
+		// Existing rooms without Hunt keep their original single-strike rule.
+		if c.Config.Hunt == "" {
+			c.Config.Hunt = "continuous"
+		}
 		if _, e = c.Config.deck(); e != nil {
 			fail(w, 400, e.Error())
 			return
@@ -569,7 +576,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		if title == "" {
 			title = name + "的圆桌"
 		}
-		r = Room{CreatedAt: time.Now().Unix(), Title: title, ID: token(18), Host: 1, Config: c.Config, Phase: "lobby", Hash: newHash}
+		r = Room{DefaultPassword: c.DefaultPassword, CreatedAt: time.Now().Unix(), Title: title, ID: token(18), Host: 1, Config: c.Config, Phase: "lobby", Hash: newHash}
 		r.rotate()
 		e = r.join(name, sid, tab)
 	} else {
@@ -613,10 +620,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 					fail(w, 409, "观战人数已达上限")
 					return
 				}
-				e = r.watch(name, sid, tab, c.Key)
-				if e == nil {
-					r.Spectators[len(r.Spectators)-1].Account = u.ID
-				}
+				e = r.watch(name, sid, tab, u.ID)
 			} else if r.observed(sid, u.ID) {
 				e = errors.New("本局已查看全桌身份，只能以观战身份重入")
 			} else {
@@ -633,6 +637,10 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 					reply(w, true)
 					return
 				}
+			}
+			if c.Game != nil && *c.Game != r.Game {
+				fail(w, 409, "对局已更新，请重新操作")
+				return
 			}
 			if me == 0 {
 				e = r.spectatorAction(sid, tab, c)

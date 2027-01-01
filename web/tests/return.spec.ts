@@ -197,7 +197,11 @@ for (const [width, phase, action] of [
         await expect(button(page, "确认解散")).toHaveCount(0);
       }
     } else {
-      await button(page, "返回大厅").tap();
+      if (settled) {
+        await expect(button(page, "返回大厅")).toHaveCount(0);
+        await button(page, "房间管理").tap();
+        await button(page, "离开或移交").tap();
+      } else await button(page, "返回大厅").tap();
       await button(page, "解散房间").tap();
       await expect(preview).toContainText(view.Code);
       await expect(preview).toContainText(settled ? "已结算" : "等待开始");

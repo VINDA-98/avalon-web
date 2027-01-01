@@ -17,13 +17,6 @@ export const groups = [
   "刺杀",
   "终局",
 ];
-export const openingLabels = [
-  "风往哪儿吹，我知道。",
-  "人心嘛，难说。",
-  "天黑，请闭眼",
-  "各位兄弟姐妹们",
-  "猎杀开始了…",
-];
 type Playback = {
   id: string;
   status:
@@ -37,8 +30,7 @@ type Playback = {
   queued: number;
   stage?: number;
 };
-export const opening = ref(-1),
-  recent = ref<Playback[]>([]);
+export const recent = ref<Playback[]>([]);
 let playing: Playback | undefined;
 function complete(status: Playback["status"]) {
   if (playing) playing.status = status;
@@ -125,7 +117,7 @@ function category(id: string) {
   if (["success", "failure"].includes(id)) return 3;
   if (["lake", "send"].includes(id)) return 4;
   if (id === "swap") return 5;
-  if (["assassinate", "final", "bluff"].includes(id)) return 6;
+  if (["assassinate", "final", "bluff", "miss", "found"].includes(id)) return 6;
   return 7;
 }
 function selected(id: string) {
@@ -134,7 +126,13 @@ function selected(id: string) {
 export function describe(ids: string[]) {
   return ids
     .filter((id) => sound.asides || !aside(id))
-    .map((id) => ballots[id]?.text ?? cues[id][0])
+    .map((id) =>
+      id === "miss"
+        ? "未命中，继续寻找梅林。"
+        : id === "found"
+          ? "已找到梅林。"
+          : (ballots[id]?.text ?? cues[id][0]),
+    )
     .join("");
 }
 let ctx: AudioContext | undefined,
@@ -150,10 +148,10 @@ const running = new Set<AudioBufferSourceNode>(),
   timers = new Set<number>();
 const decoded = ref(false),
   unlocked = ref(false);
-export const preparingOpening = computed(
+export const loadingPrompts = computed(
   () => audible.value && !decoded.value && !sound.failure,
 );
-export const startReady = computed(
+export const soundReady = computed(
   () => !audible.value || (decoded.value && unlocked.value),
 );
 export const swapCue = ref<"queued" | "playing" | "">("");
@@ -172,7 +170,7 @@ export const audioStatus = computed(() => {
   return cacheState.cleared
     ? "声音按需加载 · 暂停缓存"
     : cacheState.available && cacheState.count < 5
-      ? "开场已就绪 · 正在准备后续声音"
+      ? "主持已就绪 · 正在准备后续声音"
       : "逐风主持已就绪";
 });
 function gains() {
@@ -249,11 +247,8 @@ function prepare(gesture = false) {
     const started = performance.now();
     const current = (session = new RecordingSession(ac, (id, percent) => {
       if (current !== session || decoded.value) return;
-      if (id === "A" || id === "B")
-        sound.percent = Math.max(
-          sound.percent,
-          Math.round(id === "A" ? percent * 0.64 : 64 + percent * 0.36),
-        );
+      if (id === "B")
+        sound.percent = Math.max(sound.percent, Math.round(percent));
     }));
     bind(current);
     // After explicit clearing, reconnect without refilling any pack.
@@ -266,14 +261,12 @@ function prepare(gesture = false) {
     // The twins may change sides on the very first mission.
     void (async () => {
       try {
-        await current.get("A");
         await current.get("B");
         if (current !== session) return;
         decoded.value = true;
         sound.buffering = false;
-        measure("ready", started, { packs: 2 });
-        // A/B are enough for the opening. Fast delivery of these two to the
-        // host alone does not mean the seven guests have downloaded the board.
+        measure("ready", started, { packs: 1 });
+        // Only gameplay prompts take priority. Opening samples load last.
         // A requested cue always bypasses this background-only wait.
         const currentPhase = () => table.value?.Phase;
         if (currentPhase() === "lobby" && cacheState.count < 5) {
@@ -382,7 +375,7 @@ watch(
   [audioRoom, audible],
   () => {
     if (audible.value) prepare();
-    else if (session && opening.value < 0) release(false);
+    else if (session) release(false);
   },
   { flush: "post", immediate: true },
 );
@@ -413,7 +406,6 @@ export function stop() {
   active = "";
   queue = [];
   swapCue.value = "";
-  opening.value = -1;
   sound.playing = false;
   sound.waiting = false;
   sound.sample = "";
@@ -441,14 +433,14 @@ watch(
   [voiceOn, effectsOn, () => sound.volume, () => sound.fxVolume],
   () => {
     gains();
-    if (!audible.value && opening.value < 0) stop();
+    if (!audible.value) stop();
   },
   { flush: "sync" },
 );
 watch(
   () => [sound.asides, ...sound.groups],
   () => {
-    if (opening.value < 0) stop();
+    stop();
   },
 );
 export function replay() {
@@ -465,6 +457,7 @@ function prompt(id: string) {
     "bluff",
     "final",
     "assassinate",
+    "miss",
   ].includes(id);
 }
 function fadePrompt() {
@@ -499,7 +492,8 @@ function fadePrompt() {
 }
 export function announce(ids: string[], demo = false) {
   if (!audioRoom.value) return;
-  if (demo || sound.sample || ids.includes("night")) stop();
+  if (!demo) ids = ids.filter((id) => id !== "night" && id !== "wind");
+  if (demo || sound.sample) stop();
   if (!demo) {
     last = ids;
     sound.line = describe(ids);
@@ -515,9 +509,10 @@ export function announce(ids: string[], demo = false) {
     return false;
   });
   for (let id of ids) {
-    const ritual = !demo && (id === "night" || (id === "wind" && sound.asides));
-    const track = audible.value && selected(id);
-    if (!ritual && !track) continue;
+    const track =
+      (id === "miss" || id === "found" ? effectsOn.value : audible.value) &&
+      selected(id);
+    if (!track) continue;
     if (id === "send" && queue.at(-1)?.id === "lake") {
       const previous = queue.pop()!;
       previous.status = "已过时";
@@ -557,9 +552,7 @@ function next() {
   }
   active = id;
   sound.playing = true;
-  const ritual = !sound.sample && (id === "wind" || id === "night");
-  opening.value = ritual ? (id === "wind" ? 0 : 2) : -1;
-  void play(id, epoch, ritual);
+  void play(id, epoch);
 }
 function schedule(
   out: GainNode,
@@ -601,10 +594,15 @@ function leadTime(id: string) {
   if (id === "vote" || category(id) === 2) return 0.19;
   return 0.24;
 }
-async function play(id: string, ticket: number, ritual: boolean) {
+async function play(id: string, ticket: number) {
   const combined = id === "handoff";
   const tally = ballots[id];
-  const key = combined ? "send" : (tally?.verdict ?? id);
+  const hitFX = id === "miss" || id === "found";
+  const key = hitFX
+    ? "assassinate"
+    : combined
+      ? "send"
+      : (tally?.verdict ?? id);
   const [, , duration, voiceAt, voiceLength, gap] = cues[key];
   let buffer: AudioBuffer | undefined;
   sound.waiting = false;
@@ -616,20 +614,20 @@ async function play(id: string, ticket: number, ritual: boolean) {
       try {
         const pending = session.get(partOf(key));
         // A late ballot must not freeze later cues. Leave the fetch running.
-        buffer =
-          sound.sample || ritual
-            ? await pending
-            : await Promise.race([
-                pending,
-                new Promise<undefined>((resolve) => {
-                  timer = window.setTimeout(
-                    () => resolve(undefined),
-                    prompt(key) && !["final", "assassinate"].includes(key)
-                      ? 1300
-                      : 7000,
-                  );
-                }),
-              ]);
+        buffer = sound.sample
+          ? await pending
+          : await Promise.race([
+              pending,
+              new Promise<undefined>((resolve) => {
+                timer = window.setTimeout(
+                  () => resolve(undefined),
+                  hitFX ||
+                    (prompt(key) && !["final", "assassinate"].includes(key))
+                    ? 1300
+                    : 7000,
+                );
+              }),
+            ]);
         if (!buffer && ticket === epoch)
           measure("late", performance.now(), { id: key });
       } catch {
@@ -652,43 +650,33 @@ async function play(id: string, ticket: number, ritual: boolean) {
     performance.now() - playing.queued > 7000;
   const ready = !expired && buffer && ctx?.state === "running" && selected(key);
   const withFX = ready && effectsOn.value,
-    withVoice = ready && voiceOn.value;
+    withVoice = !hitFX && ready && voiceOn.value;
   const done = () => {
     if (ticket !== epoch) return;
     complete(
       expired ? "已过时" : withVoice ? "已播放" : withFX ? "仅音效" : "未播放",
     );
     active = "";
-    if (id === "night") {
-      opening.value = -1;
-      if (!audible.value && session) release(false);
-    }
     if (id === "swap") swapCue.value = "";
     if (!queue.length) stop();
     else later(next, id === "wind" ? 670 : 95);
   };
-  if (!ritual && !withFX && !withVoice) {
+  if (!withFX && !withVoice) {
     done();
     return;
   }
-  const length = withVoice ? Math.min(duration, leadTime(key)) : duration;
+  const length = hitFX
+    ? id === "miss"
+      ? 0.27
+      : 0.72
+    : withVoice
+      ? Math.min(duration, leadTime(key))
+      : duration;
   const extra = combined && withFX ? 0.18 : 0;
-  const lead =
-    withFX || (ritual && !withVoice)
-      ? extra + length + (length < duration ? 0.055 : gap)
-      : 0;
+  const lead = withFX ? extra + length + (length < duration ? 0.055 : gap) : 0;
   const offset = 0.03;
-  // Keep subtitles on the same timebase as the slower opening. Never
-  // stretch the packed tallies, whose phrase offsets are sample-accurate.
+  // Preserve the original pace of the optional preview only.
   const rate = id === "night" ? 0.91 : 1;
-  if (ritual) {
-    if (id === "wind")
-      later(() => (opening.value = 1), 1000 * (offset + lead + 2.09));
-    else {
-      later(() => (opening.value = 3), 1000 * (offset + lead + 2.06 / rate));
-      later(() => (opening.value = 4), 1000 * (offset + lead + 4.28 / rate));
-    }
-  }
   if (id === "swap" && !sound.sample) swapCue.value = "playing";
   const tracks: Promise<void>[] = [];
   if (ready && ctx && buffer && voice && fx) {
@@ -710,14 +698,7 @@ async function play(id: string, ticket: number, ritual: boolean) {
       );
   }
   if (playing && tracks.length && ready) playing.status = "播放中";
-  // A timer can run ahead of the audio device on a busy phone. Only silent
-  // captions use a wall clock. Audible tracks finish on their ended events.
-  if (ritual && !withVoice)
-    tracks.push(
-      new Promise((resolve) =>
-        later(() => resolve(), 1000 * (offset + lead + voiceLength / rate)),
-      ),
-    );
+  // Follow the audio clock, even if the browser throttles this tab.
   await Promise.all(tracks);
   done();
 }

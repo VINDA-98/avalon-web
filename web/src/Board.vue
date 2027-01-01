@@ -46,6 +46,7 @@ import HouseMark from "./HouseMark.vue";
 import Ornament from "./Ornament.vue";
 import Medallion from "./Medallion.vue";
 import Endgame from "./Endgame.vue";
+import { huntRules } from "./hunt";
 import ConfirmationProgress from "./ConfirmationProgress.vue";
 import { position } from "./seating";
 import { DoorOpen, Swords } from "lucide-vue-next";
@@ -54,12 +55,10 @@ import preview from "./table-preview.webp";
 import Relic from "./Relic.vue";
 import { roundArt } from "./artwork";
 import {
-  opening,
   mute,
-  openingLabels,
   canListen,
   audioStatus,
-  startReady,
+  soundReady,
   retryAudio,
   swapCue,
 } from "./audio";
@@ -153,7 +152,11 @@ const blocked = computed(
   () => !t.value.Control || t.value.Paused || !connected.value,
 );
 const picking = computed(
-  () => !blocked.value && actor.value === me.value && k.value !== "read",
+  () =>
+    !blocked.value &&
+    actor.value === me.value &&
+    k.value !== "read" &&
+    !(k.value === "kill" && !t.value.EarlyUsed),
 );
 const observer = computed(
   () =>
@@ -167,7 +170,79 @@ const confirming = computed(
     !t.value.Paused &&
     (k.value === "deal" || k.value === "early"),
 );
+const submittingStage = computed(
+  () =>
+    connected.value &&
+    !t.value.Paused &&
+    ["vote", "mission"].includes(k.value) &&
+    !!t.value.PendingActions,
+);
+const progress = computed(() => confirming.value || submittingStage.value);
+const privateKill = computed(() => k.value === "kill" && !t.value.EarlyUsed);
+const nextPlayers = computed(
+  () =>
+    t.value.NextSeats?.filter((n) => n !== t.value.Host) ??
+    t.value.Members.flatMap((m, i) =>
+      m.Left || m.Vacant || i + 1 === t.value.Host ? [] : [i + 1],
+    ),
+);
+const nextWaiting = computed(() =>
+  nextPlayers.value.filter((n) => !t.value.Members[n - 1].NextReady),
+);
+const waitTime = ref(0);
+watch(
+  [() => t.value.Stage, () => t.value.ID, blocked],
+  (_, __, clean) => {
+    waitTime.value = 0;
+    if (
+      blocked.value ||
+      ![
+        "lobby",
+        "deal",
+        "vote",
+        "mission",
+        "early",
+        "propose",
+        "lady",
+        "read",
+        "kill",
+      ].includes(t.value.Phase)
+    )
+      return;
+    const timers = [10, 20, 30].map((seconds) =>
+      window.setTimeout(() => {
+        waitTime.value = seconds;
+        const r = t.value;
+        if (
+          seconds !== 30 ||
+          guest.value ||
+          document.hidden ||
+          panel.value ||
+          busy.value ||
+          r.Done ||
+          blocked.value
+        )
+          return;
+        if (
+          r.PendingActions?.includes(r.Me) ||
+          r.PendingConfirmations?.includes(r.Me) ||
+          actor.value === r.Me
+        )
+          toast("轮到你了 · " + heading.value);
+      }, seconds * 1000),
+    );
+    clean(() => timers.forEach(clearTimeout));
+  },
+  { immediate: true },
+);
 function confirmed(n: number) {
+  if (
+    submittingStage.value &&
+    !vacant(n) &&
+    (k.value === "vote" || t.value.Team?.includes(n))
+  )
+    return !t.value.PendingActions!.includes(n);
+
   const pending = t.value.PendingConfirmations;
   if (confirming.value && pending && !vacant(n)) return !pending.includes(n);
 }
@@ -178,7 +253,11 @@ function seatCheck(n: number) {
 }
 function seatStatus(n: number) {
   const done = confirmed(n);
-  return done === undefined ? readiness(n) : done ? "已确认" : "待确认";
+  if (done === undefined) return readiness(n);
+  return (
+    (done ? "已" : "待") +
+    (k.value === "vote" ? "表决" : k.value === "mission" ? "出牌" : "确认")
+  );
 }
 const capacity = computed(() => (k.value === "propose" ? need.value : 1));
 const picks = draft;
@@ -233,12 +312,25 @@ function connectionLabel(n: number) {
   return m.Online === false ? "离线" : "";
 }
 const absence = computed(() => {
-  if (lobby.value || !trackVisible.value || t.value.Paused || !connected.value)
+  if (
+    lobby.value ||
+    (!trackVisible.value && !progress.value) ||
+    t.value.Paused ||
+    !connected.value
+  )
     return "";
   const absent = t.value.Members.flatMap((_, i) =>
     connectionLabel(i + 1) ? [i + 1] : [],
   );
   if (!absent.length) return "";
+  if (k.value === "mission" || confirming.value) {
+    const waiting = absent.filter((n) => confirmed(n) === false);
+    if (!waiting.length) return "";
+    const name =
+      label(waiting[0]) +
+      (waiting.length > 1 ? " 等 " + waiting.length + " 人" : "");
+    return name + "离线 · " + (k.value === "mission" ? "待出牌" : "待确认");
+  }
   const voting = k.value === "vote" && t.value.Phase === "vote";
   const pending = absent.filter((n) => !t.value.Members[n - 1].BallotCast);
   const n = (voting && pending[0]) || absent[0];
@@ -285,7 +377,7 @@ watch(
   { immediate: true },
 );
 const seatAlert = computed(() => {
-  if (!lobby.value || !host.value || !t.value.Control) return "";
+  if (!lobby.value || !t.value.Control) return "";
   const left = t.value.Members.flatMap((p, i) => (p.Left ? [i + 1] : []));
   const absent = t.value.Members.flatMap((p, i) =>
     !p.Vacant && !p.Online && !p.Left ? [i + 1] : [],
@@ -345,7 +437,7 @@ const heading = computed(() => {
     case "early":
       return "回合确认";
     case "result":
-      return t.value.Winner + "方获胜";
+      return t.value.Winner ? t.value.Winner + "方获胜" : "追猎完成";
     case "swap":
       return "双兰换阵";
     default:
@@ -563,8 +655,13 @@ const helper = computed(() => {
     case "swap":
       return "不公开座号 · 请在身份牌查看当前阵营";
     case "kill":
-      return "讨论后选定一人，确认后立即结算";
+      return r.EarlyUsed
+        ? "确认目标后立即结算"
+        : r.Attempts?.length
+          ? "上次未命中 · 继续寻找梅林"
+          : huntRules[r.Config.Hunt || "classic"].detail;
     case "result":
+      if (!r.Winner) return "无限追猎 · 共 " + r.Attempts?.length + " 刀";
       return (
         (red(r.Me) === (r.Winner === "红") ? "你赢了" : "本局落败") +
         " · " +
@@ -675,7 +772,7 @@ function description(n: number) {
 const grid = ref<HTMLElement>();
 const q = quest,
   lead = computed(() => (lobby.value ? t.value.Host : leader.value));
-const now = computed(() => (opening.value >= 0 ? "night" : k.value));
+const now = k;
 const attempt = computed(() =>
   recap.value ? last.value?.attempt || 1 : t.value.Rejected + 1,
 );
@@ -897,7 +994,7 @@ watch(
       <HouseMark v-else @click="show('rules')" aria-label="圆桌规则" />
       <nav>
         <button
-          v-if="(lobby || finished || guest) && t.Control"
+          v-if="(lobby || guest) && t.Control"
           :aria-label="guest ? '退出观战' : '返回大厅'"
           @click="emit('leave')"
         >
@@ -1085,7 +1182,10 @@ watch(
               ><b>{{ t.Lady }}</b
               >{{ t.Members[t.Lady - 1]?.Name }} · 新持有人</span
             >
-            <small>仅 {{ t.Reader }} 号能阅读这次查验结果</small>
+            <small
+              >等待 {{ label(t.Reader) }} 私下确认
+              {{ connectionLabel(t.Reader) }}</small
+            >
           </div>
           <div v-if="k === 'quest'" class="score">
             <span class="blue">蓝方 {{ s.blue }}</span> ✦
@@ -1105,22 +1205,30 @@ watch(
                     : journeyTitle
             }}
           </h1>
-          <ConfirmationProgress v-if="confirming" :table="t" on-dial />
+          <ConfirmationProgress
+            v-if="progress"
+            :table="t"
+            :class="{ highlight: waitTime >= 20 }"
+            on-dial
+          />
           <p v-else class="sub phaseHelp">
             <template v-if="lobby"
               >{{ seats }} 人局 · {{ extensions }}</template
+            >
+            <template v-else-if="actor && (k !== 'propose' || observer)"
+              >{{ observer || guest ? "等待" : "轮到你 · " }} {{ label(actor) }}
+              {{ k === "kill" ? "刺杀" : k === "lady" ? "查验" : "组队" }}
+              {{ connectionLabel(actor) }}
+              <small v-if="k === 'kill' && t.Attempts?.length">
+                · 已排除 {{ t.Attempts.join("、") }} 号</small
+              ></template
             >
             <template v-else-if="guest">只读观战 · {{ heading }}</template>
             <template v-else-if="k === 'propose' || k === 'vote'"
               >{{ lead }} 号队长 {{ t.Members[lead - 1]?.Name }} · 任务
               {{ q }} · 第 {{ attempt }} 次提案</template
             >
-            <template v-else-if="k === 'kill'"
-              >{{ t.Assailant }} 号执行 · 刺中梅林，红方获胜</template
-            >
-            <template v-else-if="k === 'lady'"
-              >{{ holder }} 号持有女神 · 查验一人的当前阵营</template
-            >
+
             <template v-else-if="k === 'ballot'"
               >{{ lead }} 号提案 · {{ line
               }}<template v-if="!last?.pass && t.Phase === 'propose'">
@@ -1142,7 +1250,8 @@ watch(
             :class="{
               kill: k === 'kill',
               lady: k === 'lady',
-              wait: lobby || confirming,
+              wait: lobby || progress,
+              balloting: submittingStage,
               team: k === 'propose',
             }"
           >
@@ -1202,6 +1311,8 @@ watch(
                 away: !!connectionLabel(n),
                 reconnecting: n === me && !connected,
                 prepared: seatCheck(n) === true,
+                overdue:
+                  waitTime >= 10 && (seatCheck(n) === false || actor === n),
                 picked: active.includes(n),
                 self: n === me,
                 excluded: picking && forbidden(n),
@@ -1254,7 +1365,7 @@ watch(
                 <i v-if="connectionLabel(n)" class="offline" aria-hidden="true"
                   ><component
                     :is="n === me && !connected ? RefreshCw : WifiOff"
-                  /><template v-if="!confirming">{{
+                  /><template v-if="!progress">{{
                     connectionLabel(n)
                   }}</template></i
                 >
@@ -1266,7 +1377,7 @@ watch(
                 >
                   · 我</em
                 ><small v-if="seatStatus(n)" class="seat-status"
-                  ><template v-if="confirming && connectionLabel(n)"
+                  ><template v-if="progress && connectionLabel(n)"
                     >{{ connectionLabel(n) }} · </template
                   >{{ seatStatus(n) }}</small
                 ></span
@@ -1366,14 +1477,7 @@ watch(
               v-else-if="host && doneCount === seats"
               :disabled="t.Members.some((m) => !m.Online)"
               class="primary goldBtn cta"
-              @click="
-                emit(
-                  'ask',
-                  '开始发牌？',
-                  '全员已准备。本局角色、规则和座次将锁定。',
-                  'start',
-                )
-              "
+              @click="act('start')"
             >
               <span> 开始发牌 </span>
             </button>
@@ -1392,6 +1496,18 @@ watch(
           >
             <Eye :size="17" /> 轮到你查验
           </p>
+          <button
+            v-else-if="privateKill"
+            class="primary goldBtn cta"
+            :disabled="busy || blocked"
+            @click="privateView('hunt')"
+          >
+            <span
+              ><Relic kind="blade" :size="20" />{{
+                t.Attempts?.length ? "继续追猎" : "选择刺杀目标"
+              }}</span
+            >
+          </button>
           <template v-else-if="picking">
             <button
               class="textaction"
@@ -1474,8 +1590,15 @@ watch(
             </button></template
           >
           <template v-else-if="finished"
-            ><button class="textaction" v-if="!host" @click="emit('leave')">
-              回到大厅</button
+            ><button
+              class="textaction"
+              v-if="!host"
+              :disabled="blocked || busy"
+              @click="act('nextReady', { Value: !t.Members[me - 1].NextReady })"
+            >
+              {{
+                t.Members[me - 1].NextReady ? "已准备 · 取消" : "返回对局并准备"
+              }}</button
             ><button
               class="textaction"
               v-if="host"
@@ -1488,13 +1611,23 @@ watch(
                 )
               "
             >
-              <Swords />再战一局</button
+              <Swords />再来一局</button
             ><button class="primary goldBtn cta" @click="show('history')">
               <span> <ScrollText />展开战报 </span>
             </button></template
           >
         </div>
-        <p class="helper" aria-live="polite">
+        <button
+          v-if="finished"
+          class="next-status"
+          aria-haspopup="dialog"
+          @click="show('nextRoster')"
+        >
+          下局已准备 {{ nextPlayers.length - nextWaiting.length }} /
+          {{ nextPlayers.length }} ·
+          {{ host ? "查看名单" : "等房主再来一局" }} ›
+        </button>
+        <p v-else class="helper" aria-live="polite">
           <button
             class="swap-hint"
             v-if="lobby && seatRequest"
@@ -1512,7 +1645,7 @@ watch(
               host &&
               !seatAlert &&
               audioStatus &&
-              (!startReady || doneCount === seats)
+              (!soundReady || doneCount === seats)
             "
             @click="sound.failure ? retryAudio() : show('audio')"
           >
@@ -1603,27 +1736,16 @@ watch(
           </button>
         </nav>
       </header>
-      <main class="ritual" :class="{ dawn: now === 'deal' }">
-        <template v-if="now === 'night'">
-          <div class="moon" aria-hidden="true">
-            <i class="eclipse" /><i class="lake-rings" />
+      <main class="ritual dawn">
+        <div class="eyebrow">仅自己可见 · {{ label(me) }}</div>
+        <button class="cardBack back" @click="identity">
+          <div class="sigil">
+            <Ornament kind="dial" /><Relic kind="mask" :size="80" />
           </div>
-          <h1 class="spoken" :key="opening">{{ openingLabels[opening] }}</h1>
-          <button class="textaction" @click="stop()">
-            <ChevronsRight />跳过开场
-          </button>
-        </template>
-        <template v-else>
-          <div class="eyebrow">仅自己可见 · {{ label(me) }}</div>
-          <button class="cardBack back" @click="identity">
-            <div class="sigil">
-              <Ornament kind="dial" /><Relic kind="mask" :size="80" />
-            </div>
-            <b>查看身份牌</b>
-          </button>
-          <small class="helper">请遮住屏幕，独自查看并确认</small>
-          <ConfirmationProgress v-if="confirming" :table="t" />
-        </template>
+          <b>查看身份牌</b>
+        </button>
+        <small class="helper">请遮住屏幕，独自查看并确认</small>
+        <ConfirmationProgress v-if="confirming" :table="t" />
         <small
           v-if="host && pendingDelivery.length"
           class="helper"
@@ -1636,7 +1758,7 @@ watch(
       <div class="strike">
         <Relic kind="blade" :size="95" /><Medallion :role="role(t.Target)" />
       </div>
-      <h1>{{ t.Winner === "红" ? "命中梅林" : "刺杀落空" }}</h1>
+      <h1>{{ role(t.Target) === "梅林" ? "命中梅林" : "刺杀落空" }}</h1>
       <p class="sub">{{ label(t.Target) }} · {{ role(t.Target) }}</p>
       <button class="textaction" @click="strike = false">
         <ChevronsRight />查看结算

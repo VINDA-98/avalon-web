@@ -494,13 +494,13 @@ func TestConsoleWatchBanAndRoomBulletin(t *testing.T) {
 	sid := r.Spectators[0].Session
 	r.Spectators[0].Account = "older"
 	r.WatchEnabled = true
-	r.WatchCode = "123456"
+
 	f.exec("UPDATE rooms SET doc=$1 WHERE id=$2", r, r.ID)
 	f.exec("INSERT INTO sessions(sid,account) VALUES ($1,'older')", sid)
 	f.exec("UPDATE members SET account='older' WHERE sid=$1", sid)
 	f.write("users/older/ban", mutation{Rev: 1, Scope: "watch", Room: r.ID, RoomRev: int64(r.Rev)})
 	r = f.load(r.ID)
-	if len(r.Spectators) != 0 || !r.observed(sid, "older") || r.WatchCode != "" || r.Paused {
+	if len(r.Spectators) != 0 || !r.observed(sid, "older") || r.Paused {
 		t.Fatal("incorrect watch ban")
 	}
 	if _, e := f.account(f.ctx, sid, true, false); e != nil {

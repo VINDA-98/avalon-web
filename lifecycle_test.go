@@ -24,7 +24,10 @@ func TestRematchPreservesOfflineAndReleasesVacated(t *testing.T) {
 		if !r.Locked || r.Phase != "lobby" || len(r.Roles) != 0 || len(r.Spectators) != 1 || r.seat("bound") == 0 || r.Host != r.seat("owner") || r.Deputy != r.seat("d") {
 			t.Fatal("unsafe rematch")
 		}
-		if release != (len(r.Members) == 3) || r.join("guest", "new", "other") == nil {
+		if r.Host != 2 || r.seat("bound") != 3 || r.Deputy != 5 || len(r.Members) != 5 {
+			t.Fatal("rematch renumbered seats")
+		}
+		if release != (r.seated() == 3) || r.has(1) == release || r.has(4) == release || r.join("guest", "new", "other") == nil {
 			t.Fatal("unexpected vacancy")
 		}
 		for _, m := range r.Members {

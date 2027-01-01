@@ -277,7 +277,7 @@ export function actionName(path: string) {
         title: "修改房名",
         kick: "移除玩家",
         watch: "设置观战",
-        "revoke-watch": "撤销观战码",
+
         "remove-spectator": "移除观战",
         save: "发布公告",
         remove: "下架公告",

@@ -25,6 +25,7 @@ async function view(p: Page) {
 async function create(p: Page, pass: string) {
   await button(p, "创建房间").tap();
   await p.getByPlaceholder("房主专用").fill("local-fixture-only");
+  await p.getByRole("switch", { name: "使用默认密码" }).click();
   await p.getByPlaceholder("单独设置").fill(pass);
   await p.locator(".sheet .primary").tap();
   await expect(p.locator(".room-code")).toBeVisible();
@@ -72,6 +73,7 @@ test("creation labels, empty title fallback, focused validation and global profi
   await expect(p.locator("header .user")).toHaveText(nick);
   await button(p, "创建房间").tap();
   const title = p.getByRole("textbox", { name: "房间名" });
+  await p.getByRole("switch", { name: "使用默认密码" }).click();
   await expect(p.locator(".field-label small")).toHaveText([
     "选填",
     "必填",

@@ -5,6 +5,7 @@ import { initialView, tab } from "./session";
 import { measure } from "./timing";
 import { ref, shallowRef, computed, watch } from "vue";
 export type Config = {
+  Hunt?: "classic" | "continuous" | "hunt";
   N: number;
   First: number;
   Twins: boolean;
@@ -17,6 +18,7 @@ export type Config = {
   Oberon: boolean;
 };
 export const preset: Config = {
+  Hunt: "continuous",
   N: 8,
   First: 0,
   Twins: true,
@@ -43,6 +45,7 @@ export type Member = {
   Avatar: number;
   Vacant?: boolean;
   Ready: boolean;
+  NextReady?: boolean;
   Left?: boolean;
   Online: boolean;
   BallotCast?: boolean;
@@ -61,6 +64,7 @@ export type RecordItem = {
   Fails: number;
 };
 export type HallRoom = {
+  DefaultPassword?: boolean;
   Title: string;
   Code: string;
   Owner: string;
@@ -101,8 +105,10 @@ export type Table = {
   Spectating?: boolean;
   Spectators?: { Name: string; Online: boolean }[] | null;
   WatchEnabled?: boolean;
-  WatchCode?: string;
-  WatchUntil?: number;
+  BlockedWatch?: string[];
+  DefaultPassword?: boolean;
+  PendingActions?: number[];
+  Attempts?: number[];
   ID: string;
   Code: string;
   Invite: string;
@@ -146,11 +152,13 @@ export type Table = {
   Roles: string[];
   Plan: boolean[] | null;
   Members: Member[];
+  NextSeats?: number[];
   PendingConfirmations?: number[];
   SeatRequest?: { ID: string; From: number; To: number; Remaining: number };
   History: RecordItem[] | null;
 };
 export type Secret = {
+  Allies?: { Seat: number; What: string }[];
   Role: string;
   Red: boolean;
   Assassin: boolean;
@@ -268,7 +276,10 @@ export function shield() {
 // A deliberate extension never overrides blur, loss of control or a new stage.
 export function holdCard(ms: number) {
   clearTimeout(cardTimer);
-  cardTimer = window.setTimeout(panel.value === "identity" ? hide : shield, ms);
+  cardTimer = window.setTimeout(
+    ["identity", "hunt"].includes(panel.value) ? hide : shield,
+    ms,
+  );
 }
 export function cover() {
   owner = undefined;
@@ -284,6 +295,7 @@ export function cover() {
       "vote",
       "earlyConfirm",
       "confirmKill",
+      "hunt",
       "confirmLady",
       "line",
     ].includes(panel.value)
@@ -725,12 +737,13 @@ function applyTable(
         (panel.value === "confirm" && confirmingLeave.value));
     if (
       !sameTable ||
+      (old.Phase === "result" && r?.Phase === "lobby") ||
       (!rosterChange && !["history", "latest"].includes(panel.value))
     )
       hide();
     if (!r && !busy.value && data.Account && !data.Closed)
       toast("本桌已结束或座位已变更，已返回大厅");
-    if (r && wasOwner && !isOwner) toast("管理权已移交，可从左上角返回大厅");
+    if (r && wasOwner && !isOwner) toast("管理权已移交，可从房间菜单离开");
     if (r && old.Stage !== r.Stage)
       document.getElementById("screen")?.scrollTo(0, 0);
   }
@@ -780,14 +793,7 @@ function applyTable(
     forgetInvite();
     toast("邀请已失效，请在大厅重新选择");
   }
-  if (
-    old &&
-    r &&
-    r.ID === old.ID &&
-    !r.Spectating &&
-    old.Control &&
-    r.Control
-  ) {
+  if (old && r && r.ID === old.ID && old.Control && r.Control) {
     const before = old.Spectators ?? [],
       after = r.Spectators ?? [];
     if (panel.value !== "spectators") {
@@ -1108,6 +1114,7 @@ export async function act(kind: string, args: object = {}) {
       Kind: kind,
       Room: t?.ID,
       Stage: t?.Stage,
+      Game: t?.Game,
       Rev: t?.Rev,
       Op: crypto.randomUUID(),
       ...args,
@@ -1125,7 +1132,7 @@ export async function act(kind: string, args: object = {}) {
     }
     if (
       stillAtSource() &&
-      kind !== "watchCode" &&
+      kind !== "allowSpectator" &&
       !(kind === "watchMode" && panel.value === "spectators")
     )
       hide();
@@ -1179,7 +1186,7 @@ export function peek(p = "identity") {
     return () => {};
   shield();
   // Open a neutral, cancellable sheet immediately. No secret is prefetched.
-  if (p === "identity") panel.value = p;
+  if (p === "identity" || p === "hunt") panel.value = p;
   const id = generation;
   const token = (owner = Symbol());
   const controller = (activePeek = new AbortController());
@@ -1224,17 +1231,19 @@ export function peek(p = "identity") {
       panel.value = p;
       // The viewing window begins on delivery, never while waiting on the network.
       holdCard(
-        (p === "identity"
-          ? identitySeconds
-          : p === "mission"
-            ? missionSeconds
-            : 5) * 1000,
+        (p === "hunt"
+          ? 20
+          : p === "identity"
+            ? identitySeconds
+            : p === "mission"
+              ? missionSeconds
+              : 5) * 1000,
       );
       measure("private", started, { state: "opened" });
     })
     .catch(() => {
       if (id !== generation) return;
-      if (p === "identity") hide();
+      if (p === "identity" || p === "hunt") hide();
       toast("暂时无法查看，请重新打开");
       void sync();
     })

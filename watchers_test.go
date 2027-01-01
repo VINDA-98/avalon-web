@@ -4,7 +4,6 @@ import (
 	"reflect"
 	"slices"
 	"testing"
-	"time"
 )
 
 func TestSpectatorBoundary(t *testing.T) {
@@ -22,27 +21,17 @@ func TestSpectatorBoundary(t *testing.T) {
 	if r.watch("访客", "viewer", "tab", "") == nil || a.manage(&r, 2, issue, "guest", "") == nil || a.manage(&r, 1, issue, "wrong", "") == nil {
 		t.Fatal("authorization required")
 	}
-	if err := a.manage(&r, 1, issue, "tab", ""); err != nil {
+	if a.manage(&r, 1, issue, "tab", "") == nil || r.watch("房主", "viewer", "tab", "u1") == nil {
+		t.Fatal("legacy invitation or duplicate name")
+	}
+	if err := r.watch("访客", "viewer", "tab", "u1"); err != nil {
 		t.Fatal(err)
 	}
-	code := a.project(&r, 1, "tab").WatchCode
-	if len(code) != 6 || a.project(&r, 2, "guest").WatchCode != "" || a.project(&r, 1, "other").WatchCode != "" {
-		t.Fatal("host only code")
-	}
-	if r.watch("房主", "viewer", "tab", code) == nil || r.watch("访客", "viewer", "tab", "wrong") == nil {
-		t.Fatal("duplicate name or incorrect code")
-	}
-	if err := r.watch("访客", "viewer", "tab", code); err != nil {
-		t.Fatal(err)
-	}
-	if r.watch("重试", "other", "tab", code) == nil || !ids(&r)["viewer"] || r.seat("viewer") != 0 {
-		t.Fatal("single use or membership mismatch")
-	}
-	if err := a.manage(&r, 1, issue, "tab", ""); err != nil {
-		t.Fatal(err)
+	if !ids(&r)["viewer"] || r.seat("viewer") != 0 {
+		t.Fatal("invalid binding")
 	}
 	v := a.view(&r, 0, true)
-	if !v.Spectating || v.Code != "" || v.Invite != "" || v.CanInherit || v.WatchCode != "" || v.Done || v.Count != 1 || len(v.Members) != 8 {
+	if !v.Spectating || v.Code != "" || v.Invite != "" || v.CanInherit || v.Done || v.Count != 1 || len(v.Members) != 8 {
 		t.Fatal("invalid projection")
 	}
 	for i, m := range v.Members {
@@ -50,10 +39,10 @@ func TestSpectatorBoundary(t *testing.T) {
 			t.Fatal("incorrect role access")
 		}
 	}
-	if err := r.watch("第二位", "two", "tab", r.WatchCode); err != nil {
+	if err := r.watch("第二位", "two", "tab", "u2"); err != nil {
 		t.Fatal(err)
 	}
-	if a.manage(&r, 1, issue, "tab", "") == nil || r.watch("第三位", "three", "tab", "") == nil {
+	if r.watch("第三位", "three", "tab", "u3") == nil {
 		t.Fatal("more than two")
 	}
 	before := a.project(&r, 1, "tab")
@@ -80,20 +69,20 @@ func TestSpectatorBoundary(t *testing.T) {
 func TestSpectatorRevocation(t *testing.T) {
 	r := sample()
 	r.WatchEnabled = true
-	r.WatchCode = "123456"
-	r.WatchUntil = time.Now().Unix() - 1
-	if r.watch("过期", "viewer", "tab", r.WatchCode) == nil {
-		t.Fatal("expired")
+	if r.watch("小夏", "a", "tab", "uid") != nil {
+		t.Fatal("join")
 	}
-	for _, reset := range []func(){r.rotate, func() { r.transfer(1) }, r.lobby, r.closeRoom} {
-		if err := r.manageSpectators(Command{Kind: "watchCode", Value: true}); err != nil {
-			t.Fatal(err)
-		}
-		code := r.WatchCode
-		reset()
-		if r.watch("访客", "viewer", "tab", code) == nil {
-			t.Fatal("stale invitation")
-		}
+	r.blockSpectator(0)
+	if !r.observed("b", "uid") || r.watch("新名", "b", "tab", "uid") == nil {
+		t.Fatal("account not blocked")
+	}
+	if r.manageSpectators(Command{Kind: "allowSpectator", Seat: 1, Name: "小夏"}) != nil || r.watch("新名", "b", "tab", "uid") != nil || !r.observed("b", "uid") {
+		t.Fatal("unblock must not grant a player seat")
+	}
+	r.blockSpectator(0)
+	r.lobby()
+	if r.watch("新名", "c", "tab", "uid") != nil {
+		t.Fatal("block persisted to next game")
 	}
 }
 
@@ -114,7 +103,7 @@ func TestHostWatchMode(t *testing.T) {
 			t.Fatal("enable", phase)
 		}
 		for _, n := range []string{"guest1", "guest2"} {
-			if a.manage(&r, 1, issue, "host", "") != nil || r.watch(n, n, "watch", r.WatchCode) != nil {
+			if r.watch(n, n, "watch", n) != nil {
 				t.Fatal("join", phase)
 			}
 		}
@@ -129,10 +118,10 @@ func TestHostWatchMode(t *testing.T) {
 			t.Fatal("forgot previous observer")
 		}
 		cmd.Value = true
-		if a.manage(&r, 1, cmd, "host", "") != nil || a.manage(&r, 1, issue, "host", "") != nil {
+		if a.manage(&r, 1, cmd, "host", "") != nil {
 			t.Fatal("reopen")
 		}
-		code := r.WatchCode
+		code := "u3"
 		cmd.Value = false
 		if a.manage(&r, 1, cmd, "host", "") != nil || r.watch("new", "new", "tab", code) == nil {
 			t.Fatal("code survived shutdown")

@@ -60,6 +60,7 @@ test("only seated players load the recording, and each track can play alone", as
   await button(page, "创建房间").tap();
   const key = page.getByPlaceholder("房主专用");
   await key.fill("invalid-local-key");
+  await page.getByRole("switch", { name: "使用默认密码" }).click();
   await page.getByPlaceholder("单独设置").fill(randomUUID().slice(0, 12));
   const submit = page.locator(".sheet .primary");
   const invalid = page.waitForResponse(
@@ -309,11 +310,11 @@ test("only seated players load the recording, and each track can play alone", as
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction("media", "readwrite"),
           store = tx.objectStore("media"),
-          q = store.get("A");
+          q = store.get("B");
         q.onsuccess = () => {
           const entry = q.result;
           new Uint8Array(entry.sealed)[22] ^= 42;
-          store.put(entry, "A");
+          store.put(entry, "B");
         };
         tx.oncomplete = () => resolve();
         tx.onabort = reject;
@@ -416,6 +417,28 @@ test("public cues only use the first tied re-proposal and a public assassination
       phaseCues({ ...room, Phase: "early" }),
       phaseCues({ ...room, Phase: "kill", EarlyUsed: true }),
       phaseCues({ ...room, Phase: "kill", EarlyUsed: false }),
+      phaseCues({ ...room, Phase: "deal" }),
+      phaseCues(
+        { ...room, Phase: "kill", Attempts: [3] },
+        { ...room, Phase: "kill" },
+      ),
+      phaseCues({ ...room, Phase: "kill", Attempts: [3] }),
+      phaseCues({
+        ...room,
+        Phase: "result",
+        Target: 2,
+        Winner: "蓝",
+        Attempts: [3, 2],
+        Config: { N: 8, Hunt: "continuous" },
+      }),
+      phaseCues({
+        ...room,
+        Phase: "result",
+        Target: 2,
+        Winner: "",
+        Attempts: [2],
+        Config: { N: 8, Hunt: "hunt" },
+      }),
       phaseCues(
         { ...room, Phase: "result", Winner: "红", Target: 0 },
         { History: [] },
@@ -438,6 +461,11 @@ test("public cues only use the first tied re-proposal and a public assassination
     ["early"],
     ["assassinate", "bluff"],
     ["final", "bluff"],
+    [],
+    ["miss"],
+    [],
+    ["found"],
+    ["found"],
     ["cnt4", "rejectWin"],
     ["cnt7-4"],
   ]);

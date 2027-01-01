@@ -31,9 +31,19 @@ export function publicTimeline(t: Table) {
         "刺杀 · " +
         t.Assailant +
         " 号执行" +
-        (t.Target ? "，目标 " + t.Target + " 号" : ""),
+        (t.Target && !t.Attempts?.length ? "，目标 " + t.Target + " 号" : ""),
     );
+  t.Attempts?.forEach((seat, i) => {
+    const final = t.Phase === "result" && t.Target === seat;
+    const outcome = !final
+      ? "未命中"
+      : t.Members[seat - 1]?.Role === "梅林"
+        ? "命中梅林"
+        : "刺杀结束";
+    events.push("第 " + (i + 1) + " 刀 · " + seat + " 号 · " + outcome);
+  });
   if (t.Winner) events.push(t.Reason + " · " + t.Winner + "方胜利");
+  else if (t.Phase === "result" && t.Reason) events.push(t.Reason);
   return events;
 }
 function proposal(h: RecordItem) {
@@ -169,7 +179,7 @@ export function phaseCues(t: Table, previous?: Table) {
     ids.push("swap");
   switch (t.Phase) {
     case "deal":
-      ids.push("wind", "night", "recognize");
+      // Dealing is immediate. Long introductions are available only as previews.
       break;
 
     case "vote":
@@ -185,9 +195,24 @@ export function phaseCues(t: Table, previous?: Table) {
       ids.push("early");
       break;
     case "kill":
-      ids.push(t.EarlyUsed ? "assassinate" : "final", "bluff");
+      if (!t.Attempts?.length)
+        ids.push(t.EarlyUsed ? "assassinate" : "final", "bluff");
+      else if (
+        previous?.Phase === "kill" &&
+        t.Attempts.length > (previous.Attempts?.length || 0)
+      )
+        ids.push("miss");
       break;
     case "result":
+      if (
+        !t.Winner ||
+        (t.Config.Hunt === "continuous" && (t.Attempts?.length || 0) > 1)
+      ) {
+        // Finding Merlin later does not change the first verdict. The original
+        // blue-win line explicitly says the last strike missed, so skip it.
+        if (t.Target) ids.push("found");
+        break;
+      }
       ids.push(
         t.Target
           ? t.Winner === "红"
@@ -237,7 +262,7 @@ export function hostRound() {
       }
       defaultVoice(t.Me === (t.Speaker || t.Host));
       // Dealing increments Game. Only the live lobby -> deal transition
-      // starts the ritual; refreshing an already dealt hand must stay quiet.
+      // starts a new round; refreshing an already dealt hand must stay quiet.
       const deal =
         old?.Phase === "lobby" &&
         t.Phase === "deal" &&

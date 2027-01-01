@@ -395,7 +395,7 @@ export class RecordingSession {
   }
   async background() {
     if (cacheState.cleared) return;
-    for (const id of ["C", "D", "E"] as const) {
+    for (const id of ["C", "D", "E", "A"] as const) {
       if (id !== "C") await new Promise((resolve) => setTimeout(resolve, 180));
       if (this.signal.aborted || cacheState.cleared) return;
       try {

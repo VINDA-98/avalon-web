@@ -82,7 +82,7 @@ const short = (role?: string) =>
   </div>
   <div class="endgame revealhead">
     <Relic v-if="mode === 'duel'" kind="crown" :size="68" />
-    <h2>{{ t.Winner }}方获胜</h2>
+    <h2>{{ t.Winner ? t.Winner + "方获胜" : "追猎完成" }}</h2>
     <p class="sub">
       {{ t.Reason
       }}<template v-if="mode === 'duel'">
@@ -112,6 +112,10 @@ const short = (role?: string) =>
         </button>
       </template>
     </div>
+    <p v-if="t.Attempts?.length">
+      共 {{ t.Attempts.length }} 刀 ·
+      {{ t.Attempts.map((n) => n + " 号").join(" → ") }}
+    </p>
     <p v-if="merlin">梅林是 {{ merlin }} 号{{ t.Members[merlin - 1].Name }}</p>
     <template v-if="twins.length">
       <h3>
@@ -133,7 +137,10 @@ const short = (role?: string) =>
     <div class="glass"></div>
     <Ornament kind="dial" />
     <div class="heart">
-      <Relic :kind="t.Winner === '蓝' ? 'ok' : 'bad'" :size="50" />
+      <Relic
+        :kind="!t.Winner ? 'blade' : t.Winner === '蓝' ? 'ok' : 'bad'"
+        :size="50"
+      />
       <strong
         ><span class="blue">{{ t.Blue }}</span> ·
         <span class="red">{{ t.Red }}</span></strong

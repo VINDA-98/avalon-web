@@ -193,11 +193,7 @@ onBeforeUnmount(() => {
       />
     </div>
     <p class="small">
-      {{
-        even
-          ? "开场、首次平票重组和刺杀讨论时各说一句。"
-          : "开场和刺杀讨论时各说一句。"
-      }}
+      {{ even ? "首次平票重组和刺杀讨论时各说一句。" : "刺杀讨论时说一句。" }}
     </p>
     <div class="rowline" v-if="supportsHaptic">
       <span>轮到我当队长时轻震</span>

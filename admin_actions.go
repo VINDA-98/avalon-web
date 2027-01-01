@@ -163,7 +163,7 @@ func (a *App) roomChange(ctx context.Context, tx pgx.Tx, action string, c mutati
 			return invalid("请设置独立的房间密码")
 		}
 		r.Hash = hashed
-		r.revokeCode()
+		r.DefaultPassword = false
 		if c.Value {
 			r.Locked = true
 			r.rotate()
@@ -195,15 +195,9 @@ func (a *App) roomChange(ctx context.Context, tx pgx.Tx, action string, c mutati
 		if c.Seat < 1 || c.Seat > len(r.Spectators) {
 			return stale
 		}
-		r.removeSpectator(c.Seat - 1)
-		r.revokeCode()
-	case "watch", "revoke-watch":
-		kind := "watchMode"
-		if action == "revoke-watch" {
-			kind = "watchCode"
-			c.Value = false
-		}
-		if e = r.manageSpectators(Command{Kind: kind, Value: c.Value}); e != nil {
+		r.blockSpectator(c.Seat - 1)
+	case "watch":
+		if e = r.manageSpectators(Command{Kind: "watchMode", Value: c.Value}); e != nil {
 			return stale
 		}
 	case "pause", "resume":
@@ -253,6 +247,7 @@ func (r *Room) vacate(seat int) {
 	if r.Speaker == seat {
 		r.Speaker = 0
 	}
+	r.Members[seat-1].NextReady = false
 	r.Members[seat-1].Session = ""
 	r.Members[seat-1].Tab = ""
 }
@@ -395,7 +390,6 @@ func (a *App) userChange(ctx context.Context, tx pgx.Tx, action string, c mutati
 			if drop[bound] {
 				if i := r.spectator(bound); i >= 0 {
 					r.removeSpectator(i)
-					r.revokeCode()
 				} else if seat := r.seat(bound); seat > 0 {
 					m := &r.Members[seat-1]
 					m.Ready = false
@@ -411,7 +405,6 @@ func (a *App) userChange(ctx context.Context, tx pgx.Tx, action string, c mutati
 	if action == "ban" && c.Scope == "watch" {
 		if i := r.spectator(bound); i >= 0 {
 			r.removeSpectator(i)
-			r.revokeCode()
 			changed = true
 		}
 	}

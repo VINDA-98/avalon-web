@@ -1,39 +1,26 @@
 <script setup lang="ts">
 import { limits } from "./client";
-import { CountDown as VanCountDown, Switch as VanSwitch } from "vant";
-import "vant/es/count-down/style/index.mjs";
+import { Switch as VanSwitch } from "vant";
+
 import "vant/es/switch/style/index.mjs";
-import { computed, ref, watch } from "vue";
-import { Eye, UserMinus, Copy } from "lucide-vue-next";
+import { computed } from "vue";
+import { Eye, UserMinus } from "lucide-vue-next";
 import { table, host, act, busy, connected, toast } from "./client";
 const emit = defineEmits<{
   ask: [question: string, detail: string, kind: string, data?: object];
 }>();
 const t = computed(() => table.value!);
 const control = computed(() => host.value && t.value.Control);
-const expired = ref(false);
-watch(
-  () => table.value?.WatchCode,
-  () => (expired.value = false),
-);
 function toggle(v: boolean) {
   if (v) void act("watchMode", { Value: true });
   else
     emit(
       "ask",
       "关闭观战并移除所有人？",
-      "所有观战者将立即退出，已发出的观战码同时失效。",
+      "所有观战者将立即退出。重新开放后可凭房间密码加入。",
       "watchMode",
       { Value: false },
     );
-}
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(t.value.WatchCode!);
-    toast("已复制观战码");
-  } catch {
-    toast("请长按复制");
-  }
 }
 </script>
 <template>
@@ -67,7 +54,7 @@ async function copy() {
           emit(
             'ask',
             '移除观战者？',
-            p.Name + ' 将立即退出，旧观战码失效。',
+            p.Name + ' 将退出观战，本局重新加入需房主解除限制。',
             'removeSpectator',
             { Name: p.Name },
           )
@@ -92,36 +79,21 @@ async function copy() {
     <template v-else>
       <p class="small">
         房号 {{ t.Code }} ·
-        在「加入房间」选择「上帝观战」，输入房间密码和一次性观战码。
+        在「加入房间」选择「上帝观战」，验证房间密码即可进入。{{
+          t.DefaultPassword ? "本桌使用默认密码，请留意观战名单。" : ""
+        }}
       </p>
-      <template v-if="t.WatchCode && !expired">
-        <button class="centered code mx-auto text-2xl font-bold" @click="copy">
-          {{ t.WatchCode }}<Copy :size="16" />
-        </button>
-        <van-count-down
-          class="text-center"
-          :key="t.WatchUntil"
-          :time="Math.max(0, (t.WatchUntil || 0) * 1000 - Date.now())"
-          format="mm:ss 后失效"
-          @finish="expired = true"
-        />
-        <div class="actions">
-          <button class="plain" @click="act('watchCode', { Value: false })">
-            撤销观战码
-          </button>
-        </div></template
-      >
-      <div class="actions" v-else>
-        <button
-          class="primary"
-          :disabled="busy"
-          @click="act('watchCode', { Value: true })"
-        >
-          生成观战码
-        </button>
-      </div>
-      <p class="centered small">每个码限一人，2 分钟内有效</p>
     </template>
+    <div v-for="(name, index) in t.BlockedWatch" :key="index" class="rowline">
+      <b>{{ name }} · 本局已移除</b>
+      <button
+        class="textBtn"
+        :disabled="busy || !connected"
+        @click="act('allowSpectator', { Seat: index + 1, Name: name })"
+      >
+        解除限制
+      </button>
+    </div>
   </div>
   <p class="centered small">
     {{

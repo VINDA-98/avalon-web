@@ -1373,7 +1373,6 @@
       transparent 1deg 6deg
     ),
     radial-gradient(circle at 50% 46%, #1c598a, #102f52 47%, #061630);
-  animation: deal 0.7s both;
 }
 .nw .cardBack:before {
   content: "";

@@ -19,7 +19,7 @@ const state = (p: Page) =>
       })
     ).json(),
   );
-test("ready can be cancelled before a full table, after a pushed confirmation and in the host deal dialog", async ({
+test("ready can be cancelled before a full table, after a pushed confirmation and before the host deals", async ({
   browser,
 }) => {
   test.setTimeout(75000);
@@ -45,6 +45,7 @@ test("ready can be cancelled before a full table, after a pushed confirmation an
     const [owner, guest] = players;
     await button(owner, "创建房间").tap();
     await owner.getByPlaceholder("房主专用").fill("local-fixture-only");
+    await owner.getByRole("switch", { name: "使用默认密码" }).click();
     await owner.getByPlaceholder("单独设置").fill(pass);
     await owner.locator(".sheet .primary").tap();
     await expect(owner.locator(".room-code")).toBeVisible();
@@ -88,8 +89,7 @@ test("ready can be cancelled before a full table, after a pushed confirmation an
         .filter((p) => p !== guest)
         .map((p) => button(p, "我已就绪").tap()),
     );
-    await button(owner, "开始发牌").tap();
-    await expect(owner.getByRole("dialog")).toContainText("开始发牌");
+    await expect(button(owner, "开始发牌")).toBeEnabled();
     await button(guest, "取消准备").tap();
     await expect(owner.locator(".van-dialog")).toBeHidden();
     await expect(button(owner, "开始发牌")).toHaveCount(0);
@@ -133,6 +133,7 @@ test("only the same account can move a seat, two device confirmations have a sin
     ]);
     await button(host, "创建房间").click();
     await host.getByPlaceholder("房主专用").fill("local-fixture-only");
+    await host.getByRole("switch", { name: "使用默认密码" }).click();
     await host.getByPlaceholder("单独设置").fill(roomPass);
     await host.locator(".sheet .primary").click();
     await expect(host.locator(".room-code")).toBeVisible();

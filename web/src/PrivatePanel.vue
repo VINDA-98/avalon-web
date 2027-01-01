@@ -2,6 +2,7 @@
 import { lakeTable } from "./ux";
 import { usePrivateCover } from "./privacy";
 import Portrait from "./Portrait.vue";
+import ConfirmationProgress from "./ConfirmationProgress.vue";
 import Piece from "./Piece.vue";
 import { computed, ref, watch, onUnmounted } from "vue";
 import {
@@ -275,6 +276,11 @@ function endPeek() {
       </div>
     </template>
     <template v-else>
+      <ConfirmationProgress
+        v-if="t.PendingActions && connected && !t.Paused"
+        :table="t"
+        compact
+      />
       <div class="options" :class="{ cards: mission }">
         <template v-for="v in slots" :key="v">
           <component

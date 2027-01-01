@@ -454,6 +454,13 @@ async function copy(s: string) {
           ></van-cell>
         </van-cell-group>
         <van-button
+          v-if="t.Phase === 'result'"
+          plain
+          class="subaction self-center"
+          @click="emit('leave')"
+          >离开或移交</van-button
+        >
+        <van-button
           v-if="canClose"
           type="danger"
           plain
@@ -467,7 +474,7 @@ async function copy(s: string) {
         plain
         class="subaction self-center"
         @click="emit('leave')"
-        >返回大厅</van-button
+        >离开房间</van-button
       >
     </template>
     <section v-else-if="panel === 'invite'" class="invitation-card">
@@ -493,7 +500,13 @@ async function copy(s: string) {
             房号 {{ t.Code }}
             <component :is="copied === t.Code ? Check : Copy" :size="16" />
           </button>
-          <p>扫码后验证房间密码，密码请单独告知。</p>
+          <p>
+            {{
+              t.DefaultPassword
+                ? "扫码后可用默认密码入座。"
+                : "扫码后验证房间密码，密码请单独告知。"
+            }}
+          </p>
           <div class="moon-actions">
             <button class="moon-gold" @click="copy(url)">
               <component :is="copied === url ? Check : Link2" :size="16" />{{

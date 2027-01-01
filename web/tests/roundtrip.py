@@ -44,11 +44,7 @@ for mode in ['early','normal','live-close','live-abort']:
  host.act('watchMode',Value=True)
  watchers=[Player("旁观甲"),Player("旁观乙")]
  for w in watchers:
-  host.act('watchCode',Value=True)
-  key=host.sync()['WatchCode']
-  assert key and not players[1].sync()['WatchCode']
-  w.act('watch',Name=w.name,Pass=pw,Code=code,Key=key)
-  assert not host.sync()['WatchCode']
+  w.act('watch',Name=w.name,Pass=pw,Code=code)
   v=w.sync()
   assert v['Spectating'] and not v['Me'] and not v['Invite'] and not v['Code']
   assert not v.get('Checks') and not v.get('Votes') and len(v['Members'])==8

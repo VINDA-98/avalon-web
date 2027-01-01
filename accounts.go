@@ -23,12 +23,12 @@ type account struct {
 	Until   int64
 }
 type hallRoom struct {
-	Title, Code, Owner, Phase                string
-	Seats, N, Spectators                     int
-	Locked, WatchEnabled, Twins, Lady, Early bool
-	Mine, Watching, Invited                  bool
-	MySeat                                   int
-	Transfer                                 string `json:",omitempty"`
+	Title, Code, Owner, Phase                                 string
+	Seats, N, Spectators                                      int
+	Locked, WatchEnabled, Twins, Lady, Early, DefaultPassword bool
+	Mine, Watching, Invited                                   bool
+	MySeat                                                    int
+	Transfer                                                  string `json:",omitempty"`
 }
 type hallPlayer struct{ Name, Status string }
 type hall struct {
@@ -357,7 +357,7 @@ func (a *App) hallQuery(ctx context.Context, u account, invite, code string) (ha
 		summary := hallRoom{
 			Title: r.Title, Code: r.Code, Owner: r.Members[r.Host-1].Name, Phase: phase,
 			Seats: r.seated(), N: c.N, Spectators: len(r.Spectators), Locked: r.Locked,
-			WatchEnabled: r.watchEnabled(), Twins: c.Twins, Lady: c.Lady, Early: c.Early,
+			DefaultPassword: r.DefaultPassword, WatchEnabled: r.watchEnabled(), Twins: c.Twins, Lady: c.Lady, Early: c.Early,
 			Mine: mine != "", Watching: r.spectator(mine) >= 0, Invited: invite != "" && invite == r.Invite, MySeat: r.seat(mine),
 		}
 		if mine != "" && mine != u.device && (summary.MySeat > 0 || summary.Watching) {
