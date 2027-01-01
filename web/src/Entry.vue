@@ -20,8 +20,6 @@ import {
   busy as working,
   rejection,
   retrySeconds as accountCool,
-  recovery,
-  until,
   sync,
   type Config,
   type HallRoom,
@@ -95,6 +93,7 @@ const rooms = computed(() =>
       watching: x.Watching,
       invited: x.Invited,
       seat: x.MySeat,
+      transfer: x.Transfer,
     };
   }),
 );
@@ -111,7 +110,7 @@ const modal = ref(""),
     number: "输入房号",
     join: "加入房间",
     user: "我的账号",
-    recover: "当面找回原座",
+    switchDevice: "换到当前设备？",
   };
 const signal = ref(""),
   saying = ref("谁是盟友，谁在说谎？"),
@@ -131,12 +130,11 @@ const filter = ref("全部"),
 const chosen = computed(() => rooms.value.find((r) => r.id === selected.value));
 const alias = ref("");
 const rename = ref(false);
-const watchingElsewhere = computed(() => chosen.value?.watching);
+const switching = ref<Room>();
 const blockedReason = computed(() => {
   const r = chosen.value;
   if (!r) return "房间已解散或更换房号";
-  if (watchingElsewhere.value)
-    return "你正在其他设备观战。请在原设备退出，或请房主移除后重新索取观战码。";
+  if (r.mine) return "你已有席位，请回到大厅确认换机。";
   if (mode.value === "watch") {
     if (r.eye === null) return "房主已关闭观战";
     if (r.eye >= limits.value.Watchers) return "观战位已满";
@@ -160,11 +158,6 @@ watch(blockedReason, (reason) => {
   }
 });
 const sheet = ref<HTMLElement>();
-const now = ref(Date.now());
-const timer = window.setInterval(() => {
-  if (modal.value === "recover") now.value = Date.now();
-}, 1000);
-onUnmounted(() => clearInterval(timer));
 const expiryText = computed(() =>
   account.value
     ? new Date(account.value.Until * 1000).toLocaleString("zh-CN", {
@@ -289,7 +282,6 @@ async function auth() {
   if (!ok) err.value = rejection.value;
 }
 function show(v: string) {
-  now.value = Date.now();
   err.value = "";
   modal.value = v;
   if (v === "number") number.value = "";
@@ -299,12 +291,12 @@ function dismiss() {
   if (working.value) return;
   modal.value = "";
   forgetInvite();
-  recovery.value = "";
+  switching.value = undefined;
 }
 let fromNumber = false;
 function back() {
   if (working.value) return;
-  if (modal.value === "join" && fromNumber) {
+  if (["join", "switchDevice"].includes(modal.value) && fromNumber) {
     fromNumber = false;
     modal.value = "number";
     err.value = "";
@@ -340,12 +332,30 @@ function openRoom(r?: Room) {
   fromNumber = modal.value === "number";
   if (!r?.invited) forgetInvite();
   selected.value = r?.id || "";
-  mode.value = r?.mine
-    ? "recover"
-    : r && !available(r) && r.eye !== null && r.eye < limits.value.Watchers
+  if (r?.mine) {
+    // Freeze the confirmation shown to this device. A hall refresh must
+    // never retarget a pending confirmation to another binding.
+    switching.value = r;
+    show("switchDevice");
+    return;
+  }
+  mode.value =
+    r && !available(r) && r.eye !== null && r.eye < limits.value.Watchers
       ? "watch"
       : "join";
   show("join");
+}
+async function confirmSwitch() {
+  const r = switching.value;
+  if (!r?.transfer || working.value || !connected.value) return;
+  const ok = await act("switchDevice", {
+    Code: r.id,
+    Seat: r.seat,
+    Key: r.transfer,
+  });
+  if (!ok && !table.value) {
+    err.value = rejection.value || "暂时无法确认席位，请刷新大厅";
+  }
 }
 function normalizeCode(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -456,15 +466,14 @@ async function join() {
   }
   const ok = await act(mode.value, {
     Code: invite.value || selected.value,
-    ...(rename.value && mode.value !== "recover" ? { Name: nickname } : {}),
+    ...(rename.value ? { Name: nickname } : {}),
     Pass: door.value,
     Key: mode.value === "watch" ? watchCode.value : "",
   });
   if (!ok) {
     err.value = rejection.value;
-    if (mode.value !== "recover" && rejection.value.includes("昵称"))
-      rename.value = true;
-  } else if (recovery.value) show("recover");
+    if (rejection.value.includes("昵称")) rename.value = true;
+  }
 }
 async function logout() {
   if (await authenticate("logout")) {
@@ -713,8 +722,8 @@ watch(modal, async (v) => {
         <button v-else-if="myRoom" class="textaction" @click="openRoom(myRoom)">
           <MonitorSmartphone />{{
             myRoom.watching
-              ? "正在其他设备观战 · 查看说明"
-              : "已在其他设备入座 · 找回 " + myRoom.seat + " 号位"
+              ? "继续观战 · 换到此设备"
+              : "回到 " + myRoom.seat + " 号位 · 换到此设备"
           }}
         </button>
         <div class="rooms">
@@ -855,7 +864,7 @@ watch(modal, async (v) => {
                 </div>
               </div>
               <p>{{ chosen.mode }} · {{ chosen.spec }}</p>
-              <div v-if="!watchingElsewhere" class="tabs">
+              <div class="tabs">
                 <button
                   type="button"
                   :disabled="chosen && (!available(chosen) || chosen.mine)"
@@ -876,13 +885,6 @@ watch(modal, async (v) => {
                   @click="mode = 'watch'"
                 >
                   上帝观战
-                </button>
-                <button
-                  type="button"
-                  :class="{ on: mode === 'recover' }"
-                  @click="mode = 'recover'"
-                >
-                  找回原座
                 </button>
               </div>
               <template v-if="!blockedReason">
@@ -906,9 +908,7 @@ watch(modal, async (v) => {
                   {{
                     mode === "watch"
                       ? "上帝可看全桌身份，不能参与操作。全桌可见观战人数。"
-                      : mode === "recover"
-                        ? "同账号换机须由房主当面核对，旧设备将失去席位。"
-                        : "以「" + (alias || me) + "」入座 · 不保存房间密码"
+                      : "以「" + (alias || me) + "」入座 · 不保存房间密码"
                   }}
                 </p>
                 <p v-if="err" class="error" role="alert">{{ err }}</p>
@@ -927,12 +927,7 @@ watch(modal, async (v) => {
                     :disabled="working || !connected"
                   >
                     <span
-                      >{{
-                        mode === "recover"
-                          ? "申请换机"
-                          : mode === "watch"
-                            ? "只读观战"
-                            : "验证并入座"
+                      >{{ mode === "watch" ? "只读观战" : "验证并入座"
                       }}<ArrowRight :size="18"
                     /></span>
                   </button>
@@ -952,20 +947,48 @@ watch(modal, async (v) => {
               </button>
             </div>
           </form>
-          <template v-if="modal === 'recover'"
-            ><p>
-              请房主在「房间管理 →
-              当面找回原座」选择你的座位，输入展示码。房主换机请在原设备上确认。原机丢失时，副房主可在房主离线约
-              {{ limits.Inherit }} 秒后接任。未指定副手请联系管理员协助移交。
-            </p>
-            <h2>{{ recovery || "申请已失效" }}</h2>
-            <button v-if="!recovery" class="outline" @click="dismiss">
-              回到大厅重新申请
-            </button>
-            <p v-else>
-              {{ Math.max(0, Math.ceil(until - now / 1000)) }} 秒内有效
-            </p></template
+          <section
+            v-if="modal === 'switchDevice' && switching"
+            class="arrival switch-device"
           >
+            <div class="joinhead">
+              <div>
+                <MonitorSmartphone :size="26" />
+                <h3>{{ switching.name }}</h3>
+                <p>
+                  #{{ switching.id }} ·
+                  {{
+                    switching.watching ? "只读观战" : switching.seat + " 号位"
+                  }}
+                </p>
+              </div>
+            </div>
+            <p>
+              {{
+                switching.watching
+                  ? "在这台设备继续观战，仍然只能查看身份和进度。"
+                  : "保留原座位、准备状态和已提交的选择。"
+              }}原设备将自动退出登录。
+            </p>
+            <p class="error" role="alert" v-if="err || !switching.transfer">
+              {{ err || "席位已变化，请刷新大厅。" }}
+            </p>
+            <div class="end">
+              <button class="textaction" :disabled="working" @click="dismiss">
+                暂不换机
+              </button>
+              <button
+                class="primary cta"
+                :disabled="working || !connected || !switching.transfer"
+                @click="confirmSwitch"
+              >
+                <span
+                  >{{ working ? "正在换机…" : "确认换机"
+                  }}<ArrowRight :size="18"
+                /></span>
+              </button>
+            </div>
+          </section>
           <section v-if="modal === 'create'">
             <label class="fieldline"
               ><Castle />房间名<input

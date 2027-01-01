@@ -40,7 +40,7 @@ const numbers = {
   Inherit: ["房主接管（秒）", 40, 900],
   Hours: ["玩家会话（小时）", 1, 168],
   Minutes: ["管理会话（分钟）", 2, 60],
-  Recovery: ["换机申请（秒）", 30, 300],
+  Recovery: ["换机确认有效期（秒）", 30, 300],
 } as const;
 type Options = Record<keyof typeof numbers, number> & {
   Registration: boolean;

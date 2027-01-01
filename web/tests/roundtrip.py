@@ -23,7 +23,7 @@ class Player:
   assert r.status==exp,(r.status,path,res.get('Error') if isinstance(res,dict) else '?')
   return res
  def sync(self):
-  data=self.req('view');self.csrf=data['CSRF'];self.v=data['View'];return self.v
+  data=self.req('view');self.csrf=data['CSRF'];self.v=data['View'];self.rooms=data.get('Hall',{}).get('Rooms',[]);return self.v
  def act(self,kind,exp=200,**kw):
   r=self.sync() or {}
   return self.req('action',dict(Kind=kind,Op=uid(),Stage=r.get('Stage',0),Rev=r.get('Rev',0),Room=r.get('ID',''),**kw),exp)
@@ -120,10 +120,11 @@ for mode in ['early','normal','live-close','live-abort']:
    if q==1:
     old=players[2]
     second=Player(next(k for k,v in logins.items() if v[0]==old.name))
-    recovery=second.act('recover',Code=code,Pass=pw,Name=old.name)
-    host.act('approve',Code=recovery['Recovery'],Seat=3)
+    mine=next(room for room in second.rooms if room['Mine'])
+    assert mine['MySeat']==3 and not mine['Watching']
+    second.act('switchDevice',Code=code,Key=mine['Transfer'],Seat=3)
     assert old.sync() is None
-    old.req('peek',dict(Room=r['ID'],Kind=recording,CacheID='a'*32),403)
+    old.req('peek',dict(Room=r['ID'],Kind=recording,CacheID='a'*32),401)
     assert second.peek()['Role']==roles[2]['Role']
     players[2]=second
    players[team[0]-1].act("mission",exp=409,Value=False)

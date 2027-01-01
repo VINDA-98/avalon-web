@@ -2363,6 +2363,14 @@ body:has(.world .backdrop) {
   justify-content: center;
   margin-top: 10px;
 }
+.world .sheet .switch-device .end {
+  gap: clamp(12px, 4vw, 24px);
+  align-items: center;
+}
+.world .switch-device .joinhead svg {
+  color: var(--gold);
+  margin: 0 auto 9px;
+}
 .world .sheet .end .primary:not(.cta),
 .world .sheet .outline,
 .world .sheet .text {
@@ -2615,6 +2623,55 @@ body:has(.world .backdrop) {
   background: #175789;
   color: white;
 }
+@media (max-height: 600px) and (max-width: 760px) {
+  .world.p-lobby .orbit.wait {
+    margin-top: 14px;
+    margin-bottom: 25px;
+  }
+  .world.p-lobby .board .sub {
+    margin-block: 2px;
+  }
+}
+/* Leave room for two lines under each seat on short phones. */
+@container (max-width: 287px) {
+  .world.dense .wait .chair .token {
+    width: 32px;
+  }
+  .world.dense .wait .chair .who {
+    top: calc(50% + 19px);
+    font-size: 10.5px;
+  }
+  .world.dense .wait .chair .seat-status {
+    font-size: 10px;
+  }
+}
+.world .wait .ready-pin {
+  width: 44%;
+  height: 44%;
+  background: #162842;
+  color: #dfc89f;
+  box-shadow: 0 1px 4px #04132a;
+}
+.world .wait .prepared .token {
+  background: radial-gradient(circle at 50% 20%, #27605c, #092530 78%);
+  border-color: #9de5cd;
+  box-shadow: 0 0 0 2px #112436, 0 0 0 3px #66bbac, 0 0 14px #52ccb54d;
+}
+.world .wait .prepared .ready-pin {
+  background: #146555;
+  color: #dcfff2;
+}
+.world .wait .seat-status {
+  color: #dfceb1;
+  font-size: clamp(10px, 3.1cqw, 13px);
+  line-height: 1.18;
+  letter-spacing: .04em;
+}
+.world .wait .prepared .seat-status {
+  color: #99efd0;
+  font-weight: 600;
+}
+.world .wait .away .seat-status { color: #c4cbd9; }
 .world .chair.self .who {
   color: #ffda89;
 }

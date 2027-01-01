@@ -59,13 +59,14 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
   });
   for (const n of [5, 6, 7, 8, 9, 10]) {
     state.Config.N = n;
-    for (const phase of ["vote", "result"]) {
+    for (const phase of ["lobby", "vote", "result"]) {
       state.Phase = phase;
       await page.goto(origin);
       await expect(
-        page.locator(phase === "vote" ? ".seats button" : ".reveal button"),
+        page.locator(phase === "result" ? ".reveal button" : ".seats button"),
       ).toHaveCount(n);
       for (const [width, height] of [
+        ...(phase === "lobby" ? [[320, 568]] : []),
         [320, 620],
         [390, 844],
         [768, 1024],

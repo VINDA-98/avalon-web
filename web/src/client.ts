@@ -3,7 +3,7 @@ import { closeToast, showToast } from "vant";
 import "vant/es/toast/style/index.mjs";
 import { initialView, tab } from "./session";
 import { measure } from "./timing";
-import { ref, shallowRef, computed } from "vue";
+import { ref, shallowRef, computed, watch } from "vue";
 export type Config = {
   N: number;
   First: number;
@@ -75,6 +75,7 @@ export type HallRoom = {
   Watching?: boolean;
   Invited?: boolean;
   MySeat?: number;
+  Transfer?: string;
 };
 type Hall = { Rooms: HallRoom[]; People: { Name: string; Status: string }[] };
 export const limits = ref({
@@ -156,9 +157,7 @@ export const table = shallowRef<Table | null>(null),
 export const busy = ref(false),
   connected = ref(false),
   loaded = ref(false),
-  panel = ref(""),
-  recovery = ref(""),
-  until = ref(0);
+  panel = ref("");
 export const verifying = ref(false);
 const pendingBallot = shallowRef<Table | null>(null);
 export const sending = computed(() => {
@@ -227,7 +226,6 @@ function readInvitation() {
     );
   } catch {}
   hide();
-  recovery.value = "";
   invite.value = token;
   invitationChange.value++;
   if (loaded.value) void sync();
@@ -412,6 +410,9 @@ function openWS() {
       return;
     }
     if (event.data === "update") {
+      // A v2 stream falls back to a read when its seat projection is lost.
+      // Cover private content immediately, even if that read is slow.
+      if (ws.protocol === "avalon.v2") cover();
       void sync();
       return;
     }
@@ -550,9 +551,6 @@ async function request(
         ...(path === "view" && invite.value
           ? { "X-Invite": invite.value }
           : {}),
-        ...(path === "view" && recovery.value
-          ? { "X-Recovery": recovery.value }
-          : {}),
         ...(path === "view" && returning ? { "X-Resume": "1" } : {}),
         ...(path === "action" ? { "X-Avalon-Snapshot": "1" } : {}),
         "X-CSRF": csrf,
@@ -659,8 +657,7 @@ async function drain() {
 }
 function applyTable(
   r: Table | null,
-  data: { Account: unknown; Closed?: boolean; PendingRecovery?: boolean },
-  checking = "",
+  data: { Account: unknown; Closed?: boolean },
   target = "",
 ) {
   const old = table.value;
@@ -741,16 +738,6 @@ function applyTable(
   if (socket && r) acknowledge(socket, r);
   if (
     !r &&
-    checking &&
-    recovery.value === checking &&
-    data.PendingRecovery === false
-  ) {
-    recovery.value = "";
-    until.value = 0;
-    toast("换机申请已失效，请重新申请");
-  }
-  if (
-    !r &&
     data.Account &&
     invite.value &&
     target === invite.value &&
@@ -782,7 +769,6 @@ function applyTable(
   }
   if (r) {
     if (invite.value) forgetInvite();
-    recovery.value = "";
     openWS();
   }
 }
@@ -797,7 +783,6 @@ async function readView() {
       forgetInvite();
       toast("邀请已过期，请重新选择房间");
     }
-    const checking = recovery.value;
     const target = invite.value;
     const opening = initialView();
     let data = await (opening ?? view());
@@ -846,15 +831,19 @@ async function readView() {
     }
     if (account.value && !data.Account) {
       hide();
-      recovery.value = "";
-      if (!busy.value && !sessionCheck.value) toast("登录已到期，请重新登录");
+      if (!busy.value && !sessionCheck.value)
+        toast(
+          requestedAt
+            ? "当前设备已退出，换机后请在新设备继续"
+            : "登录已到期，请重新登录",
+        );
     }
     account.value = data.Account;
     bulletins.value = data.Announcements || [];
     if (data.Closed) toast("房间已由管理员解散，已返回大厅");
     hall.value = data.Hall || { Rooms: [], People: [] };
 
-    applyTable(r, data, checking, target);
+    applyTable(r, data, target);
     if (
       sessionCheck.value &&
       !busy.value &&
@@ -952,7 +941,6 @@ export async function authenticate(
       hall.value = { Rooms: [], People: [] };
       bulletins.value = [];
       forgetInvite();
-      recovery.value = "";
       csrf = "";
     }
     if (!logout && accepted) entrance = animate?.();
@@ -1005,6 +993,38 @@ export async function lookupRoom(code: string, signal: AbortSignal) {
     };
   return room;
 }
+// A confirmed seat update can arrive before the HTTP response. Release
+// the control as soon as that exact change is visible, without replaying it.
+async function submitReady(t: Table, body: object, value: boolean) {
+  const controller = new AbortController();
+  let stop = () => {};
+  const confirmation = new Promise<{ View: Table }>((resolve) => {
+    stop = watch(table, (r) => {
+      if (
+        r &&
+        r.ID === t.ID &&
+        r.Stage === t.Stage &&
+        r.Phase === "lobby" &&
+        r.Rev > t.Rev &&
+        r.Me === t.Me &&
+        r.Control &&
+        !r.Spectating &&
+        r.Members[r.Me - 1]?.Ready === value &&
+        t.Members[t.Me - 1]?.Ready !== value
+      )
+        resolve({ View: r });
+    });
+  });
+  try {
+    return await Promise.race([
+      request("action", body, undefined, undefined, controller.signal),
+      confirmation,
+    ]);
+  } finally {
+    stop();
+    controller.abort();
+  }
+}
 export async function act(kind: string, args: object = {}) {
   if (busy.value || !connected.value) return false;
   if (["vote", "mission", "early", "read", "deal"].includes(kind)) cover();
@@ -1036,18 +1056,21 @@ export async function act(kind: string, args: object = {}) {
       }, 2400)
     : 0;
   try {
-    const res = await request("action", {
+    const body = {
       Kind: kind,
       Room: t?.ID,
       Stage: t?.Stage,
       Rev: t?.Rev,
       Op: crypto.randomUUID(),
       ...args,
-    });
-    if (res?.Recovery) {
-      recovery.value = res.Recovery;
-      until.value = res.Until;
-    }
+    };
+    const res =
+      kind === "ready" &&
+      t &&
+      "Value" in args &&
+      typeof args.Value === "boolean"
+        ? await submitReady(t, body, args.Value)
+        : await request("action", body);
     if (kind === "leave" || kind === "close") {
       forgetInvite();
       toast(kind === "close" ? "房间已解散" : "已返回大厅");
@@ -1213,22 +1236,16 @@ window.setInterval(() => {
     Date.now() - last >
       (connected.value && socket?.readyState === 1
         ? 32000
-        : recovery.value
-          ? 3000
-          : table.value || !connected.value
-            ? 6000
-            : account.value
-              ? 12000
-              : Infinity)
+        : table.value || !connected.value
+          ? 6000
+          : account.value
+            ? 12000
+            : Infinity)
   )
     void sync();
   if (invite.value && Date.now() >= inviteUntil) {
     forgetInvite();
     toast("邀请已过期，请在大厅重新选择");
-  }
-  if (recovery.value && Date.now() > until.value * 1000) {
-    recovery.value = "";
-    toast("展示码已过期，请重新申请");
   }
   if (busy.value && Date.now() - acting > 10000) cover();
 }, 1500);

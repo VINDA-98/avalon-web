@@ -14,9 +14,10 @@ import (
 )
 
 type account struct {
-	ID    string `json:"-"`
-	Name  string
-	Until int64
+	device string
+	ID     string `json:"-"`
+	Name   string
+	Until  int64
 }
 type hallRoom struct {
 	Title, Code, Owner, Phase                string
@@ -24,6 +25,7 @@ type hallRoom struct {
 	Locked, WatchEnabled, Twins, Lady, Early bool
 	Mine, Watching, Invited                  bool
 	MySeat                                   int
+	Transfer                                 string `json:",omitempty"`
 }
 type hallPlayer struct{ Name, Status string }
 type hall struct {
@@ -60,7 +62,7 @@ const currentSession = `s.sid=$1 AND s.revoked_at IS NULL AND s.credential_versi
  AND (r.doc->'Members') @> jsonb_build_array(jsonb_build_object('Session',s.sid))))`
 
 func (a *App) account(ctx context.Context, sid string, view, resume bool) (account, error) {
-	var u account
+	u := account{device: sid}
 	sql := `SELECT a.id,a.name,extract(epoch from s.expires)::bigint FROM sessions s JOIN accounts a ON s.account=a.id WHERE ` + currentSession
 	if view {
 		sql = `UPDATE sessions s SET seen=now(),expires=CASE WHEN $2 OR s.expires<=now() THEN now()+$3*interval '1 hour' ELSE s.expires END FROM accounts a WHERE s.account=a.id AND ` + currentSession + ` RETURNING a.id,a.name,extract(epoch from s.expires)::bigint`
@@ -239,7 +241,6 @@ func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.R
 		if i := r.seat(sid); i > 0 {
 			r.Members[i-1].Session = next
 			r.Members[i-1].Tab = q.Header.Get("X-Tab")
-			r.Recoveries = sliceRequests(r.Recoveries, sid, i)
 		} else if i := r.spectator(sid); i >= 0 {
 			r.Spectators[i].Session = next
 			r.Spectators[i].Tab = q.Header.Get("X-Tab")
@@ -297,7 +298,17 @@ func (a *App) hallQuery(ctx context.Context, u account, invite, code string) (ha
 		if r.inGame() {
 			phase = "playing"
 		}
-		h.Rooms = append(h.Rooms, hallRoom{r.Title, r.Code, r.Members[r.Host-1].Name, phase, len(r.Members), c.N, len(r.Spectators), r.Locked, r.watchEnabled(), c.Twins, c.Lady, c.Early, mine != "", r.spectator(mine) >= 0, invite != "" && invite == r.Invite, r.seat(mine)})
+		summary := hallRoom{
+			Title: r.Title, Code: r.Code, Owner: r.Members[r.Host-1].Name, Phase: phase,
+			Seats: len(r.Members), N: c.N, Spectators: len(r.Spectators), Locked: r.Locked,
+			WatchEnabled: r.watchEnabled(), Twins: c.Twins, Lady: c.Lady, Early: c.Early,
+			Mine: mine != "", Watching: r.spectator(mine) >= 0, Invited: invite != "" && invite == r.Invite, MySeat: r.seat(mine),
+		}
+		if mine != "" && mine != u.device && (summary.MySeat > 0 || summary.Watching) {
+			until := time.Now().Unix() + int64(a.policy().Recovery)
+			summary.Transfer = a.transferProof(&r, u, mine, until)
+		}
+		h.Rooms = append(h.Rooms, summary)
 	}
 	if e = rows.Err(); e != nil || code != "" {
 		return h, e

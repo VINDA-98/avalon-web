@@ -95,7 +95,6 @@ const title: Record<string, string> = {
   deputy: "设置副房主",
   kick: "移除成员",
   swap: "调整座次",
-  approve: "当面找回原座",
 };
 const decisions = [
   "identity",
@@ -189,6 +188,19 @@ function ask(
   };
   show("confirm");
 }
+watch(
+  () => t.value?.Members.every((m) => m.Ready && m.Online),
+  (allReady) => {
+    if (
+      allReady === false &&
+      panel.value === "confirm" &&
+      pending.value?.kind === "start"
+    ) {
+      hide();
+      toast("准备状态已变化，请等待全员就绪");
+    }
+  },
+);
 async function submit() {
   const action = pending.value;
   if (!action || panel.value !== "confirm" || !connected.value || busy.value)

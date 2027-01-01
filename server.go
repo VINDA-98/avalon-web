@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"github.com/coder/websocket"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -314,15 +313,6 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 				return
 			}
 			response["Hall"] = h
-			if check := q.Header.Get("X-Recovery"); check != "" {
-				var pending bool
-				err = a.db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM rooms WHERE doc->'Recoveries' @> jsonb_build_array(jsonb_build_object('SID',$1::text,'Tab',$2::text,'Code',$3::text)))`, sid, tab, check).Scan(&pending)
-				if err != nil {
-					dbfail(w, err)
-					return
-				}
-				response["PendingRecovery"] = pending
-			}
 		}
 		reply(w, response)
 		return
@@ -415,7 +405,16 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 	}
 	cfg := a.policy()
 	var newHash, roomID, prior string
-	entry := c.Kind == "create" || c.Kind == "join" || c.Kind == "recover" || c.Kind == "watch"
+	if c.Kind == "recover" || c.Kind == "approve" {
+		fail(w, 409, "换机方式已更新，请刷新页面后在新设备确认换机")
+		return
+	}
+	switching := c.Kind == "switchDevice"
+	entry := c.Kind == "create" || c.Kind == "join" || c.Kind == "watch"
+	if switching && !a.permit("switch:"+u.ID, 8) {
+		fail(w, 429, "换机过于频繁，请稍后再试")
+		return
+	}
 	if entry || c.Kind == "pass" {
 		if !a.permit("ip"+ip, 70) || !a.permit("login"+sid, 12) || !a.permit("total", 240) {
 			fail(w, 429, "尝试过多，一分钟后再试")
@@ -504,7 +503,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			return
 		}
 	}
-	if entry {
+	if entry || switching {
 		e = tx.QueryRow(ctx, "SELECT sid,room FROM members WHERE account=$1", u.ID).Scan(&boundSID, &boundRoom)
 		if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 			dbfail(w, e)
@@ -514,8 +513,14 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			reply(w, true)
 			return
 		}
-		if boundSID != "" && (c.Kind != "recover" || boundRoom != roomID) {
-			fail(w, 409, "该账号已入座，请在原设备继续或申请换机")
+		if switching {
+			if boundSID == "" || boundRoom == "" {
+				fail(w, 409, "原席位已失效，请刷新大厅")
+				return
+			}
+			roomID = boundRoom
+		} else if boundSID != "" {
+			fail(w, 409, "该账号已有席位，请在大厅选择换机")
 			return
 		}
 	}
@@ -529,7 +534,6 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 	}
 	old := map[string]bool{}
 	oldCode := ""
-	var result any = true
 	if c.Kind == "create" {
 		if _, e = c.Config.deck(); e != nil {
 			fail(w, 400, e.Error())
@@ -556,11 +560,11 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		r.rotate()
 		e = r.join(name, sid, tab)
 	} else {
-		if !entry {
+		if !entry && !switching {
 			roomID = c.Room
 		}
 		lockAt := time.Now()
-		if entry {
+		if entry || switching {
 			e = tx.QueryRow(ctx, "SELECT doc FROM rooms WHERE id=$1 FOR UPDATE", roomID).Scan(&r)
 		} else {
 			e = tx.QueryRow(ctx, "SELECT doc FROM rooms WHERE id=$1 AND EXISTS(SELECT 1 FROM members WHERE room=$1 AND sid=$2) FOR UPDATE", roomID, sid).Scan(&r)
@@ -576,7 +580,17 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		}
 		old = ids(&r)
 		oldCode = r.Code
-		if entry {
+		if switching {
+			// The account lock and room lock cover the old session, seat and saved binding.
+			if err := a.switchDevice(&r, u, boundSID, tab, c); err != nil {
+				fail(w, 409, err.Error())
+				return
+			}
+			if _, e = tx.Exec(ctx, "UPDATE sessions SET revoked_at=now() WHERE sid=$1 AND account=$2 AND revoked_at IS NULL", boundSID, u.ID); e != nil {
+				dbfail(w, e)
+				return
+			}
+		} else if entry {
 			if r.Hash != prior || (strings.ToUpper(c.Code) != r.Code && c.Code != r.Invite) {
 				fail(w, 409, "入口已更换，请向房主索取新邀请")
 				return
@@ -592,25 +606,8 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 				}
 			} else if r.observed(sid, u.ID) {
 				e = errors.New("本局已查看全桌身份，只能以观战身份重入")
-			} else if c.Kind == "join" {
-				e = r.join(name, sid, tab)
 			} else {
-				target := r.seat(boundSID)
-				if target == 0 && !r.inGame() && boundSID == "" {
-					// Legacy rematches may retain a deliberately vacated seat.
-					if n := r.named(name); n > 0 && r.Members[n-1].Session == "" {
-						target = n
-					}
-				}
-				if target == 0 {
-					fail(w, 409, "此账号没有可找回的玩家席位")
-					return
-				}
-				until := time.Now().Add(time.Duration(cfg.Recovery) * time.Second).Unix()
-				r.Recoveries = sliceRequests(r.Recoveries, sid, target)
-				code := fmt.Sprintf("%06d", random(1000000))
-				r.Recoveries = append(r.Recoveries, Recovery{sid, tab, code, target, until})
-				result = map[string]any{"Recovery": code, "Until": until}
+				e = r.join(name, sid, tab)
 			}
 		} else {
 			me := r.seat(sid)
@@ -622,24 +619,6 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 				if s == op {
 					reply(w, true)
 					return
-				}
-			}
-			if c.Kind == "approve" && !a.permit("approve"+sid, 6) {
-				fail(w, 429, "请稍后再试")
-				return
-			}
-			if c.Kind == "approve" && me > 0 {
-				for _, req := range r.Recoveries {
-					if req.Seat != c.Seat || req.Code != c.Code || !r.has(c.Seat) {
-						continue
-					}
-					var accountID string
-					err := tx.QueryRow(ctx, `SELECT s.account FROM sessions s JOIN accounts a ON a.id=s.account WHERE s.sid=$1 AND s.revoked_at IS NULL AND s.credential_version=a.credential_version AND s.expires>now() AND NOT EXISTS (SELECT FROM members WHERE sid=s.sid)
- AND ($2='' OR EXISTS (SELECT FROM members WHERE sid=$2 AND account=s.account))`, req.SID, r.Members[c.Seat-1].Session).Scan(&accountID)
-					if err != nil || r.observed(req.SID, accountID) {
-						fail(w, 409, "换机申请已失效")
-						return
-					}
 				}
 			}
 			if me == 0 {
@@ -680,9 +659,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	recordDuration(ctx, "commit", commitAt)
-	if c.Kind != "recover" {
-		a.touch(sid)
-	}
+	a.touch(sid)
 	a.publish(old, &r)
 	if q.Header.Get("X-Avalon-Snapshot") == "1" && snapshotAction(c.Kind) {
 		if v := a.playerFrame(&r, sid, tab); v != nil {
@@ -690,16 +667,7 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			return
 		}
 	}
-	reply(w, result)
-}
-func sliceRequests(req []Recovery, sid string, target int) []Recovery {
-	out := []Recovery{}
-	for _, r := range req {
-		if r.Seat != target && r.SID != sid && r.Until > time.Now().Unix() {
-			out = append(out, r)
-		}
-	}
-	return out
+	reply(w, true)
 }
 func save(ctx context.Context, tx pgx.Tx, r *Room, old map[string]bool, code string) error {
 	if r.Phase == "closed" {

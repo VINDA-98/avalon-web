@@ -32,12 +32,11 @@ func TestSpectatorBoundary(t *testing.T) {
 	if r.watch("房主", "viewer", "tab", code) == nil || r.watch("访客", "viewer", "tab", "wrong") == nil {
 		t.Fatal("duplicate name or incorrect code")
 	}
-	r.Recoveries = []Recovery{{SID: "viewer", Seat: 2}}
 	if err := r.watch("访客", "viewer", "tab", code); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Recoveries) != 0 || r.watch("重试", "other", "tab", code) == nil || !ids(&r)["viewer"] || r.seat("viewer") != 0 {
-		t.Fatal("single use, membership or recovery mismatch")
+	if r.watch("重试", "other", "tab", code) == nil || !ids(&r)["viewer"] || r.seat("viewer") != 0 {
+		t.Fatal("single use or membership mismatch")
 	}
 	if err := a.manage(&r, 1, issue, "tab", ""); err != nil {
 		t.Fatal(err)

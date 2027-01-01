@@ -34,7 +34,6 @@ import {
   Play,
   ShieldCheck,
   KeyRound,
-  Smartphone,
   UserRoundCog,
   Check,
   ArrowLeftRight,
@@ -179,7 +178,6 @@ watch(
 );
 const keys = {
   pass: "修改房间密码",
-  approve: "当面找回原座",
   transfer: "移交管理权",
   deputy: "设置副房主",
   swap: "调整座次",
@@ -190,16 +188,13 @@ const instructions: Record<string, string> = {
   transfer: "选择一名在线玩家。对方接受后，你可从左上角返回大厅。",
   deputy: "房主持续离线达到接管时间后，副房主可以接管房间。",
   kick: "选中要移除的玩家。其他人需要重新准备。",
-  approve: "当面核对玩家身份与座号，再输入新设备上的展示码。",
 };
 const canSubmit = computed(
-  () =>
-    seats.value.length === (panel.value === "swap" ? 2 : 1) &&
-    (panel.value !== "approve" || text.value.length === 6),
+  () => seats.value.length === (panel.value === "swap" ? 2 : 1),
 );
 function inactive(i: number) {
   if (!t.value) return true;
-  if (["swap", "approve"].includes(panel.value)) return false;
+  if (panel.value === "swap") return false;
   return (
     t.value.Me === i ||
     (["transfer", "deputy"].includes(panel.value) &&
@@ -219,15 +214,10 @@ function confirmSeat(clear = false) {
     : p === "swap"
       ? "互换 " + name(seat) + " 和 " + name(other)
       : keys[p] + " · " + name(seat);
-  emit(
-    "ask",
-    title + "？",
-    p === "approve"
-      ? "原设备将立即退出，已投的票随席位保留。"
-      : instructions[p],
-    p === "transfer" ? "offer" : p,
-    { Seat: seat, Other: other, Code: text.value },
-  );
+  emit("ask", title + "？", instructions[p], p === "transfer" ? "offer" : p, {
+    Seat: seat,
+    Other: other,
+  });
 }
 async function copy(s: string) {
   try {
@@ -407,7 +397,6 @@ async function copy(s: string) {
           <van-cell
             v-for="(icon, k) in {
               pass: KeyRound,
-              approve: Smartphone,
               transfer: UserRoundCog,
               deputy: ShieldCheck,
             }"
@@ -488,7 +477,7 @@ async function copy(s: string) {
                   : "座位已满"
             }}
           </h3>
-          <p>当前不能加入新玩家，已有席位可找回。</p>
+          <p>当前不能加入新玩家，原玩家可在大厅确认换机。</p>
           <div class="moon-actions">
             <button
               v-if="lobby && t.Locked"
@@ -500,9 +489,6 @@ async function copy(s: string) {
             </button>
             <button class="moon-plain" @click="show('spectators')">
               <Eye :size="16" />上帝观战
-            </button>
-            <button class="moon-plain" @click="show('approve')">
-              找回原座
             </button>
           </div>
         </template>
@@ -566,14 +552,6 @@ async function copy(s: string) {
           seats[1] ? name(seats[1]) : "选择第二位"
         }}</span>
       </div>
-      <van-cell-group inset v-if="panel === 'approve'"
-        ><van-field
-          v-model="text"
-          type="digit"
-          label="展示码"
-          maxlength="6"
-          placeholder="新设备的 6 位数字"
-      /></van-cell-group>
       <van-button
         :color="primary"
         class="commit"

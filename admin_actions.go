@@ -164,7 +164,6 @@ func (a *App) roomChange(ctx context.Context, tx pgx.Tx, action string, c mutati
 		}
 		r.Hash = hashed
 		r.revokeCode()
-		r.Recoveries = nil
 		if c.Value {
 			r.Locked = true
 			r.rotate()
@@ -256,7 +255,6 @@ func (r *Room) vacate(seat int) {
 	}
 	r.Members[seat-1].Session = ""
 	r.Members[seat-1].Tab = ""
-	r.Recoveries = nil
 }
 
 func (a *App) userChange(ctx context.Context, tx pgx.Tx, action string, c mutation, hashed string, notify, drop map[string]bool) error {
@@ -343,7 +341,6 @@ func (a *App) userChange(ctx context.Context, tx pgx.Tx, action string, c mutati
 			if seat > 0 {
 				r.Members[seat-1].Name = name
 				r.Members[seat-1].Ready = false
-				r.Recoveries = nil
 			} else {
 				r.Spectators[watch].Name = name
 			}
@@ -408,14 +405,6 @@ func (a *App) userChange(ctx context.Context, tx pgx.Tx, action string, c mutati
 					}
 				}
 				changed = true
-			}
-			for _, req := range r.Recoveries {
-				if drop[req.SID] {
-					changed = true
-				}
-			}
-			if changed {
-				r.Recoveries = nil
 			}
 		}
 	}

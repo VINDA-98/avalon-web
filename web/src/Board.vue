@@ -61,6 +61,8 @@ import {
 import {
   WifiOff,
   ShieldCheck,
+  Clock3,
+  Undo2,
   ChevronsRight,
   Eye,
   BookOpen,
@@ -178,8 +180,26 @@ const active = computed(() =>
       ? s.value.team
       : picks.value,
 );
-const doneCount = computed(() => s.value.people.filter((p) => p.ready).length);
-const ready = computed(() => t.value.Members[me.value - 1].Ready);
+const doneCount = computed(
+  () => t.value.Members.filter((p) => p.Ready && p.Online).length,
+);
+const ready = computed(() => !!t.value.Members[me.value - 1]?.Ready);
+const hostPrimary = computed(
+  () =>
+    host.value &&
+    (s.value.people.length < seats.value || doneCount.value === seats.value),
+);
+function readiness(n: number) {
+  const member = t.value.Members[n - 1];
+  if (!lobby.value || !member) return "";
+  if (member.Left) return "已退出";
+  if (!member.Online) return "离线";
+  return member.Ready ? "已准备" : "待准备";
+}
+function toggleReady() {
+  if (!lobby.value || guest.value || blocked.value || busy.value) return;
+  void act("ready", { Value: !ready.value });
+}
 const delayedDeal = ref(false);
 // Two bounded reads cover a silent socket around the only hand-off where
 // every phone is waiting for the host. Never replay "ready" or "start".
@@ -217,14 +237,13 @@ const seatAlert = computed(() => {
   const absent = t.value.Members.flatMap((p, i) =>
     !p.Online && !p.Left ? [i + 1] : [],
   );
-  if (left.length) return list(left) + " 已退出 · 可移除或找回";
+  if (left.length) return list(left) + " 已退出 · 可移除";
   if (absent.length) return list(absent) + " 暂时离线";
   const missing = t.value.Members.flatMap((p, i) => (!p.Ready ? [i + 1] : []));
-  return t.value.Members.length === seats.value &&
-    missing.length <= 2 &&
-    missing.length
+  if (!missing.length || t.value.Members.length < seats.value) return "";
+  return missing.length <= 4
     ? list(missing) + " 尚未准备"
-    : "";
+    : "还有 " + missing.length + " 人未准备";
 });
 const needsAction = computed(
   () =>
@@ -418,8 +437,9 @@ const helper = computed(() => {
   if (seatAlert.value) return seatAlert.value;
   switch (k.value) {
     case "lobby":
+      if (ready.value && !host.value) return "你已准备 · 发牌前可随时取消";
       return r.Locked
-        ? "已锁房 · 仅原玩家可找回座位"
+        ? "已锁房 · 仅原玩家可换机"
         : r.Members.length === seats.value
           ? "点座号看详情 · " + r.Host + " 号房主"
           : host.value
@@ -572,6 +592,7 @@ function description(n: number) {
     !lobby.value && !finished.value && n === holder.value && quest.value <= 4
       ? "湖中女神"
       : "",
+    readiness(n),
     active.value.includes(n) ? "队员" : "",
     k.value === "ballot" ? (last.value?.yes.includes(n) ? "赞成" : "反对") : "",
     finished.value ? role(n) + "，最终" + (red(n) ? "红" : "蓝") + "方" : "",
@@ -1057,6 +1078,8 @@ watch(
                 captain: k === 'propose' && n === lead,
                 vacant: !t.Members[n - 1],
                 away: t.Members[n - 1]?.Online === false,
+                prepared:
+                  lobby && t.Members[n - 1]?.Ready && t.Members[n - 1]?.Online,
                 picked: active.includes(n),
                 self: n === me,
                 excluded: picking && forbidden(n),
@@ -1101,9 +1124,13 @@ watch(
                   ><component
                     :is="k === 'kill' ? Crosshair : k === 'lady' ? Eye : Flag"
                 /></i>
-                <i v-else-if="lobby && t.Members[n - 1]?.Ready" class="pin"
-                  ><Check
-                /></i>
+                <i
+                  v-else-if="lobby && t.Members[n - 1]?.Online"
+                  class="pin ready-pin"
+                  aria-hidden="true"
+                >
+                  <component :is="t.Members[n - 1].Ready ? Check : Clock3" />
+                </i>
                 <i
                   v-if="t.Members[n - 1]?.Online === false"
                   class="offline"
@@ -1117,7 +1144,9 @@ watch(
                   v-if="n === me && (t.Members[n - 1]?.Name.length || 0) <= 2"
                 >
                   · 我</em
-                ></span
+                ><small v-if="lobby && t.Members[n - 1]" class="seat-status">{{
+                  readiness(n)
+                }}</small></span
               >
             </button>
           </div>
@@ -1173,8 +1202,13 @@ watch(
             <button v-if="delayedDeal" class="textaction" @click="sync()">
               同步进度
             </button>
+            <button v-if="hostPrimary" class="textaction" @click="toggleReady">
+              <component :is="ready ? Undo2 : ShieldCheck" :size="16" />{{
+                ready ? "取消准备" : "我已就绪"
+              }}
+            </button>
             <button
-              v-if="host"
+              v-else-if="host"
               class="textaction"
               :disabled="s.people.length < 2"
               @click="show('swap')"
@@ -1206,14 +1240,11 @@ watch(
             >
               <span> 开始发牌 </span>
             </button>
-            <button
-              v-else
-              class="primary goldBtn cta"
-              :disabled="s.people.length < seats"
-              @click="act('ready', { Value: !ready })"
-            >
+            <button v-else class="primary goldBtn cta" @click="toggleReady">
               <span>
-                <ShieldCheck :size="16" />{{ ready ? "取消准备" : "我已就绪" }}
+                <component :is="ready ? Undo2 : ShieldCheck" :size="16" />{{
+                  ready ? "取消准备" : "我已就绪"
+                }}
               </span>
             </button>
           </template>

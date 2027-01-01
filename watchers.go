@@ -46,7 +46,6 @@ func (r *Room) watch(name, sid, tab, code string) error {
 		return illegal
 	}
 	r.revokeCode()
-	r.Recoveries = slices.DeleteFunc(r.Recoveries, func(x Recovery) bool { return x.SID == sid })
 	r.Spectators = append(r.Spectators, Spectator{Name: name, Session: sid, Tab: tab})
 	return nil
 }

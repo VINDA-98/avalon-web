@@ -104,7 +104,7 @@ func (r *Room) named(name string) int {
 }
 func (r *Room) join(name, sid, tab string) error {
 	if r.Locked || len(r.Members) >= r.Config.N || r.Phase != "lobby" {
-		return errors.New("房间已锁定或满员，可申请找回原座")
+		return errors.New("房间已锁定或满员，请刷新大厅")
 	}
 	if name == "" || r.named(name) > 0 || r.watchingName(name) {
 		return errors.New("请输入 1–4 个字符且不重复的昵称")
@@ -114,7 +114,9 @@ func (r *Room) join(name, sid, tab string) error {
 		av++
 	}
 	r.Members = append(r.Members, Member{name, sid, tab, av, false})
-	r.resetReady()
+	// Appending a new seat changes neither the existing positions nor the rules.
+	r.Stage++
+	r.Offer = 0
 	return nil
 }
 func (r *Room) remove(i int) {
@@ -140,7 +142,6 @@ func (r *Room) transfer(i int) {
 	r.HostAway = false
 	r.Deputy = 0
 	r.Offer = 0
-	r.Recoveries = nil
 	r.NoticeRev = r.Rev + 1
 	r.Notice = fmt.Sprintf("%d 号已接任房主", i)
 }
@@ -148,7 +149,6 @@ func (r *Room) rotate() {
 	r.revokeCode()
 	r.Code = shortCode()
 	r.Invite = token(24)
-	r.Recoveries = nil
 }
 func (r *Room) closeRoom() {
 	*r = Room{ID: r.ID, Phase: "closed", Rev: r.Rev, Stage: r.Stage + 1}
@@ -198,7 +198,6 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		}
 		r.Members[me-1].Name = name
 		r.Members[me-1].Ready = false
-		r.Recoveries = nil
 		return nil
 	case "leave":
 		if owner {
@@ -300,29 +299,8 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		}
 		r.revokeCode()
 		r.Hash = newHash
-		r.Recoveries = nil
 	case "rotate":
 		r.rotate()
-	case "approve":
-		for _, req := range r.Recoveries {
-			if req.Seat == c.Seat && req.Code == c.Code && req.Until > time.Now().Unix() && r.has(c.Seat) {
-				if r.spectator(req.SID) >= 0 || slices.Contains(r.Observed, req.SID) {
-					return illegal
-				}
-				m := &r.Members[c.Seat-1]
-				if r.Offer == c.Seat {
-					r.Offer = 0
-				}
-				r.NoticeRev = r.Rev + 1
-				m.Session = req.SID
-				m.Tab = req.Tab
-				m.Ready = false
-				r.Recoveries = sliceRequests(r.Recoveries, req.SID, req.Seat)
-				r.Notice = fmt.Sprintf("%d 号已换机，旧设备已退出", c.Seat)
-				return nil
-			}
-		}
-		return errors.New("请核对座号和有效期内的展示码")
 	case "start":
 		if r.Phase != "lobby" || len(r.Members) != r.Config.N {
 			return illegal

@@ -49,8 +49,16 @@ func TestVacateOrRecoverExpiresOffer(t *testing.T) {
 				t.Fatal("vacated seat kept authority")
 			}
 		}
-		r.Recoveries = []Recovery{{"fresh", "c", "test", 2, time.Now().Add(time.Minute).Unix()}}
-		if err := a.manage(&r, 1, Command{Kind: "approve", Stage: r.Stage, Seat: 2, Code: "test"}, "a", ""); err != nil {
+		u := account{ID: "owner2", device: "fresh"}
+		c := Command{Kind: "switchDevice", Code: r.Code, Seat: 2, Key: a.transferProof(&r, u, "old", time.Now().Unix()+60)}
+		err := a.switchDevice(&r, u, r.Members[1].Session, "c", c)
+		if leave {
+			if err == nil {
+				t.Fatal("vacated seat must not be claimed")
+			}
+			continue
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 		if r.Offer != 0 || r.NoticeRev == 0 || a.manage(&r, 2, Command{Kind: "accept", Stage: r.Stage}, "c", "") == nil {
@@ -195,33 +203,100 @@ func TestReservedHost(t *testing.T) {
 	}
 }
 
-func TestTwoRecoveriesKeepIndependentVotes(t *testing.T) {
-	a := newApp(nil, "", "", "")
+func TestDeviceSwitchKeepsIndependentVotes(t *testing.T) {
+	a := newApp(nil, "", "", "test")
 	r := sample()
 	r.Host = 1
-	r.Members[0].Tab = "ctrl"
 	r.next("vote")
+	r.Members[1].Session = "old2"
+	r.Members[2].Session = "old3"
 	r.Votes[2] = false
 	r.Votes[3] = true
-	deadline := time.Now().Add(time.Minute).Unix()
-	r.Recoveries = []Recovery{
-		{SID: "two", Tab: "new2", Seat: 2, Until: deadline, Code: "second"},
-		{SID: "three", Tab: "new3", Seat: 3, Until: deadline, Code: "third"},
-	}
 	for _, test := range []struct {
 		seat      int
-		code      string
-		remaining int
-	}{{2, "second", 1}, {3, "third", 0}} {
-		c := Command{Kind: "approve", Code: test.code, Seat: test.seat, Stage: r.Stage, Rev: r.Rev}
-		if err := a.manage(&r, 1, c, "ctrl", ""); err != nil {
+		old, next string
+	}{{2, "old2", "new2"}, {3, "old3", "new3"}} {
+		u := account{ID: test.next, device: test.next}
+		c := Command{Kind: "switchDevice", Seat: test.seat, Code: r.Code, Key: a.transferProof(&r, u, test.old, time.Now().Unix()+60)}
+		if err := a.switchDevice(&r, u, test.old, "next", c); err != nil {
 			t.Fatal(err)
 		}
-		if len(r.Recoveries) != test.remaining || !a.view(&r, test.seat, true).Done || r.Votes[test.seat] != (test.seat == 3) {
-			t.Fatal("unrelated request or ballot changed")
+		if r.seat(test.old) != 0 || r.seat(test.next) != test.seat || !a.view(&r, test.seat, true).Done || r.Votes[test.seat] != (test.seat == 3) {
+			t.Fatal("binding or ballot changed")
 		}
-		if a.manage(&r, 1, c, "ctrl", "") == nil {
-			t.Fatal("replayed approval")
+		if a.switchDevice(&r, u, test.next, "next", c) == nil {
+			t.Fatal("replayed transfer")
+		}
+	}
+}
+func TestDeviceSwitchScope(t *testing.T) {
+	a := newApp(nil, "", "", "test")
+	r := sample()
+	r.Host = 1
+	r.Members[0] = Member{Session: "original", Tab: "first", Ready: true}
+	r.HostAway = true
+	u := account{ID: "abc", device: "new"}
+	cmd := Command{Seat: 1, Code: r.Code, Key: a.transferProof(&r, u, "original", time.Now().Unix()+60)}
+	invalid := cmd
+	invalid.Key = a.transferProof(&r, u, "original", time.Now().Unix()-1)
+	if a.switchDevice(&r, u, "original", "next", invalid) == nil {
+		t.Fatal("expired confirmation")
+	}
+	invalid = cmd
+	invalid.Seat = 2
+	if a.switchDevice(&r, u, "original", "next", invalid) == nil {
+		t.Fatal("different seat")
+	}
+	for _, bad := range []account{{ID: "xyz", device: "new"}, {ID: "abc", device: "third"}} {
+		if a.switchDevice(&r, bad, "original", "next", cmd) == nil {
+			t.Fatal("wrong account or session")
+		}
+	}
+	r.ObservedAccounts = []string{"abc"}
+	if a.switchDevice(&r, u, "original", "next", cmd) == nil {
+		t.Fatal("observer switched into a player")
+	}
+	r.ObservedAccounts = nil
+	if a.switchDevice(&r, u, "original", "next", cmd) != nil || r.HostAway || !r.Members[0].Ready || r.seat("new") != r.Host {
+		t.Fatal("host could not resume")
+	}
+	r.Spectators = []Spectator{{Session: "viewer", Account: "observer"}}
+	observer := account{ID: "observer", device: "newViewer"}
+	cmd = Command{Seat: 0, Code: r.Code, Key: a.transferProof(&r, observer, "viewer", time.Now().Unix()+60)}
+	if a.switchDevice(&r, observer, "viewer", "next", cmd) != nil || r.spectator("newViewer") != 0 || r.seat("newViewer") != 0 || r.spectator("viewer") != -1 {
+		t.Fatal("spectator binding")
+	}
+}
+func TestReadyWhileFillingAndCancelBeforeDeal(t *testing.T) {
+	a := newApp(nil, "", "", "test")
+	r := Room{Config: sample().Config, Phase: "lobby", Host: 1}
+	for i := 1; i <= 8; i++ {
+		id := string(rune('a' + i))
+		if err := r.join(id, id, "tab"); err != nil {
+			t.Fatal(err)
+		}
+		a.touch(id)
+		if err := a.manage(&r, i, Command{Kind: "ready", Stage: r.Stage, Value: true}, "tab", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, m := range r.Members {
+		if !m.Ready {
+			t.Fatal("new arrival cleared readiness")
+		}
+	}
+	if err := a.manage(&r, 2, Command{Kind: "ready", Stage: r.Stage, Value: false}, "tab", ""); err != nil || a.project(&r, 1, "tab").Members[1].Ready {
+		t.Fatal("cancel did not reach host")
+	}
+	if a.manage(&r, 1, Command{Kind: "start", Stage: r.Stage}, "tab", "") == nil {
+		t.Fatal("start while unready")
+	}
+	if err := a.manage(&r, 1, Command{Kind: "swap", Seat: 2, Other: 3, Stage: r.Stage}, "tab", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range r.Members {
+		if m.Ready {
+			t.Fatal("swapped room still ready")
 		}
 	}
 }

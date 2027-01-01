@@ -115,11 +115,6 @@ type Reading struct {
 	Quest, From, To int
 	Red             bool
 }
-type Recovery struct {
-	SID, Tab, Code string
-	Seat           int
-	Until          int64
-}
 type Room struct {
 	AdminPaused                              bool  `json:",omitempty"`
 	PausedAt                                 int64 `json:",omitempty"`
@@ -141,7 +136,6 @@ type Room struct {
 	Observed                                 []string
 	ObservedAccounts                         []string
 	Speaker                                  int
-	Recoveries                               []Recovery
 	Ops                                      []string
 	Phase                                    string
 	Roles                                    []string
@@ -184,7 +178,6 @@ func (r *Room) resetReady() {
 	}
 	r.Stage++
 	r.Offer = 0
-	r.Recoveries = nil
 }
 func (r *Room) next(s string) { r.Phase = s; r.Stage++; r.Votes = map[int]bool{} }
 func (r *Room) lobby() {
