@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from "vue";
 import { Crown, PawPrint, VenetianMask, Shield } from "lucide-vue-next";
-import { portraits } from "./artwork";
+import { portraitReady, portraits } from "./artwork";
 import { roles, art } from "./guide";
 const props = defineProps<{ role?: string }>();
 const idx = computed(() => roles.findIndex(([r]) => r === props.role));
@@ -13,7 +13,7 @@ onMounted(() => void portraits.load());
 </script>
 <template>
   <i
-    v-if="image >= 0 && portraits.src.value"
+    v-if="image >= 0 && portraitReady"
     aria-hidden="true"
     class="face"
     :style="{

@@ -1,6 +1,7 @@
-import { ref } from "vue";
+import { computed, ref } from "vue";
 
 import roles from "./roles.webp";
+import faces from "./faces-preview.webp";
 import { imageTurn } from "./imageQueue";
 import dial from "./dial.webp";
 
@@ -9,7 +10,7 @@ export { measure } from "./timing";
 
 // Keep a single decoded source for every use of a sprite. A CSS background
 // must not start an independent transfer after the checked request succeeds.
-function artwork(name: string, url: string) {
+function artwork(name: "roles" | "dial" | "faces", url: string) {
   const src = ref("");
   const hint = "avalon.art." + name;
   // A hint affects scheduling only. The browser still validates its own cache.
@@ -31,9 +32,11 @@ function artwork(name: string, url: string) {
       if (delay)
         await new Promise((r) => setTimeout(r, delay + Math.random() * 280));
       if (document.hidden || !navigator.onLine) break;
-      const release = await imageTurn();
+      // Only the small shared preview can run beside a full-size transfer.
+      if (name === "faces" && portraits.src.value) break;
+      const release = name === "faces" ? undefined : await imageTurn();
       if (document.hidden || !navigator.onLine) {
-        release();
+        release?.();
         break;
       }
       cameOnline = false;
@@ -109,7 +112,7 @@ function artwork(name: string, url: string) {
           result: abort.signal.aborted ? "timeout" : error,
         });
       } finally {
-        release();
+        release?.();
         clearTimeout(limit);
         clearTimeout(timeout);
       }
@@ -128,3 +131,10 @@ function artwork(name: string, url: string) {
 }
 export const portraits = artwork("roles", roles);
 export const roundArt = artwork("dial", dial);
+const preview = artwork("faces", faces);
+export const portraitReady = computed(
+  () => !!(portraits.src.value || preview.src.value),
+);
+export function previewPortraits() {
+  if (!portraits.src.value) void preview.load();
+}

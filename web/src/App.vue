@@ -24,7 +24,7 @@ import "virtual:uno.css";
 import Board from "./Board.vue";
 const WatchBoard = delayed(() => import("./WatchBoard.vue"));
 import { protectArrival } from "./timing";
-import { portraits, roundArt } from "./artwork";
+import { portraits, previewPortraits, roundArt } from "./artwork";
 const Rules = delayed(() => import("./Rules.vue"));
 import Manage from "./Manage.vue";
 const History = delayed(() => import("./History.vue"));
@@ -407,6 +407,14 @@ watch(
         : wait + stagger + i * (slow ? 9200 : guest ? 3600 : 1800);
       return setTimeout(() => void art.load(), delay);
     });
+    // Warm the same anonymous atlas before the first look on every device.
+    // Give a cached original time to win without starting a second download.
+    timers.push(
+      setTimeout(
+        previewPortraits,
+        lobby ? 600 + stagger : portraits.seen() ? 180 : 0,
+      ),
+    );
     cleanup(() => timers.forEach(clearTimeout));
   },
   { immediate: true, flush: "post" },

@@ -22,3 +22,9 @@ await sharp(new URL("./src/avalon.webp", import.meta.url).pathname)
   .resize(48)
   .webp({ quality: 45 })
   .toFile(new URL("./src/castle-preview.webp", import.meta.url).pathname);
+
+// One small atlas for every seat. A request must never identify a player's role.
+await sharp(new URL("./src/roles.webp", import.meta.url).pathname)
+  .resize(320)
+  .webp({ quality: 64 })
+  .toFile(new URL("./src/faces-preview.webp", import.meta.url).pathname);

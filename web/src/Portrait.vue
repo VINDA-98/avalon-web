@@ -13,7 +13,7 @@ import {
   VenetianMask,
 } from "lucide-vue-next";
 import { art } from "./guide";
-import { portraits } from "./artwork";
+import { portraitReady, portraits } from "./artwork";
 const p = defineProps<{ index: number }>();
 const emblems = [
   WandSparkles,
@@ -28,7 +28,7 @@ const emblems = [
   VenetianMask,
 ];
 const pos = computed(() => art[p.index]);
-const loaded = computed(() => pos.value >= 0 && !!portraits.src.value);
+const loaded = computed(() => pos.value >= 0 && portraitReady.value);
 onMounted(() => {
   void portraits.load();
 });
@@ -36,7 +36,7 @@ onMounted(() => {
 <template>
   <div
     class="paint"
-    :class="{ alt: !loaded }"
+    :class="{ alt: !loaded, preview: loaded && !portraits.src.value }"
     :style="
       loaded
         ? {
@@ -51,7 +51,6 @@ onMounted(() => {
     aria-hidden="true"
   >
     <component
-      v-if="!loaded"
       :is="emblems[index] || ShieldCheck"
       class="crest"
       :class="{ crimson: index > 3 }"

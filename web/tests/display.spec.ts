@@ -138,15 +138,17 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
     page.getByRole("button", { name, exact: true });
   await button("身份").tap();
   await expect(page.locator(".card b")).toHaveText("梅林");
-  await expect(page.locator(".persona .crest")).toBeVisible();
-  await expect(page.locator(".persona .paint:not(.alt)")).toBeVisible({
-    timeout: 4200,
-  });
+  await expect(page.locator(".persona .paint.preview")).toBeVisible();
+  await expect(page.locator(".persona .paint:not(.alt, .preview)")).toBeVisible(
+    {
+      timeout: 4200,
+    },
+  );
   expect(retries).toBe(2);
   expect(
     await page.locator(".persona .paint").evaluate(async (el) => {
       const url = getComputedStyle(el, "::before").backgroundImage.match(
-        /^url\("(.+)"\)$/,
+        /^url\("([^"]+)"\)/,
       )?.[1];
       if (!url?.startsWith("blob:")) return false;
       const img = new Image();

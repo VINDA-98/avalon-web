@@ -46,6 +46,40 @@ test("early session is consumed once, retries a failed cover, and leaves room mo
     ),
   ).toBe(1);
 });
+test("a room form warms the interface without a seat or private requests", async ({
+  page,
+}) => {
+  const privateRequests: string[] = [];
+  page.on("request", (req) => {
+    if (
+      /\/api\/v1\/(?:action|peek)|\/(?:roles|faces-preview)\.webp(?:\?|$)/.test(
+        req.url(),
+      ) &&
+      !req.url().includes("?import")
+    )
+      privateRequests.push(new URL(req.url()).pathname);
+  });
+  await page.route("**/api/v1/view", (r) =>
+    r.fulfill({
+      json: {
+        Account: { Name: "星河" },
+        View: null,
+        Hall: { Rooms: [], People: [] },
+      },
+    }),
+  );
+  await page.goto(base);
+  const roomCode = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/src/App.vue" && r.ok(),
+  );
+  await page.getByRole("button", { name: "创建房间", exact: true }).tap();
+  await roomCode;
+  await page.getByPlaceholder("房主专用").fill("demo");
+  await expect(page.locator(".boardWrap")).toHaveCount(0);
+  await expect(page.getByText("试听主持")).toHaveCount(0);
+  expect(privateRequests).toEqual([]);
+});
+
 test("stalled entry preloads get one boot-only retry", async ({ page }) => {
   let attempts = 0;
   await page.route("**/api/v1/view", (r) =>

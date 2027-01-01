@@ -1083,6 +1083,8 @@
   color: #21548c;
 }
 .nw .paint {
+  display: grid;
+  place-items: center;
   background-size: 201% 403%;
   border: 1px solid #e0c68a;
   box-shadow: 0 3px 9px #09244426;
@@ -1091,11 +1093,6 @@
   width: 13cqw;
   aspect-ratio: 1;
   border-radius: 50%;
-}
-.nw .paint.alt {
-  background: #102e51;
-  display: grid;
-  place-items: center;
 }
 .nw .roster button.selected .paint {
   outline: 2px solid #b27a34;
@@ -1498,7 +1495,9 @@
   left: -3%;
   height: 100%;
   width: 200%;
-  background-image: var(--art-roles);
+  /* Retain the crest and preview underneath while the original paints. */
+  z-index: 1;
+  background-image: var(--art-roles, none), var(--art-faces, none);
   background-size: 201% 403%;
   background-position: inherit;
 }

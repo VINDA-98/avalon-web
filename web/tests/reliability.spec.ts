@@ -256,16 +256,18 @@ test("returning or timing out never spends the early assassination decision", as
   await expect(identity).toHaveCount(0);
   await btn("查看身份并确认").tap();
   await expect(btn("发动提前刺杀")).toBeVisible();
-  await expect(identity).toContainText("5 秒后回到圆桌");
+  await expect(identity).toContainText("10 秒后回到圆桌");
   await btn("延长阅读至 20 秒").tap();
   await expect(identity).toContainText("20 秒后回到圆桌");
-  await page.waitForTimeout(5400);
+  // Crossing the original deadline must not dismiss the extended view.
+  await page.waitForTimeout(10400);
   await expect(btn("本次不刺杀")).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(identity).toHaveCount(0);
   await btn("查看身份并确认").tap();
   await expect(btn("本次不刺杀")).toBeVisible();
-  await expect(identity).toHaveCount(0, { timeout: 6500 });
+  await expect(identity).toContainText("10 秒后回到圆桌");
+  await expect(identity).toHaveCount(0, { timeout: 11500 });
   await expect(btn("查看身份并确认")).toBeEnabled();
   expect(actions).toEqual([]);
 });

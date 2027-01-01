@@ -1161,7 +1161,7 @@
   margin-top: 8px;
 }
 :where(.world) .face {
-  background-image: var(--art-roles, none);
+  background-image: var(--art-roles, none), var(--art-faces, none);
   background-size: 400% 400%;
   border-radius: 50%;
   width: 100%;

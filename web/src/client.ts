@@ -158,7 +158,7 @@ export type Secret = {
   Hints: { Seat: number; What: string }[] | null;
   Checks: { Quest: number; To: number; Red: boolean }[] | null;
 };
-export const identitySeconds = 5;
+export const identitySeconds = 10;
 export const extendedIdentitySeconds = 20;
 export const voteSeconds = 24;
 export const missionSeconds = 14;

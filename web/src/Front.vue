@@ -42,7 +42,20 @@ watch(castle, (value) => {
   if (value) document.documentElement.style.setProperty("--castle", value);
 });
 const dismissed = ref("");
-const Room = delayed(() => import("./App.vue"));
+const loadRoom = () => import("./App.vue");
+const Room = delayed(loadRoom);
+// Start the public room bundle when the signed-in player opens a room form.
+// Only mounting a confirmed seat starts gameplay and seat-specific requests.
+watch(
+  () => entry.value?.modal,
+  (modal, _, cleanup) => {
+    if (!account.value || (modal !== "join" && modal !== "create")) return;
+    const timer = setTimeout(() => {
+      if (!document.hidden && navigator.onLine) void loadRoom().catch(() => {});
+    }, 250);
+    cleanup(() => clearTimeout(timer));
+  },
+);
 const offline = ref(false);
 watch(
   [connected, loaded],
