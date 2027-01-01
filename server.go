@@ -405,6 +405,10 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 	}
 	cfg := a.policy()
 	var newHash, roomID, prior string
+	if c.Kind == "rename" {
+		fail(w, 409, "房内不能改名，请离开房间后在大厅「我的账号」修改")
+		return
+	}
 	if c.Kind == "recover" || c.Kind == "approve" {
 		fail(w, 409, "换机方式已更新，请刷新页面后在新设备确认换机")
 		return
@@ -418,6 +422,10 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 	if entry || c.Kind == "pass" {
 		if !a.permit("ip"+ip, 70) || !a.permit("login"+sid, 12) || !a.permit("total", 240) {
 			fail(w, 429, "尝试过多，一分钟后再试")
+			return
+		}
+		if c.Kind == "create" && strings.TrimSpace(c.Key) == "" {
+			fail(w, 400, "请填写建房口令")
 			return
 		}
 		if len(c.Pass) > 128 || strings.TrimSpace(c.Pass) == "" || len(c.Key) > 128 {
@@ -484,6 +492,14 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		}
 		return
 	}
+	if c.Kind == "profile" {
+		if !a.permit("profile:"+u.ID, 10) {
+			fail(w, 429, "昵称修改过于频繁，请稍后再试")
+			return
+		}
+		updateProfile(ctx, tx, w, u, c)
+		return
+	}
 	if entry && (restriction == c.Kind || restriction == "join" && c.Kind == "watch") {
 		fail(w, 403, "账号已被限制此操作")
 		return
@@ -525,12 +541,9 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 		}
 	}
 	name := u.Name
-	if (c.Kind == "join" || c.Kind == "watch") && c.Name != "" {
-		name = cleanName(c.Name)
-		if name == "" {
-			fail(w, 400, "本桌称呼限 1–4 个字符")
-			return
-		}
+	if (c.Kind == "join" || c.Kind == "watch") && c.Name != "" && cleanName(c.Name) != name {
+		fail(w, 409, "房间统一使用账号昵称，请在大厅「我的账号」修改")
+		return
 	}
 	old := map[string]bool{}
 	oldCode := ""

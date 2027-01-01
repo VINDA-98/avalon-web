@@ -5,6 +5,7 @@ export type Admin = {
   Until: number;
 };
 export type Seat = {
+  Vacant?: boolean;
   Name: string;
   Seen: number;
   Online: boolean;
@@ -27,6 +28,7 @@ export type Room = {
   Quest: number;
   N: number;
   Seats: Seat[];
+  Occupied?: number;
   Watch: Seat[];
   WatchEnabled: boolean;
   Locked: boolean;

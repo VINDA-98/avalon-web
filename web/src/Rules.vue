@@ -27,7 +27,9 @@ const props = defineProps<{
   initial: Config;
   compact?: boolean;
   message?: string;
+  unavailable?: boolean;
   seated: number;
+  hasVacancies?: boolean;
   pending?: Partial<Preferences>;
 }>();
 const emit = defineEmits<{
@@ -247,7 +249,7 @@ function setFirst(i: number) {
       <button
         class="cta primary"
         aria-label="创建房间"
-        :disabled="busy || !!issue"
+        :disabled="busy || !!issue || unavailable"
         @click="emit('save', { ...cfg }, { ...pending })"
       >
         <span><Crown />召集圆桌</span>
@@ -255,6 +257,9 @@ function setFirst(i: number) {
     </div>
   </div>
   <div v-else class="stack">
+    <p class="small-text" v-if="hasVacancies && seated > 5">
+      当前 {{ seated }} 号已有玩家。要减少人数，请先将高号位玩家移至前面的空位。
+    </p>
     <div class="surface p-4">
       <div class="apart mb-3 small-text">
         <b class="text-ink dark:text-white text-base"

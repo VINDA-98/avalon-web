@@ -90,7 +90,6 @@ const title: Record<string, string> = {
   abort: "中止本局",
   close: "永久解散房间",
   pass: "修改房间密码",
-  rename: "修改昵称",
   transfer: "移交管理权",
   deputy: "设置副房主",
   kick: "移除成员",
@@ -518,9 +517,10 @@ watch(
               :initial="t?.Config || cfg"
               :pending="suspended"
               :seated="t?.Members.length || 0"
+              :has-vacancies="t?.Members.some((m) => m.Vacant)"
               @save="saveConfig"
             />
-            <Player v-else-if="panel === 'player'" :seat="seat" />
+            <Player v-else-if="panel === 'player'" :seat="seat" @ask="ask" />
             <Manage v-else @ask="ask" @leave="leaveTable" />
           </div>
         </section>
@@ -535,6 +535,9 @@ watch(
           (
             {
               start: '开始发牌',
+              kick: '确认移除',
+              move: '确认换座',
+              inviteSwap: '发送邀请',
               leave: '返回大厅',
               claim: '在此页继续',
               propose: '提交队伍',

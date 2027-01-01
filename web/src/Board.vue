@@ -12,6 +12,9 @@ import {
   show,
   busy,
   canInvite,
+  occupied,
+  vacant,
+  seatRequest,
   sending,
   verifying,
   connected,
@@ -30,7 +33,6 @@ import {
 } from "./round";
 import {
   Flag,
-  Plus,
   ArrowLeftRight,
   LockKeyhole,
   ScrollText,
@@ -187,11 +189,11 @@ const ready = computed(() => !!t.value.Members[me.value - 1]?.Ready);
 const hostPrimary = computed(
   () =>
     host.value &&
-    (s.value.people.length < seats.value || doneCount.value === seats.value),
+    (occupied.value < seats.value || doneCount.value === seats.value),
 );
 function readiness(n: number) {
   const member = t.value.Members[n - 1];
-  if (!lobby.value || !member) return "";
+  if (!lobby.value || !member || member.Vacant) return "";
   if (member.Left) return "已退出";
   if (!member.Online) return "离线";
   return member.Ready ? "已准备" : "待准备";
@@ -235,12 +237,14 @@ const seatAlert = computed(() => {
   if (!lobby.value || !host.value || !t.value.Control) return "";
   const left = t.value.Members.flatMap((p, i) => (p.Left ? [i + 1] : []));
   const absent = t.value.Members.flatMap((p, i) =>
-    !p.Online && !p.Left ? [i + 1] : [],
+    !p.Vacant && !p.Online && !p.Left ? [i + 1] : [],
   );
   if (left.length) return list(left) + " 已退出 · 可移除";
   if (absent.length) return list(absent) + " 暂时离线";
-  const missing = t.value.Members.flatMap((p, i) => (!p.Ready ? [i + 1] : []));
-  if (!missing.length || t.value.Members.length < seats.value) return "";
+  const missing = t.value.Members.flatMap((p, i) =>
+    !p.Vacant && !p.Ready ? [i + 1] : [],
+  );
+  if (!missing.length || occupied.value < seats.value) return "";
   return missing.length <= 4
     ? list(missing) + " 尚未准备"
     : "还有 " + missing.length + " 人未准备";
@@ -267,9 +271,7 @@ const heading = computed(() => {
         : "已确认";
   switch (k.value) {
     case "lobby":
-      return s.value.people.length === seats.value
-        ? "全员入座"
-        : "等候朋友入座";
+      return occupied.value === seats.value ? "全员入座" : "等候朋友入座";
     case "deal":
       return "领取身份";
     case "propose":
@@ -307,8 +309,15 @@ const forbidden = (n: number) =>
     : k.value === "kill" && n === me.value;
 function choose(n: number) {
   if (busy.value) return;
-  if (!s.value.people[n - 1]) {
-    if (canInvite.value) show("invite");
+  if (vacant(n)) {
+    if (lobby.value && !guest.value && !blocked.value)
+      emit(
+        "ask",
+        "移至 " + n + " 号空位？",
+        "只移动你的座位，其他人保持原位。你需要重新准备。",
+        "move",
+        { Seat: n },
+      );
     return;
   }
   if (!picking.value) {
@@ -375,8 +384,8 @@ const line = computed(() => {
     );
   switch (k.value) {
     case "lobby":
-      return r.Members.length < seats.value
-        ? r.Members.length + " / " + seats.value + " 入座"
+      return occupied.value < seats.value
+        ? occupied.value + " / " + seats.value + " 入座"
         : doneCount.value + " / " + seats.value + " 准备";
     case "deal":
       return "请私下查看";
@@ -440,11 +449,11 @@ const helper = computed(() => {
       if (ready.value && !host.value) return "你已准备 · 发牌前可随时取消";
       return r.Locked
         ? "已锁房 · 仅原玩家可换机"
-        : r.Members.length === seats.value
+        : occupied.value === seats.value
           ? "点座号看详情 · " + r.Host + " 号房主"
           : host.value
             ? "点空位邀请朋友，按现实座次入座"
-            : "你的座号是 " + r.Me + " 号 · 等待朋友入座";
+            : "你在 " + r.Me + " 号 · 点空位可换座";
     case "deal":
       return "点开身份牌，查看本人和开局信息";
     case "propose":
@@ -862,7 +871,7 @@ watch(
               @click="
                 guest
                   ? show('rules')
-                  : canInvite && !s.locked && s.people.length < seats
+                  : canInvite && !s.locked && occupied < seats
                     ? show('invite')
                     : show('menu')
               "
@@ -1040,7 +1049,7 @@ watch(
               <Relic :kind="waiting ? 'mask' : icon" :size="44" />
               <h2 class="moon-only">{{ heading }}</h2>
               <template v-if="lobby"
-                ><strong>{{ t.Members.length }} / {{ seats }}</strong
+                ><strong>{{ occupied }} / {{ seats }}</strong
                 ><small>{{
                   doneCount === seats ? "全员就绪" : doneCount + " 人准备"
                 }}</small></template
@@ -1076,8 +1085,8 @@ watch(
               class="orbit-seat chair"
               :class="{
                 captain: k === 'propose' && n === lead,
-                vacant: !t.Members[n - 1],
-                away: t.Members[n - 1]?.Online === false,
+                vacant: vacant(n),
+                away: !vacant(n) && t.Members[n - 1]?.Online === false,
                 prepared:
                   lobby && t.Members[n - 1]?.Ready && t.Members[n - 1]?.Online,
                 picked: active.includes(n),
@@ -1087,7 +1096,7 @@ watch(
               :style="position(n, seats)"
               :disabled="
                 guest ||
-                (!t.Members[n - 1] && !canInvite) ||
+                (vacant(n) && !lobby) ||
                 busy ||
                 blocked ||
                 changing ||
@@ -1099,9 +1108,7 @@ watch(
               :aria-pressed="picking ? active.includes(n) : undefined"
             >
               <span class="token">
-                <Plus v-if="!t.Members[n - 1]" /><template v-else>{{
-                  n
-                }}</template>
+                {{ n }}
                 <Relic
                   v-if="lead === n"
                   class="chief"
@@ -1132,7 +1139,7 @@ watch(
                   <component :is="t.Members[n - 1].Ready ? Check : Clock3" />
                 </i>
                 <i
-                  v-if="t.Members[n - 1]?.Online === false"
+                  v-if="!vacant(n) && t.Members[n - 1]?.Online === false"
                   class="offline"
                   :aria-label="t.Members[n - 1]?.Left ? '已退出' : '暂时离线'"
                   ><WifiOff
@@ -1144,7 +1151,7 @@ watch(
                   v-if="n === me && (t.Members[n - 1]?.Name.length || 0) <= 2"
                 >
                   · 我</em
-                ><small v-if="lobby && t.Members[n - 1]" class="seat-status">{{
+                ><small v-if="lobby && !vacant(n)" class="seat-status">{{
                   readiness(n)
                 }}</small></span
               >
@@ -1208,15 +1215,14 @@ watch(
               }}
             </button>
             <button
-              v-else-if="host"
+              v-else-if="!delayedDeal"
               class="textaction"
-              :disabled="s.people.length < 2"
               @click="show('swap')"
             >
               <ArrowLeftRight :size="16" />调整座次
             </button>
             <button
-              v-if="host && s.people.length < seats"
+              v-if="host && occupied < seats"
               :disabled="!s.locked && !canInvite"
               class="primary goldBtn cta"
               @click="s.locked ? act('lock', { Value: false }) : show('invite')"
@@ -1352,7 +1358,18 @@ watch(
         </div>
         <p class="helper" aria-live="polite">
           <button
-            v-if="
+            class="swap-hint"
+            v-if="lobby && seatRequest"
+            @click="show('swap')"
+          >
+            {{
+              seatRequest.To === me
+                ? seatRequest.From + " 号邀请你换座 · 查看"
+                : "等待 " + seatRequest.To + " 号换座回应 · 查看"
+            }}
+          </button>
+          <button
+            v-else-if="
               lobby &&
               host &&
               !seatAlert &&

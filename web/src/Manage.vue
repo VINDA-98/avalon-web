@@ -4,14 +4,12 @@ import {
   Button as VanButton,
   Cell as VanCell,
   CellGroup as VanCellGroup,
-  Field as VanField,
   Loading as VanLoading,
   Switch as VanSwitch,
 } from "vant";
 import "vant/es/button/style/index.mjs";
 import "vant/es/cell/style/index.mjs";
 import "vant/es/cell-group/style/index.mjs";
-import "vant/es/field/style/index.mjs";
 import "vant/es/loading/style/index.mjs";
 import "vant/es/switch/style/index.mjs";
 import { ref, computed, watch } from "vue";
@@ -21,7 +19,6 @@ import {
   Castle,
   RefreshCw,
   Copy,
-  UserRound,
   ScrollText,
   Crown,
   Link2,
@@ -42,6 +39,9 @@ import {
 import {
   act,
   canInvite,
+  occupied,
+  vacant,
+  seatRequest,
   connected,
   hide,
   table as t,
@@ -125,7 +125,7 @@ const canJoin = computed(
     lobby.value &&
     canInvite.value &&
     !t.value?.Locked &&
-    (t.value?.Members.length ?? 0) < (t.value?.Config.N ?? 0),
+    occupied.value < (t.value?.Config.N ?? 0),
 );
 const failed = ref(false),
   retry = ref(0),
@@ -184,31 +184,63 @@ const keys = {
   kick: "移除成员",
 };
 const instructions: Record<string, string> = {
-  swap: "点选两名玩家。交换后所有人需要重新准备。",
+  swap: "先选玩家，再选空位或另一名玩家。调整后全桌重新准备。",
   transfer: "选择一名在线玩家。对方接受后，你可从左上角返回大厅。",
   deputy: "房主持续离线达到接管时间后，副房主可以接管房间。",
   kick: "选中要移除的玩家。其他人需要重新准备。",
 };
+const ownMove = computed(() => panel.value === "swap" && !host.value);
 const canSubmit = computed(
-  () => seats.value.length === (panel.value === "swap" ? 2 : 1),
+  () =>
+    seats.value.length === (panel.value === "swap" && !ownMove.value ? 2 : 1) &&
+    seats.value.every((n) => !inactive(n)),
 );
 function inactive(i: number) {
-  if (!t.value) return true;
-  if (panel.value === "swap") return false;
+  const r = t.value;
+  if (!r) return true;
+  if (panel.value === "swap") {
+    if (ownMove.value)
+      return (
+        i === r.Me ||
+        (!vacant(i) && (!r.Members[i - 1].Online || !!seatRequest.value))
+      );
+    return (vacant(i) && !seats.value.length) || !!r.Members[i - 1]?.Left;
+  }
   return (
-    t.value.Me === i ||
-    (["transfer", "deputy"].includes(panel.value) &&
-      !t.value.Members[i - 1].Online)
+    vacant(i) ||
+    r.Me === i ||
+    (["transfer", "deputy"].includes(panel.value) && !r.Members[i - 1].Online)
   );
 }
 function pick(n: number) {
-  if (seats.value.includes(n)) seats.value = seats.value.filter((v) => v !== n);
-  else if (panel.value === "swap") seats.value = [...seats.value.slice(-1), n];
-  else seats.value = [n];
+  if (inactive(n)) return;
+  if (panel.value === "swap" && !ownMove.value) {
+    if (n === seats.value[0]) seats.value = [];
+    else
+      seats.value = seats.value.includes(n)
+        ? seats.value.slice(0, 1)
+        : [...seats.value.slice(0, 1), n];
+  } else seats.value = seats.value.includes(n) ? [] : [n];
 }
 function confirmSeat(clear = false) {
   const [seat, other] = clear ? [0] : seats.value;
   const p = panel.value as keyof typeof keys;
+  if (!clear && !canSubmit.value) return;
+  if (ownMove.value) {
+    if (vacant(seat)) void act("move", { Seat: seat });
+    else void act("inviteSwap", { Seat: seat });
+    return;
+  }
+  if (p === "swap" && vacant(other)) {
+    emit(
+      "ask",
+      "将 " + name(seat) + " 移至 " + other + " 号空位？",
+      "其余座次不变，全桌需要重新准备。",
+      "swap",
+      { Seat: seat, Other: other },
+    );
+    return;
+  }
   const title = clear
     ? "取消指定"
     : p === "swap"
@@ -233,13 +265,13 @@ async function copy(s: string) {
   <div class="stack" v-if="t">
     <section v-if="panel === 'depart' && host && t.Control" class="departure">
       <Crown :size="30" />
-      <h3>{{ t.Title }} · {{ t.Members.length }} / {{ t.Config.N }} 人</h3>
+      <h3>{{ t.Title }} · {{ occupied }} / {{ t.Config.N }} 人</h3>
       <p>
         {{
           lobby
             ? t.Locked
               ? "房间保持锁定，回桌后可解锁。"
-              : t.Members.length === t.Config.N
+              : occupied === t.Config.N
                 ? "座位已满，回桌后可发牌。"
                 : "朋友仍可凭密码入座，回桌后才能发牌。"
             : "座位暂留。所有玩家离线约 " +
@@ -259,9 +291,7 @@ async function copy(s: string) {
         </button>
       </div>
       <div class="moon-actions alternatives">
-        <button v-if="t.Members.length > 1" @click="show('transfer')">
-          移交房主
-        </button>
+        <button v-if="occupied > 1" @click="show('transfer')">移交房主</button>
         <button class="rose" @click="show('close')">解散房间</button>
       </div>
     </section>
@@ -296,13 +326,15 @@ async function copy(s: string) {
             ><ScrollText class="ocean mr-3" :size="19" /></template
         ></van-cell>
         <van-cell
-          v-if="lobby && t.Control"
-          title="修改昵称"
-          :value="t.Members[t.Me - 1].Name"
+          v-if="lobby && t.Control && !host"
+          title="调整座次"
           is-link
-          @click="show('rename')"
-          ><template #icon><UserRound class="ocean mr-3" :size="19" /></template
-        ></van-cell>
+          @click="show('swap')"
+        >
+          <template #icon
+            ><ArrowRightLeft class="ocean mr-3" :size="19"
+          /></template>
+        </van-cell>
         <van-cell
           v-if="host && t.Control"
           title="上帝观战"
@@ -322,7 +354,7 @@ async function copy(s: string) {
         ></van-cell>
         <van-cell v-if="t.Deputy" title="副房主" :value="name(t.Deputy)" />
         <van-cell
-          v-else-if="host && lobby && t.Members.length > 1"
+          v-else-if="host && lobby && occupied > 1"
           title="指定副房主"
           :label="'房主离线约 ' + limits.Inherit + ' 秒后，副手可接任管理'"
           is-link
@@ -429,7 +461,7 @@ async function copy(s: string) {
       <template v-if="canInvite">
         <h3>{{ t.Title }}</h3>
         <p v-if="lobby" aria-live="polite">
-          已入座 {{ t.Members.length }} / {{ t.Config.N }}
+          已入座 {{ occupied }} / {{ t.Config.N }}
         </p>
         <template v-if="canJoin">
           <div class="qrMedallion">
@@ -512,11 +544,42 @@ async function copy(s: string) {
       </template>
     </section>
     <template v-else-if="panel in instructions">
-      <p class="small-text">{{ instructions[panel] }}</p>
+      <div class="stack surface p-3" v-if="panel === 'swap' && seatRequest">
+        <p class="readable">
+          {{
+            seatRequest.To === t.Me
+              ? name(seatRequest.From) + " 想与你换座"
+              : "等待 " + name(seatRequest.To) + " 回应"
+          }}
+        </p>
+        <p class="small-text">邀请有效期 60 秒。双方同意后全桌重新准备。</p>
+        <div class="row justify-center gap-3">
+          <van-button
+            round
+            size="normal"
+            :disabled="busy"
+            @click="act('replySwap', { Key: seatRequest.ID, Value: false })"
+            >{{ seatRequest.To === t.Me ? "婉拒" : "撤回邀请" }}</van-button
+          >
+          <van-button
+            round
+            size="normal"
+            :color="primary"
+            v-if="seatRequest.To === t.Me"
+            :disabled="busy"
+            @click="act('replySwap', { Key: seatRequest.ID, Value: true })"
+            >同意换座</van-button
+          >
+        </div>
+      </div>
+      <p class="small-text" v-if="ownMove">
+        你在 {{ t.Me }} 号。换到空位只需你重新准备，选择在线玩家可邀请互换。
+      </p>
+      <p class="small-text" v-else>{{ instructions[panel] }}</p>
       <div class="surface p-3">
         <div class="grid grid-cols-4 gap-x-2 gap-y-3">
           <button
-            v-for="(_, i) in t.Members"
+            v-for="(_, i) in panel === 'swap' ? t.Config.N : t.Members.length"
             :key="i"
             :disabled="inactive(i + 1)"
             :aria-pressed="seats.includes(i + 1)"
@@ -532,18 +595,21 @@ async function copy(s: string) {
             <span class="relative w-12 h-12 rounded-full"
               ><Piece
                 :n="i + 1"
+                :empty="vacant(i + 1)"
                 size="48px"
                 :selected="seats.includes(i + 1)" /><Check
                 v-if="seats.includes(i + 1)"
                 :size="18"
                 class="absolute bottom-0 -right-1 bg-blueberry text-white rounded-full p-0.5"
             /></span>
-            <span class="truncate w-full">{{ name(i + 1) }}</span>
+            <span class="truncate w-full">{{
+              vacant(i + 1) ? "空位" : i + 1 === t.Me ? "我" : t.Members[i].Name
+            }}</span>
           </button>
         </div>
       </div>
       <div
-        v-if="panel === 'swap'"
+        v-if="panel === 'swap' && !ownMove"
         class="row justify-center text-sm font-semibold readable"
       >
         <span>{{
@@ -557,7 +623,15 @@ async function copy(s: string) {
         class="commit"
         :disabled="!canSubmit"
         @click="confirmSeat()"
-        >{{ keys[panel as keyof typeof keys] }}</van-button
+        >{{
+          ownMove
+            ? seats.length
+              ? vacant(seats[0])
+                ? "移至 " + seats[0] + " 号"
+                : "邀请 " + seats[0] + " 号换座"
+              : "选择座位"
+            : keys[panel as keyof typeof keys]
+        }}</van-button
       >
       <van-button
         v-if="
@@ -589,8 +663,8 @@ async function copy(s: string) {
           <div class="apart">
             <dt class="muted">房间人数</dt>
             <dd>
-              {{ t.Members.filter((m) => !m.Left).length }} 名玩家 ·
-              {{ t.Spectators?.length ?? 0 }} 名观战者
+              {{ t.Members.filter((m) => !m.Left && !m.Vacant).length }} 名玩家
+              · {{ t.Spectators?.length ?? 0 }} 名观战者
             </dd>
           </div>
           <div class="apart">
@@ -623,21 +697,12 @@ async function copy(s: string) {
         >
       </div>
     </template>
-    <template v-else-if="panel === 'pass' || panel === 'rename'">
+    <template v-else-if="panel === 'pass'">
       <van-cell-group inset>
         <SecretField
-          v-if="panel === 'pass'"
           label="新密码"
           placeholder="输入新的房间密码"
           v-model="text"
-        />
-        <van-field
-          v-else
-          v-model="text"
-          label="新昵称"
-          maxlength="4"
-          show-word-limit
-          placeholder="输入 1–4 个字符"
         />
       </van-cell-group>
       <van-button
@@ -645,7 +710,7 @@ async function copy(s: string) {
         :color="primary"
         :loading="busy"
         :disabled="!text.trim()"
-        @click="act(panel, panel === 'pass' ? { Pass: text } : { Name: text })"
+        @click="act('pass', { Pass: text })"
         >保存</van-button
       >
     </template>

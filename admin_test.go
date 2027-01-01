@@ -272,7 +272,7 @@ func TestConsoleInterventions(t *testing.T) {
 	change("remove-spectator", mutation{Seat: 1})
 	change("kick", mutation{Seat: 1})
 	change("reset-password", mutation{Secret: f.pass, Value: true})
-	if len(r.Members) != 7 || len(r.Spectators) != 0 || !validHash(f.pass, r.Hash) {
+	if r.seated() != 7 || r.has(1) || r.Host != 2 || len(r.Spectators) != 0 || !validHash(f.pass, r.Hash) {
 		t.Fatal("room state")
 	}
 	other := f.room("deal")

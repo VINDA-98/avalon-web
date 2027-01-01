@@ -41,6 +41,7 @@ export const options = {
 export type Member = {
   Name: string;
   Avatar: number;
+  Vacant?: boolean;
   Ready: boolean;
   Left?: boolean;
   Online: boolean;
@@ -86,7 +87,12 @@ export const limits = ref({
 });
 export const bulletins = ref<string[]>([]),
   needsPassword = ref(false);
-export const account = shallowRef<{ Name: string; Until: number } | null>(null);
+export const account = shallowRef<{
+  Name: string;
+  Login: string;
+  Version: number;
+  Until: number;
+} | null>(null);
 export const hall = shallowRef<Hall>({ Rooms: [], People: [] });
 export type Table = {
   Title: string;
@@ -139,6 +145,7 @@ export type Table = {
   Roles: string[];
   Plan: boolean[] | null;
   Members: Member[];
+  SeatRequest?: { ID: string; From: number; To: number; Remaining: number };
   History: RecordItem[] | null;
 };
 export type Secret = {
@@ -293,9 +300,29 @@ export function show(s: string) {
 export const host = computed(
   () => !!table.value && table.value.Me === table.value.Host,
 );
+export const occupied = computed(
+  () => table.value?.Members.filter((p) => !p.Vacant).length ?? 0,
+);
+export const seatRequest = shallowRef<Table["SeatRequest"]>();
+watch(
+  () => table.value?.SeatRequest,
+  (invitation, _, cleanup) => {
+    seatRequest.value = invitation;
+    if (!invitation) return;
+    const timer = window.setTimeout(
+      () => (seatRequest.value = undefined),
+      invitation.Remaining,
+    );
+    cleanup(() => clearTimeout(timer));
+  },
+);
+export function vacant(n: number) {
+  const player = table.value?.Members[n - 1];
+  return !player || !!player.Vacant;
+}
 export function name(i: number) {
   const p = table.value?.Members[i - 1];
-  return p ? i + " " + p.Name : i + " 号";
+  return p && !p.Vacant ? i + " " + p.Name : i + " 号空位";
 }
 export const list = (ns: number[] | null) => ns?.map(name).join("、") || "无";
 export const pendingDelivery = shallowRef<number[]>([]);
@@ -671,8 +698,7 @@ function applyTable(
       old.Done !== r?.Done ||
       r.Paused !== old.Paused)
   ) {
-    // Arrivals and departures reset ready status and bump Stage. Seats can
-    // renumber, so compare ownership rather than just the host's old index.
+    // Seats can change on a swap. Compare ownership, not the old index.
     const isOwner = !!r && r.Host === r.Me;
     const wasOwner = old.Host === old.Me;
     const sameTable =

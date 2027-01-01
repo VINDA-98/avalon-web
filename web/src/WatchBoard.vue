@@ -24,15 +24,17 @@ const revealed = computed(
     {{ held ? "松开后继续计时" : remaining + " 秒后盖上 · 按住名单暂停" }}
   </p>
   <div class="box pair" data-private v-on="handlers">
-    <div v-for="(m, i) in t.Members" :key="m.Avatar" class="inline">
-      <Piece :n="i + 1" size="35px" />
-      <span class="readable"
-        >{{ m.Name
-        }}<small v-if="revealed && m.Role" :class="{ loss: m.Color === '红' }"
-          >{{ m.Role }} · {{ m.Color }}</small
-        ><small v-else>身份未显示</small></span
-      >
-    </div>
+    <template v-for="(m, i) in t.Members" :key="i"
+      ><div v-if="!m.Vacant" class="inline">
+        <Piece :n="i + 1" size="35px" />
+        <span class="readable"
+          >{{ m.Name
+          }}<small v-if="revealed && m.Role" :class="{ loss: m.Color === '红' }"
+            >{{ m.Role }} · {{ m.Color }}</small
+          ><small v-else>身份未显示</small></span
+        >
+      </div></template
+    >
   </div>
   <p class="small centered" v-if="t.Quest">
     任务 {{ t.Quest }} · 蓝 {{ t.Blue }} / 红 {{ t.Red }} · 队长

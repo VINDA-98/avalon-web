@@ -40,7 +40,7 @@ func (r *Room) watch(name, sid, tab, code string) error {
 		return errors.New("观战码无效或已过期，请向房主索取新码")
 	}
 	if name == "" || r.named(name) > 0 || r.watchingName(name) {
-		return errors.New("请使用与玩家和其他上帝不同的昵称")
+		return errors.New("本桌已有相同昵称，请先在大厅「我的账号」修改昵称")
 	}
 	if r.seat(sid) != 0 || r.spectator(sid) >= 0 {
 		return illegal

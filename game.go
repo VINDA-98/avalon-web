@@ -100,6 +100,7 @@ func cleanLabel(s string, max int) string {
 }
 
 type Member struct {
+	Vacant             bool `json:",omitempty"`
 	Name, Session, Tab string
 	Avatar             int
 	Ready              bool
@@ -116,9 +117,10 @@ type Reading struct {
 	Red             bool
 }
 type Room struct {
-	AdminPaused                              bool  `json:",omitempty"`
-	PausedAt                                 int64 `json:",omitempty"`
-	CreatedAt                                int64 `json:",omitempty"`
+	SeatRequests                             []SeatRequest `json:",omitempty"`
+	AdminPaused                              bool          `json:",omitempty"`
+	PausedAt                                 int64         `json:",omitempty"`
+	CreatedAt                                int64         `json:",omitempty"`
 	Title                                    string
 	ID, Code, Invite, Hash                   string
 	Rev, Stage, Game                         int
@@ -171,8 +173,9 @@ func (r *Room) seat(sid string) int {
 	}
 	return 0
 }
-func (r *Room) has(i int) bool { return i > 0 && i <= len(r.Members) }
+func (r *Room) has(i int) bool { return i > 0 && i <= len(r.Members) && !r.Members[i-1].Vacant }
 func (r *Room) resetReady() {
+	r.SeatRequests = nil
 	for i := range r.Members {
 		r.Members[i].Ready = false
 	}
@@ -232,6 +235,7 @@ func (r *Room) deal() error {
 	}
 	r.Notice = ""
 	r.Offer = 0
+	r.SeatRequests = nil
 	r.next("deal")
 	return nil
 }

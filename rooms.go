@@ -9,6 +9,7 @@ import (
 )
 
 type MemberView struct {
+	Vacant        bool `json:",omitempty"`
 	Name          string
 	Avatar        int
 	Ready, Online bool
@@ -16,8 +17,16 @@ type MemberView struct {
 	Role          string `json:",omitempty"`
 	Color         string `json:",omitempty"`
 }
+
+// Relative time prevents a mis-set device clock from hiding a fresh invitation.
+type seatInvitation struct {
+	From, To  int
+	ID        string
+	Remaining int64
+}
 type View struct {
-	AdminPaused                                                                                                                      bool `json:",omitempty"`
+	SeatRequest                                                                                                                      *seatInvitation `json:",omitempty"`
+	AdminPaused                                                                                                                      bool            `json:",omitempty"`
 	Speaker                                                                                                                          int
 	Title                                                                                                                            string
 	NoticeRev                                                                                                                        int    `json:",omitempty"`
@@ -48,6 +57,11 @@ func (a *App) project(r *Room, me int, tab string) View {
 func (a *App) view(r *Room, me int, control bool) View {
 	_, done := r.Votes[me]
 	v := View{Title: r.Title, ID: r.ID, Code: r.Code, Phase: r.Phase, Rev: r.Rev, Stage: r.Stage, Me: me, Host: r.Host, Offer: r.Offer, Deputy: r.Deputy, Game: r.Game, Leader: r.Leader, Quest: r.Quest, Blue: r.Blue, Red: r.Red, Rejected: r.Rejected, Lady: r.Lady, Holders: r.Holders, Assailant: r.Assailant, Target: r.Target, Count: len(r.Votes), Threshold: r.threshold(), Control: control, Spectating: me == 0, Done: done, Locked: r.Locked, Paused: r.Paused, EarlyUsed: r.EarlyUsed, Flipped: r.Flipped, Config: r.Config, Sizes: sizes[r.Config.N-5], Team: r.Team, History: r.History, Winner: r.Winner, Reason: r.Reason, Notice: r.Notice}
+	if control {
+		if q := r.requestFor(me); q != nil {
+			v.SeatRequest = &seatInvitation{From: q.From, To: q.To, ID: q.ID, Remaining: max(0, q.Until*1000-time.Now().UnixMilli())}
+		}
+	}
 	v.AdminPaused = r.AdminPaused
 	v.WatchEnabled = r.watchEnabled()
 	v.Speaker = r.Speaker
@@ -70,6 +84,10 @@ func (a *App) view(r *Room, me int, control bool) View {
 		v.Reader = r.Checks[len(r.Checks)-1].From
 	}
 	for j, p := range r.Members {
+		if p.Vacant {
+			v.Members = append(v.Members, MemberView{Vacant: true})
+			continue
+		}
 		m := MemberView{Name: p.Name, Avatar: p.Avatar, Ready: p.Ready, Online: a.online(p.Session, a.policy().Offline)}
 		m.Left = p.Session == "" && me == r.Host && control && (r.Phase == "lobby" || r.Phase == "result")
 		if (!v.Spectating && r.Phase == "result") || (v.Spectating && control && !r.Paused && len(r.Roles) == len(r.Members)) {
@@ -103,23 +121,39 @@ func (r *Room) named(name string) int {
 	return 0
 }
 func (r *Room) join(name, sid, tab string) error {
-	if r.Locked || len(r.Members) >= r.Config.N || r.Phase != "lobby" {
+	if r.Locked || r.seated() >= r.Config.N || r.Phase != "lobby" {
 		return errors.New("房间已锁定或满员，请刷新大厅")
 	}
 	if name == "" || r.named(name) > 0 || r.watchingName(name) {
-		return errors.New("请输入 1–4 个字符且不重复的昵称")
+		return errors.New("本桌已有同名玩家，请先在大厅「我的账号」修改昵称")
 	}
 	av := 1
 	for slices.ContainsFunc(r.Members, func(m Member) bool { return m.Avatar == av }) {
 		av++
 	}
-	r.Members = append(r.Members, Member{name, sid, tab, av, false})
+	seat := 1
+	for r.has(seat) {
+		seat++
+	}
+	r.put(seat, Member{Name: name, Session: sid, Tab: tab, Avatar: av})
 	// Appending a new seat changes neither the existing positions nor the rules.
 	r.Stage++
 	r.Offer = 0
 	return nil
 }
 func (r *Room) remove(i int) {
+	if r.Phase == "lobby" {
+		if r.Deputy == i {
+			r.Deputy = 0
+		}
+		if r.Speaker == i {
+			r.Speaker = 0
+		}
+		r.put(i, Member{Vacant: true})
+		r.resetReady()
+		return
+	}
+	// The result -> rematch flow explicitly requests compaction.
 	r.Members = slices.Delete(r.Members, i-1, i)
 	if r.Speaker == i {
 		r.Speaker = 0
@@ -182,22 +216,19 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		}
 		r.HostAway = c.Kind == "park"
 		if r.HostAway {
+			r.SeatRequests = slices.DeleteFunc(r.SeatRequests, func(q SeatRequest) bool { return q.From == me || q.To == me })
+		}
+		if r.HostAway {
 			r.Offer = 0
 		}
 		return nil
+	case "move", "inviteSwap", "replySwap":
+		return a.adjustSeat(r, me, c)
 	case "ready":
 		if r.Phase != "lobby" {
 			return illegal
 		}
 		r.Members[me-1].Ready = c.Value
-		return nil
-	case "rename":
-		name := cleanName(c.Name)
-		if r.Phase != "lobby" || name == "" || r.named(name) > 0 || r.watchingName(name) {
-			return errors.New("昵称无效或已被使用")
-		}
-		r.Members[me-1].Name = name
-		r.Members[me-1].Ready = false
 		return nil
 	case "leave":
 		if owner {
@@ -248,7 +279,7 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		return r.manageSpectators(c)
 	case "config":
 		if r.Phase != "lobby" || c.Config.N < len(r.Members) {
-			return errors.New("请在等候时配置，人数不能小于已入座人数")
+			return errors.New("请先将高号位玩家调整到新人数范围内的座位")
 		}
 		if _, e := c.Config.deck(); e != nil {
 			return e
@@ -256,24 +287,10 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		r.Config = c.Config
 		r.resetReady()
 	case "swap":
-		if r.Phase != "lobby" || !r.has(c.Seat) || !r.has(c.Other) || c.Seat == c.Other {
+		if r.Phase != "lobby" || !r.has(c.Seat) || c.Other < 1 || c.Other > r.Config.N || c.Seat == c.Other {
 			return illegal
 		}
-		i, j := c.Seat-1, c.Other-1
-		r.Members[i], r.Members[j] = r.Members[j], r.Members[i]
-		swap := func(v int) int {
-			if v == c.Seat {
-				return c.Other
-			}
-			if v == c.Other {
-				return c.Seat
-			}
-			return v
-		}
-		r.Host = swap(r.Host)
-		r.Deputy = swap(r.Deputy)
-		r.Speaker = swap(r.Speaker)
-		r.resetReady()
+		r.exchange(c.Seat, c.Other, false)
 	case "kick":
 		if !r.has(c.Seat) || c.Seat == me || r.Phase != "lobby" {
 			return illegal
@@ -302,7 +319,7 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 	case "rotate":
 		r.rotate()
 	case "start":
-		if r.Phase != "lobby" || len(r.Members) != r.Config.N {
+		if r.Phase != "lobby" || r.seated() != r.Config.N {
 			return illegal
 		}
 		for _, p := range r.Members {

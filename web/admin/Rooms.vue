@@ -261,7 +261,7 @@ const kinds: Record<string, string> = {
                 x.Alerts[0]
               }}</small></span
             ><span
-              >{{ x.Online }} / {{ x.Seats.length
+              >{{ x.Online }} / {{ x.Occupied ?? x.Seats.length
               }}<small>{{ x.Watch.length }} 观战</small></span
             ><small class="desktop">{{ age(x.Changed) }}</small
             ><ChevronRight />
@@ -284,7 +284,7 @@ const kinds: Record<string, string> = {
         </div>
         <div>
           在线 / 入座 / 容量<b
-            >{{ r.Online }} / {{ r.Seats.length }} / {{ r.N }}</b
+            >{{ r.Online }} / {{ r.Occupied ?? r.Seats.length }} / {{ r.N }}</b
           >
         </div>
         <div>
@@ -392,7 +392,7 @@ const kinds: Record<string, string> = {
     <div class="columns">
       <section class="paper">
         <h2>玩家席位</h2>
-        <div class="line wrap" v-for="(s, i) in r.Seats">
+        <div class="line wrap" v-for="(s, i) in r.Seats" v-show="!s.Vacant">
           <span
             >{{ i + 1 }} 号 · {{ s.Name }}
             {{ i + 1 === r.Host ? "♛ 房主" : i + 1 === r.Deputy ? "副房主" : ""

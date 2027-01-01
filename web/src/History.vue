@@ -236,7 +236,10 @@ function secret() {
 }
 </script>
 <template>
-  <template v-if="log">
+  <p v-if="log && t.Phase === 'lobby'" class="small centered pad">
+    开局后，这里会记录每轮组队投票与任务结果。
+  </p>
+  <template v-else-if="log">
     <button
       v-if="pending"
       class="history-action"

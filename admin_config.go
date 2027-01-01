@@ -101,7 +101,7 @@ func (a *App) maintenance(ctx context.Context) {
 }
 
 func logClose(ctx context.Context, tx pgx.Tx, r *Room, kind string) error {
-	_, e := tx.Exec(ctx, `INSERT INTO room_close_logs(room,code,kind,seats,watchers) VALUES($1,$2,$3,$4,$5)`, r.ID, r.Code, kind, len(r.Members), len(r.Spectators))
+	_, e := tx.Exec(ctx, `INSERT INTO room_close_logs(room,code,kind,seats,watchers) VALUES($1,$2,$3,$4,$5)`, r.ID, r.Code, kind, r.seated(), len(r.Spectators))
 	return e
 }
 

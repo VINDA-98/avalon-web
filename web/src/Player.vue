@@ -8,8 +8,11 @@ import "vant/es/cell/style/index.mjs";
 import "vant/es/cell-group/style/index.mjs";
 import "vant/es/tag/style/index.mjs";
 import { computed } from "vue";
-import { table as t, name } from "./client";
+import { table as t, name, show, host, seatRequest } from "./client";
 import Piece from "./Piece.vue";
+const emit = defineEmits<{
+  ask: [question: string, detail: string, kind: string, data?: object];
+}>();
 const props = defineProps<{ seat: number }>();
 const member = computed(() => t.value?.Members[props.seat - 1]);
 const votes = computed(() => t.value?.History || []);
@@ -18,24 +21,28 @@ const missions = computed(
 );
 </script>
 <template>
-  <div v-if="t && member" class="stack">
+  <div v-if="t && member && !member.Vacant" class="stack">
     <div class="surface p-4 row">
       <Piece :n="seat" size="54px" />
       <div class="flex-1 min-w-0">
         <h3 class="text-lg font-semibold readable">
-          {{ name(seat) }}{{ seat === t.Me ? " · 我" : "" }}
+          {{ seat }} 号 · {{ member.Name }}{{ seat === t.Me ? " · 我" : "" }}
         </h3>
         <div class="flex items-center flex-wrap mt-2 gap-1.5">
           <van-tag round plain :type="member.Online ? 'primary' : 'default'">{{
-            member.Online ? "在线" : "离线"
+            member.Left ? "已退出" : member.Online ? "在线" : "离线"
           }}</van-tag>
           <van-tag v-if="seat === t.Host" round type="warning">房主</van-tag>
           <van-tag v-if="seat === t.Deputy" round type="warning"
             >副房主</van-tag
           >
-          <van-tag v-if="t.Phase === 'lobby'" round type="primary" plain>{{
-            member.Ready ? "已准备" : "待准备"
-          }}</van-tag>
+          <van-tag
+            v-if="t.Phase === 'lobby' && member.Online"
+            round
+            type="primary"
+            plain
+            >{{ member.Ready ? "已准备" : "待准备" }}</van-tag
+          >
           <van-tag v-if="seat === t.Leader" round type="primary">队长</van-tag>
           <van-tag
             v-if="t.Holders?.includes(seat)"
@@ -47,6 +54,97 @@ const missions = computed(
         </div>
       </div>
     </div>
+    <van-cell-group
+      inset
+      v-if="t.Phase === 'lobby' && t.Control && !t.Spectating"
+    >
+      <van-cell
+        v-if="seat === t.Me"
+        is-link
+        title="调整座次"
+        @click="show('swap')"
+      />
+      <template v-else-if="host">
+        <van-cell
+          v-if="!member.Left"
+          is-link
+          title="与我互换座位"
+          @click="
+            emit(
+              'ask',
+              '与 ' + name(seat) + ' 互换座位？',
+              '房主权限随你移动，全桌需要重新准备。',
+              'swap',
+              { Seat: t.Me, Other: seat },
+            )
+          "
+        />
+        <van-cell
+          v-if="member.Online"
+          is-link
+          :title="t.Deputy === seat ? '取消副房主' : '设为副房主'"
+          @click="
+            emit(
+              'ask',
+              (t.Deputy === seat ? '取消副房主 · ' : '指定副房主 · ') +
+                name(seat) +
+                '？',
+              '房主持续离线后，副房主可接管。',
+              'deputy',
+              { Seat: t.Deputy === seat ? 0 : seat },
+            )
+          "
+        />
+        <van-cell
+          v-if="member.Online"
+          is-link
+          title="移交房主"
+          @click="
+            emit(
+              'ask',
+              '移交给 ' + name(seat) + '？',
+              '对方接受后才会移交房主权限。',
+              'offer',
+              { Seat: seat },
+            )
+          "
+        />
+        <van-cell
+          is-link
+          title="移除成员"
+          title-class="rose"
+          @click="
+            emit(
+              'ask',
+              '移除 ' + name(seat) + '？',
+              '将该玩家送回大厅，保留其他人座号，全桌需要重新准备。',
+              'kick',
+              { Seat: seat },
+            )
+          "
+        />
+      </template>
+      <van-cell
+        v-else-if="seatRequest"
+        is-link
+        title="查看换座邀请"
+        @click="show('swap')"
+      />
+      <van-cell
+        v-else-if="member.Online"
+        is-link
+        title="邀请换座"
+        @click="
+          emit(
+            'ask',
+            '与 ' + name(seat) + ' 换座？',
+            '对方同意后互换座位，全桌需要重新准备。',
+            'inviteSwap',
+            { Seat: seat },
+          )
+        "
+      />
+    </van-cell-group>
     <van-cell-group inset v-if="t.Phase === 'result'">
       <van-cell
         title="最终身份"

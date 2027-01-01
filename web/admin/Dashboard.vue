@@ -114,7 +114,7 @@ watch(
         >{{ r.Title }}<small>{{ r.Code }}</small></span
       ><span class="desktop">{{ r.Owner }}</span
       ><span class="status" :class="{ gold: r.Paused }">{{ phase(r) }}</span
-      ><span>{{ r.Online }} / {{ r.Seats.length }}</span
+      ><span>{{ r.Online }} / {{ r.Occupied ?? r.Seats.length }}</span
       ><small class="desktop">{{ time(r.Changed, true) }}</small
       ><ChevronRight />
     </button>

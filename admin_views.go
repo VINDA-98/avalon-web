@@ -244,6 +244,11 @@ func (a *App) consoleRooms(ctx context.Context, id string) ([]object, error) {
 			return object{"Name": name, "Seen": t, "Online": a.online(sid, a.policy().Offline), "Left": sid == ""}
 		}
 		for i, m := range r.Members {
+			if m.Vacant {
+				// Keep seat indices stable even for a console page opened before the rollout.
+				seats = append(seats, object{"Vacant": true, "Name": "空位", "Left": true, "Online": false, "Seen": 0})
+				continue
+			}
 			p := entry(m.Session, m.Name)
 			if p["Online"] == true {
 				online++
@@ -276,7 +281,7 @@ func (a *App) consoleRooms(ctx context.Context, id string) ([]object, error) {
 		if r.inGame() && !r.Paused && time.Since(changed) > 20*time.Minute {
 			alerts = append(alerts, "20 分钟无进度")
 		}
-		out = append(out, object{"ID": r.ID, "Rev": r.Rev, "Code": r.Code, "Title": r.Title, "Host": r.Host, "Deputy": r.Deputy, "Owner": host, "Phase": r.Phase, "Live": r.inGame(), "Paused": r.Paused, "AdminPaused": r.AdminPaused, "PausedAt": r.PausedAt, "Game": r.Game, "Quest": r.Quest, "N": r.Config.N, "Seats": seats, "Watch": watch, "WatchEnabled": r.watchEnabled(), "Locked": r.Locked, "Online": online, "Active": active, "Changed": changed, "Created": r.CreatedAt, "Alerts": alerts})
+		out = append(out, object{"ID": r.ID, "Rev": r.Rev, "Code": r.Code, "Title": r.Title, "Host": r.Host, "Deputy": r.Deputy, "Owner": host, "Phase": r.Phase, "Live": r.inGame(), "Paused": r.Paused, "AdminPaused": r.AdminPaused, "PausedAt": r.PausedAt, "Game": r.Game, "Quest": r.Quest, "N": r.Config.N, "Seats": seats, "Occupied": r.seated(), "Watch": watch, "WatchEnabled": r.watchEnabled(), "Locked": r.Locked, "Online": online, "Active": active, "Changed": changed, "Created": r.CreatedAt, "Alerts": alerts})
 	}
 	return out, rows.Err()
 }

@@ -2,7 +2,12 @@
 import { ref, onUnmounted } from "vue";
 import { Eye, EyeOff } from "lucide-vue-next";
 const value = defineModel<string>({ required: true });
-defineProps<{ hint: string; fill?: string }>();
+defineProps<{
+  hint: string;
+  fill?: string;
+  label?: string;
+  invalid?: boolean;
+}>();
 const visible = ref(false);
 function mask() {
   visible.value = false;
@@ -20,6 +25,8 @@ onUnmounted(() => {
       :type="visible ? 'text' : 'password'"
       v-model="value"
       :placeholder="hint"
+      :aria-label="label"
+      :aria-invalid="invalid"
       maxlength="128"
       :autocomplete="fill || 'off'"
       required />

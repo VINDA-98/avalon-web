@@ -3,6 +3,7 @@ import { limits } from "./client";
 import { computed, ref, watch, nextTick, onUnmounted } from "vue";
 import {
   account,
+  occupied,
   authenticate,
   lookupRoom,
   operationHint,
@@ -40,6 +41,7 @@ import {
   BookOpen,
   ChevronRight,
   UserRound,
+  PencilLine,
   KeyRound,
   Shield,
   SlidersHorizontal,
@@ -110,6 +112,7 @@ const modal = ref(""),
     number: "输入房号",
     join: "加入房间",
     user: "我的账号",
+    profile: "修改昵称",
     switchDevice: "换到当前设备？",
   };
 const signal = ref(""),
@@ -128,8 +131,37 @@ const filter = ref("全部"),
   mode = ref("join"),
   selected = ref("");
 const chosen = computed(() => rooms.value.find((r) => r.id === selected.value));
-const alias = ref("");
-const rename = ref(false);
+const displayName = ref("");
+const profileVersion = ref(0);
+const inRoom = computed(() => !!myRoom.value || !!table.value);
+const editingTitle = ref(false);
+const invalidField = ref("");
+function editProfile() {
+  if (inRoom.value || !account.value) return;
+  displayName.value = me.value;
+  profileVersion.value = account.value.Version;
+  show("profile");
+}
+async function saveProfile() {
+  if (working.value || !connected.value || inRoom.value) return;
+  const name = displayName.value.normalize("NFKC").trim();
+  if (!name || [...name].length > 4) {
+    err.value = "昵称限 1–4 个可见字符";
+    return;
+  }
+  if (name === me.value) {
+    show("user");
+    return;
+  }
+  const ok = await act("profile", { Name: name, Rev: profileVersion.value });
+  if (me.value === name) {
+    modal.value = "";
+    toast("昵称已更新，登录名不变");
+    return;
+  }
+  if (modal.value === "profile")
+    err.value = ok ? "已提交，请刷新大厅核对昵称" : rejection.value;
+}
 const switching = ref<Room>();
 const blockedReason = computed(() => {
   const r = chosen.value;
@@ -145,8 +177,6 @@ const blockedReason = computed(() => {
   return "";
 });
 watch([mode, selected], () => {
-  alias.value = "";
-  rename.value = false;
   err.value = "";
   watchCode.value = "";
 });
@@ -296,6 +326,10 @@ function dismiss() {
 let fromNumber = false;
 function back() {
   if (working.value) return;
+  if (modal.value === "profile") {
+    show("user");
+    return;
+  }
   if (["join", "switchDevice"].includes(modal.value) && fromNumber) {
     fromNumber = false;
     modal.value = "number";
@@ -327,6 +361,10 @@ function openRoom(r?: Room) {
   if (parked.value) {
     if (r?.mine) void returnSeat();
     else toast("已保留一张圆桌，请先回桌移交或解散房间");
+    return;
+  }
+  if (myRoom.value && !r?.mine) {
+    toast("已有席位，请先回到原房间或换机");
     return;
   }
   fromNumber = modal.value === "number";
@@ -416,24 +454,43 @@ function byNumber() {
   err.value = "";
   void locate(number.value, true);
 }
+function fieldError(field: string, message: string) {
+  invalidField.value = field;
+  err.value = message;
+  const input = sheet.value?.querySelector<HTMLInputElement>(
+    '[data-create="' + field + '"] input',
+  );
+  input?.focus();
+  input?.scrollIntoView({ block: "center" });
+}
 function startCreate() {
+  if (inRoom.value) return;
+  editingTitle.value = false;
+  invalidField.value = "";
   watchOnCreate.value = false;
   draft.value = { name: "", key: "", pass: "" };
   show("create");
 }
 async function create(Config: Config) {
-  const { name, key, pass } = draft.value;
-  if (!key || !pass.trim()) {
-    err.value = "请输入建房口令，并单独设置房间密码";
-    return;
-  }
-  if (pass === key) {
-    err.value = "请使用与建房口令不同的密码";
-    return;
-  }
+  if (working.value || !connected.value || inRoom.value) return;
+  const { key, pass } = draft.value;
+  const name = draft.value.name.normalize("NFKC").trim();
+  if ([...name].length > 12)
+    return fieldError("title", "房间名最多 12 个可见字符");
+  if (!key.trim()) return fieldError("key", "请填写建房口令");
+  if (new TextEncoder().encode(key).length > 128)
+    return fieldError("key", "建房口令过长，请检查后重试");
+  if (!pass.trim()) return fieldError("pass", "请设置房间密码，再私下告诉朋友");
+  if (pass === key) return fieldError("pass", "请设置与建房口令不同的房间密码");
+  if (new TextEncoder().encode(pass).length > 128)
+    return fieldError("pass", "房间密码过长，请缩短至 128 字节以内");
+  invalidField.value = "";
   const watchRequested = watchOnCreate.value && limits.value.Watchers > 0;
   if (!(await act("create", { Key: key, Pass: pass, Title: name, Config }))) {
-    err.value = rejection.value;
+    const reason = rejection.value;
+    if (reason.includes("建房口令")) fieldError("key", reason);
+    else if (reason.includes("房间名")) fieldError("title", reason);
+    else err.value = reason;
     return;
   }
   if (watchRequested) {
@@ -451,11 +508,6 @@ async function create(Config: Config) {
 }
 async function join() {
   if (blockedReason.value || working.value || !connected.value) return;
-  const nickname = alias.value.trim().normalize("NFKC");
-  if (rename.value && (!nickname || [...nickname].length > 4)) {
-    err.value = "本桌称呼限 1–4 个字符";
-    return;
-  }
   if (!door.value.trim()) {
     err.value = "请输入房间密码";
     return;
@@ -466,13 +518,11 @@ async function join() {
   }
   const ok = await act(mode.value, {
     Code: invite.value || selected.value,
-    ...(rename.value ? { Name: nickname } : {}),
     Pass: door.value,
     Key: mode.value === "watch" ? watchCode.value : "",
   });
   if (!ok) {
     err.value = rejection.value;
-    if (rejection.value.includes("昵称")) rename.value = true;
   }
 }
 async function logout() {
@@ -579,7 +629,11 @@ watch(modal, async (v) => {
           </div>
           <label class="fieldline"
             ><UserRound /><input
-              aria-label="玩家名 · 1–4 个字符"
+              :aria-label="
+                authTab === '登录'
+                  ? '登录名 · 注册时的玩家名'
+                  : '玩家名 · 1–4 个字符'
+              "
               @focus="signal = 'knight'"
               :value="form.name"
               @compositionend="limitName"
@@ -705,7 +759,7 @@ watch(modal, async (v) => {
         </div>
         <div v-if="parked && table" class="reserved">
           <p>
-            <Crown /> {{ table.Title }} · 保留 {{ table.Members.length }} /
+            <Crown /> {{ table.Title }} · 保留 {{ occupied }} /
             {{ table.Config.N }} 席
           </p>
           <button
@@ -776,7 +830,7 @@ watch(modal, async (v) => {
             <p v-else class="sub">开一张圆桌，邀请朋友们入座。</p>
           </div>
         </div>
-        <template v-if="!parked">
+        <template v-if="!inRoom">
           <button class="cta primary" @click="startCreate">
             <Ornament kind="trim" /><span><Plus />创建房间</span
             ><Ornament kind="trim" />
@@ -888,12 +942,6 @@ watch(modal, async (v) => {
                 </button>
               </div>
               <template v-if="!blockedReason">
-                <label v-if="rename"
-                  >本桌称呼 · 不修改账号名<input
-                    v-model="alias"
-                    placeholder="换个 1–4 字的称呼"
-                    autocomplete="off"
-                /></label>
                 <label
                   >房间密码<secret v-model="door" hint="由房主私下告知"
                 /></label>
@@ -908,12 +956,12 @@ watch(modal, async (v) => {
                   {{
                     mode === "watch"
                       ? "上帝可看全桌身份，不能参与操作。全桌可见观战人数。"
-                      : "以「" + (alias || me) + "」入座 · 不保存房间密码"
+                      : "以「" + me + "」入座 · 不保存房间密码"
                   }}
                 </p>
                 <p v-if="err" class="error" role="alert">{{ err }}</p>
                 <button
-                  v-if="err && invite"
+                  v-if="err && (invite || err.includes('昵称'))"
                   type="button"
                   class="text"
                   @click="dismiss"
@@ -989,26 +1037,68 @@ watch(modal, async (v) => {
               </button>
             </div>
           </section>
-          <section v-if="modal === 'create'">
-            <label class="fieldline"
-              ><Castle />房间名<input
-                v-model.trim="draft.name"
-                placeholder="给今晚的圆桌起个名字"
-                maxlength="12"
-            /></label>
-            <label class="fieldline"
-              ><KeyRound />建房口令<secret v-model="draft.key" hint="房主专用"
-            /></label>
-            <label class="fieldline"
-              ><LockKeyhole />房间密码<secret
+          <section v-if="modal === 'create'" @input="invalidField = ''">
+            <label
+              class="fieldline"
+              data-create="title"
+              :class="{ invalid: invalidField === 'title' }"
+            >
+              <Castle /><span class="field-label"
+                >房间名<small>选填</small></span
+              >
+              <input
+                v-model="draft.name"
+                aria-label="房间名"
+                :aria-invalid="invalidField === 'title'"
+                autocomplete="off"
+                @focus="editingTitle = true"
+                @blur="editingTitle = false"
+                :placeholder="editingTitle ? '' : '默认 · ' + me + '的圆桌'"
+              />
+            </label>
+            <label
+              class="fieldline"
+              data-create="key"
+              :class="{ invalid: invalidField === 'key' }"
+            >
+              <KeyRound /><span class="field-label"
+                >建房口令<small>必填</small></span
+              ><secret
+                v-model="draft.key"
+                hint="房主专用"
+                label="建房口令"
+                :invalid="invalidField === 'key'"
+              />
+            </label>
+            <label
+              class="fieldline"
+              data-create="pass"
+              :class="{ invalid: invalidField === 'pass' }"
+            >
+              <LockKeyhole /><span class="field-label"
+                >房间密码<small>必填</small></span
+              ><secret
                 v-model="draft.pass"
                 hint="单独设置"
-            /></label>
+                label="房间密码"
+                :invalid="invalidField === 'pass'"
+              />
+            </label>
+            <p v-if="invalidField && err" role="alert" class="error">
+              {{ err }}
+            </p>
             <Rules
               :initial="cfg"
               :seated="0"
               compact
-              :message="err"
+              :message="
+                inRoom
+                  ? '已在其他设备入座，请返回大厅换机'
+                  : invalidField
+                    ? ''
+                    : err
+              "
+              :unavailable="!connected || inRoom"
               @save="create"
             >
               <button
@@ -1031,11 +1121,62 @@ watch(modal, async (v) => {
               </div>
             </Rules>
           </section>
+          <form
+            v-if="modal === 'profile'"
+            class="arrival"
+            @submit.prevent="saveProfile"
+          >
+            <p>
+              昵称限 1–4 个字符，大厅和所有房间通用。登录仍用「{{
+                account?.Login || me
+              }}」。
+            </p>
+            <label class="fieldline"
+              >新昵称<input
+                v-model="displayName"
+                autocomplete="off"
+                aria-label="新昵称"
+                placeholder="1–4 个字符"
+                :disabled="inRoom || working"
+            /></label>
+            <p v-if="inRoom" role="status">
+              已有房间席位，请先离开房间或退出观战。
+            </p>
+            <p v-if="err" class="error" role="alert">{{ err }}</p>
+            <div class="end">
+              <button
+                type="button"
+                class="textaction"
+                @click="show('user')"
+                :disabled="working"
+              >
+                取消
+              </button>
+              <button
+                class="primary cta"
+                type="submit"
+                :disabled="
+                  inRoom || working || !connected || displayName.trim() === me
+                "
+              >
+                <span>保存昵称</span>
+              </button>
+            </div>
+          </form>
           <template v-if="modal === 'user'"
             ><div class="joinhead">
               <emblem :k="0" round />
               <h3>{{ me }}</h3>
             </div>
+            <div class="line">
+              登录名<small>{{ account?.Login || me }}</small>
+            </div>
+            <button class="line" :disabled="inRoom" @click="editProfile">
+              修改昵称<PencilLine :size="16" />
+            </button>
+            <p class="small" v-if="inRoom">
+              保留席位期间不能改名。离开房间或退出观战后即可修改。
+            </p>
             <button class="line" @click="show('guide')">
               圆桌手册<BookOpen :size="16" />
             </button>

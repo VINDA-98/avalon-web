@@ -10,14 +10,17 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/text/cases"
 )
 
 type account struct {
-	device string
-	ID     string `json:"-"`
-	Name   string
-	Until  int64
+	device  string
+	ID      string `json:"-"`
+	Name    string
+	Login   string
+	Version int64
+	Until   int64
 }
 type hallRoom struct {
 	Title, Code, Owner, Phase                string
@@ -63,19 +66,72 @@ const currentSession = `s.sid=$1 AND s.revoked_at IS NULL AND s.credential_versi
 
 func (a *App) account(ctx context.Context, sid string, view, resume bool) (account, error) {
 	u := account{device: sid}
-	sql := `SELECT a.id,a.name,extract(epoch from s.expires)::bigint FROM sessions s JOIN accounts a ON s.account=a.id WHERE ` + currentSession
+	sql := `SELECT a.id,a.name,coalesce(a.login_name,a.name),a.version,extract(epoch from s.expires)::bigint FROM sessions s JOIN accounts a ON s.account=a.id WHERE ` + currentSession
 	if view {
-		sql = `UPDATE sessions s SET seen=now(),expires=CASE WHEN $2 OR s.expires<=now() THEN now()+$3*interval '1 hour' ELSE s.expires END FROM accounts a WHERE s.account=a.id AND ` + currentSession + ` RETURNING a.id,a.name,extract(epoch from s.expires)::bigint`
-		err := a.db.QueryRow(ctx, sql, sid, resume, a.policy().Hours).Scan(&u.ID, &u.Name, &u.Until)
+		sql = `UPDATE sessions s SET seen=now(),expires=CASE WHEN $2 OR s.expires<=now() THEN now()+$3*interval '1 hour' ELSE s.expires END FROM accounts a WHERE s.account=a.id AND ` + currentSession + ` RETURNING a.id,a.name,coalesce(a.login_name,a.name),a.version,extract(epoch from s.expires)::bigint`
+		err := a.db.QueryRow(ctx, sql, sid, resume, a.policy().Hours).Scan(&u.ID, &u.Name, &u.Login, &u.Version, &u.Until)
 		return u, err
 	}
-	err := a.db.QueryRow(ctx, sql, sid).Scan(&u.ID, &u.Name, &u.Until)
+	err := a.db.QueryRow(ctx, sql, sid).Scan(&u.ID, &u.Name, &u.Login, &u.Version, &u.Until)
 	// A deciding vote can arrive just after the deadline, before the next
 	// view. Renew here while the seat is still protected by the current stage.
 	if err == nil && u.Until <= time.Now().Unix() {
 		return a.account(ctx, sid, true, false)
 	}
 	return u, err
+}
+
+// The caller holds the same account lock used by room entry and admin edits.
+// A seat on another device (including spectators and parked hosts) counts.
+func updateProfile(ctx context.Context, tx pgx.Tx, w http.ResponseWriter, u account, c Command) {
+	name := cleanName(c.Name)
+	if name == "" {
+		fail(w, 400, "昵称限 1–4 个可见字符")
+		return
+	}
+	var bound bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM members WHERE account=$1)", u.ID).Scan(&bound); err != nil {
+		dbfail(w, err)
+		return
+	}
+	if bound || c.Room != "" {
+		fail(w, 409, "请先离开房间或退出观战，再到大厅修改昵称")
+		return
+	}
+	if name == u.Name {
+		reply(w, true)
+		return
+	}
+	key := cases.Fold().String(name)
+	// display_key is unique. Also reserve each account's original login name.
+	var conflict bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM accounts WHERE handle=$1 AND id<>$2)", key, u.ID).Scan(&conflict); err != nil {
+		dbfail(w, err)
+		return
+	}
+	if conflict {
+		fail(w, 409, "这个昵称已被使用，请换一个")
+		return
+	}
+	tag, err := tx.Exec(ctx, "UPDATE accounts SET name=$1,display_key=$2,version=version+1,changed_at=now() WHERE id=$3 AND version=$4", name, key, u.ID, c.Rev)
+	var dbErr *pgconn.PgError
+	if errors.As(err, &dbErr) && dbErr.Code == "23505" {
+		fail(w, 409, "这个昵称已被使用，请换一个")
+		return
+	}
+	if err != nil {
+		dbfail(w, err)
+		return
+	}
+	if tag.RowsAffected() != 1 {
+		fail(w, 409, "账号资料有更新，请核对最新昵称再修改")
+		return
+	}
+	if err = tx.Commit(ctx); err != nil {
+		dbfail(w, err)
+		return
+	}
+	reply(w, true)
 }
 
 func (a *App) authenticate(ctx context.Context, w http.ResponseWriter, q *http.Request, c Command, sid string, u account) {
@@ -300,7 +356,7 @@ func (a *App) hallQuery(ctx context.Context, u account, invite, code string) (ha
 		}
 		summary := hallRoom{
 			Title: r.Title, Code: r.Code, Owner: r.Members[r.Host-1].Name, Phase: phase,
-			Seats: len(r.Members), N: c.N, Spectators: len(r.Spectators), Locked: r.Locked,
+			Seats: r.seated(), N: c.N, Spectators: len(r.Spectators), Locked: r.Locked,
 			WatchEnabled: r.watchEnabled(), Twins: c.Twins, Lady: c.Lady, Early: c.Early,
 			Mine: mine != "", Watching: r.spectator(mine) >= 0, Invited: invite != "" && invite == r.Invite, MySeat: r.seat(mine),
 		}
