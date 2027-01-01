@@ -53,7 +53,7 @@ import {
   toast,
 } from "./client";
 import Piece from "./Piece.vue";
-import { dark, less } from "./ux";
+import { dark, less, lakeTable } from "./ux";
 import { sound, canListen } from "./audio";
 import { primary } from "./ui";
 import SecretField from "./SecretField.vue";
@@ -314,6 +314,23 @@ async function copy(s: string) {
           :value="sound.enabled ? '已开启' : '静音'"
           @click="show('audio')"
         />
+        <van-cell
+          v-if="lobby && t.Control"
+          title="调整座次"
+          is-link
+          @click="show('swap')"
+        >
+          <template #icon
+            ><ArrowRightLeft class="ocean mr-3" :size="19"
+          /></template>
+        </van-cell>
+        <van-cell
+          title="湖光圆桌"
+          label="关闭后使用月夜桌面，仅影响本机"
+          center
+        >
+          <van-switch v-model="lakeTable" aria-label="湖光圆桌" size="25" />
+        </van-cell>
         <van-cell title="深色模式" center
           ><van-switch v-model="dark" aria-label="深色模式" size="25"
         /></van-cell>
@@ -335,16 +352,6 @@ async function copy(s: string) {
           ><template #icon
             ><ScrollText class="ocean mr-3" :size="19" /></template
         ></van-cell>
-        <van-cell
-          v-if="lobby && t.Control && !host"
-          title="调整座次"
-          is-link
-          @click="show('swap')"
-        >
-          <template #icon
-            ><ArrowRightLeft class="ocean mr-3" :size="19"
-          /></template>
-        </van-cell>
         <van-cell
           v-if="host && t.Control"
           title="上帝观战"
@@ -392,10 +399,6 @@ async function copy(s: string) {
               @click="show('config')"
               ><template #icon
                 ><UsersRound :size="19" class="ocean mr-3" /></template
-            ></van-cell>
-            <van-cell title="调整座次" is-link @click="show('swap')"
-              ><template #icon
-                ><ArrowRightLeft :size="19" class="ocean mr-3" /></template
             ></van-cell>
             <van-cell title="锁定房间" center
               ><template #icon

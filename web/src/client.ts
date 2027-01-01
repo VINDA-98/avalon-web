@@ -158,6 +158,10 @@ export type Secret = {
   Hints: { Seat: number; What: string }[] | null;
   Checks: { Quest: number; To: number; Red: boolean }[] | null;
 };
+export const identitySeconds = 5;
+export const extendedIdentitySeconds = 20;
+export const voteSeconds = 24;
+export const missionSeconds = 14;
 export const draft = ref<number[]>([]);
 export const table = shallowRef<Table | null>(null),
   privateCard = shallowRef<Secret | null>(null);
@@ -259,10 +263,10 @@ export function shield() {
   privateCard.value = null;
   clearTimeout(cardTimer);
 }
-// Only a deliberate hold extends the private view. Blur and a stage change still clear it.
+// A deliberate extension never overrides blur, loss of control or a new stage.
 export function holdCard(ms: number) {
   clearTimeout(cardTimer);
-  cardTimer = window.setTimeout(shield, ms);
+  cardTimer = window.setTimeout(panel.value === "identity" ? hide : shield, ms);
 }
 export function cover() {
   owner = undefined;
@@ -691,6 +695,8 @@ function applyTable(
   if (
     old &&
     (old.ID !== r?.ID ||
+      old.Game !== r?.Game ||
+      old.Me !== r?.Me ||
       old.Stage !== r?.Stage ||
       old.Control !== r?.Control ||
       old.Host !== r?.Host ||
@@ -782,16 +788,30 @@ function applyTable(
   ) {
     const before = old.Spectators ?? [],
       after = r.Spectators ?? [];
-    if (before.length !== after.length && panel.value !== "spectators")
-      toast(
-        !r.WatchEnabled
-          ? "房主已关闭观战"
-          : (after.length > before.length ? "有人加入观战" : "有人离开观战") +
-              " · 观战 " +
-              after.length +
-              "/" +
-              limits.value.Watchers,
+    if (panel.value !== "spectators") {
+      // Coalesced snapshots may replace a viewer without changing the count.
+      const joined = after.filter(
+        (v) => !before.some((u) => u.Name === v.Name),
       );
+      const left = before.filter((v) => !after.some((u) => u.Name === v.Name));
+      if (joined.length || left.length) {
+        const names = (list: typeof after) =>
+          list.map((v) => v.Name).join("、");
+        const changes = [
+          left.length && names(left) + " 离开观战",
+          joined.length && names(joined) + " 加入观战",
+        ].filter(Boolean);
+        toast(
+          !r.WatchEnabled
+            ? "房主已关闭观战"
+            : changes.join("，") +
+                " · 观战 " +
+                after.length +
+                "/" +
+                limits.value.Watchers,
+        );
+      }
+    }
   }
   if (r) {
     if (invite.value) forgetInvite();
@@ -1156,6 +1176,8 @@ export function peek(p = "identity") {
   )
     return () => {};
   shield();
+  // Open a neutral, cancellable sheet immediately. No secret is prefetched.
+  if (p === "identity") panel.value = p;
   const id = generation;
   const token = (owner = Symbol());
   const controller = (activePeek = new AbortController());
@@ -1198,12 +1220,20 @@ export function peek(p = "identity") {
       closeToast();
       privateCard.value = card;
       panel.value = p;
-      cardTimer = window.setTimeout(shield, p === "mission" ? 15500 : 5000);
+      // The viewing window begins on delivery, never while waiting on the network.
+      holdCard(
+        (p === "identity"
+          ? identitySeconds
+          : p === "mission"
+            ? missionSeconds
+            : 5) * 1000,
+      );
       measure("private", started, { state: "opened" });
     })
     .catch(() => {
       if (id !== generation) return;
-      toast("暂时无法查看，请刷新桌面");
+      if (p === "identity") hide();
+      toast("暂时无法查看，请重新打开");
       void sync();
     })
     .finally(() => {

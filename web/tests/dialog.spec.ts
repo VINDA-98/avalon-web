@@ -70,7 +70,9 @@ for (const dark of [true, false]) {
     }
     const dialog = page.locator(".van-dialog");
     const label = dialog.locator(".van-dialog__confirm .van-button__text");
+    // A visible Vant dialog can still be blending with its backdrop.
     await expect(label).toHaveText("确认换座");
+    await expect(dialog).toHaveCSS("opacity", "1");
     await readable(dialog.locator(".van-dialog__message"));
     await readable(label);
     await label.hover();
@@ -83,6 +85,7 @@ for (const dark of [true, false]) {
     await page.locator(".seats .chair").nth(1).tap();
     await page.getByRole("dialog").getByText("移除成员", { exact: true }).tap();
     await expect(label).toHaveText("确认移除");
+    await expect(dialog).toHaveCSS("opacity", "1");
     await readable(label);
     await button(page, "取消").tap();
 
@@ -99,6 +102,7 @@ for (const dark of [true, false]) {
     await page.setViewportSize({ width: 568, height: 320 });
     await page.reload();
     await button(page, "再战一局").tap();
+    await expect(dialog).toHaveCSS("opacity", "1");
     await readable(dialog.locator("p").first());
     await expect(label).toHaveText("再来一局");
     await readable(label);

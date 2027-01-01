@@ -23,6 +23,7 @@
   overscroll-behavior: contain;
 }
 .oathSheet {
+  --sans: -apple-system, "PingFang SC", system-ui, sans-serif;
   min-height: 100%;
   display: flex;
   align-items: center;
@@ -150,88 +151,6 @@
   font-weight: 400;
   margin-top: 9px;
 }
-.oathSheet .panel .options {
-  margin: clamp(14px, 2.5svh, 26px) auto;
-  gap: clamp(12px, 4cqw, 25px);
-}
-.oathSheet .panel .options > :is(button, .sealed-slot) {
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 6px;
-  width: min(38cqw, 20svh, 180px);
-  aspect-ratio: 0.83;
-  border: none;
-  border-radius: 0;
-  padding: 0 0 3%;
-  box-shadow: none;
-  background: none;
-  font: 700 clamp(18px, 5.6cqw, 24px) var(--serif);
-  letter-spacing: 0.2em;
-  text-indent: 0.2em;
-  color: #ffe7b7;
-  animation: dealIn 0.28s ease-out both;
-  transition:
-    filter 0.3s,
-    scale 0.3s;
-}
-.oathSheet .panel .options > :is(button, .sealed-slot):before,
-.oathSheet .panel .options > :is(button, .sealed-slot):after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  clip-path: polygon(6% 0, 94% 0, 99% 4%, 94% 78%, 50% 99%, 6% 78%, 1% 4%);
-  background: linear-gradient(155deg, #795327, #f8d79a, #8a5d2a);
-  z-index: -2;
-}
-.oathSheet .panel .options > :is(button, .sealed-slot):after {
-  inset: 2px;
-  background:
-    linear-gradient(75deg, #0005, #fff1 32%, #0002 48%, #fff1 70%, #0006),
-    linear-gradient(var(--flag, #184875, #071935));
-  z-index: -1;
-}
-.oathSheet .panel .options .no {
-  --flag: #822639, #350c1e;
-}
-.oathSheet .panel .options button.chosen {
-  outline: none;
-  filter: drop-shadow(0 0 14px #ffcb6c85);
-  scale: 1.055;
-}
-.oathSheet .panel .options button.chosen:before {
-  background: #fff4c1;
-}
-.oathSheet .panel .options button:focus-visible {
-  outline: 2px solid var(--gold);
-}
-.oathSheet .panel .options button:disabled {
-  opacity: 0.68;
-}
-.oathSheet .options .relic {
-  width: 44%;
-  height: auto;
-}
-.oathSheet .cards .relic {
-  filter: grayscale(0.9);
-}
-.oathSheet .panel .options small {
-  font: 13px/1.2 system-ui;
-  letter-spacing: 0.04em;
-}
-.oathSheet .panel .options .tick {
-  right: 12%;
-  top: 9%;
-  color: #fff4c1;
-}
-.oathSheet .panel .held {
-  font-size: 13px;
-  color: #d4e1ed;
-  font-weight: 400;
-}
 .oathSheet .panel .actions {
   gap: clamp(12px, 5cqw, 26px);
   margin: 15px auto 0;
@@ -304,36 +223,81 @@
   animation: spin 70s linear infinite;
   color: #e5b873;
 }
+.oathSheet .await-identity {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 32px 0;
+  color: var(--gold);
+}
 .oathSheet .panel .persona {
-  flex-direction: column;
+  position: relative;
   justify-content: center;
-  gap: 10px;
+  gap: clamp(16px, 6cqw, 32px);
+  padding: clamp(14px, 3svh, 30px) 0;
   margin: 0 auto;
-  padding: 0;
-  border: none;
-  box-shadow: none;
   border-radius: 0;
-  background-color: #0b2444;
-  background-image: radial-gradient(
-    ellipse at center,
-    #0b2444 20%,
-    #0a1e35 75%
-  );
-  mask-image: radial-gradient(ellipse 58% 64%, black 74%, transparent);
-  padding-block: 18px;
-  margin-block: -17px;
+  isolation: isolate;
+  background: none;
+}
+.oathSheet .panel .persona:before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -6% -2%;
+  background: radial-gradient(ellipse, #143359, transparent 72%) #0b2444;
+  mask-image: radial-gradient(ellipse 55% 50%, black 46%, transparent 100%);
+}
+.oathSheet .persona .face-return {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+}
+.oathSheet .self-portrait {
+  position: relative;
+  flex: none;
 }
 .oathSheet .panel .persona .paint {
-  width: min(38cqw, 21svh, 185px);
+  width: clamp(80px, min(32cqw, 16svh), 144px);
   height: auto;
   aspect-ratio: 1;
   border-radius: 50%;
-  margin: 10px auto;
   border: 1px solid #f7dfa8;
   box-shadow:
     0 0 0 4px #060e1f,
     0 0 0 5px #c1894f,
     0 0 25px #eaac4c52;
+}
+.oathSheet .my-number {
+  position: absolute;
+  bottom: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: clamp(34px, 11cqw, 48px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #fff4dc, #edc17d);
+  box-shadow:
+    0 0 0 3px #0b1c34,
+    inset 0 0 0 2px #fff2c3,
+    inset 0 0 0 3px #a17036;
+  color: #13243d;
+  font:
+    700 clamp(22px, 7.5cqw, 32px) Georgia,
+    serif;
+}
+.oathSheet .persona .self-info {
+  text-align: left;
+}
+.oathSheet .persona .my-seat {
+  font-size: clamp(15px, 4.5cqw, 19px);
+  font-weight: 650;
+}
+.oathSheet .persona .blade-owner {
+  color: #ffb8a9;
 }
 .oathSheet .panel .persona .paint:before {
   width: 200%;
@@ -343,12 +307,70 @@
   margin: 6px auto;
 }
 .oathSheet .panel .persona .state {
+  padding: 0;
   background: none;
   font-size: 14px;
   color: #a1d6ff;
 }
 .oathSheet .panel .persona .state.loss {
   color: #ffaea6;
+}
+.oathSheet .sight {
+  margin: 12px auto 0;
+  max-width: 390px;
+}
+.oathSheet .sight h3 {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 14px;
+  color: var(--gold);
+  font: 600 16px var(--serif);
+  letter-spacing: 0.14em;
+}
+.oathSheet .sight h3:before,
+.oathSheet .sight h3:after {
+  content: "";
+  height: 1px;
+  background: var(--rule);
+  flex: 1;
+}
+.oathSheet .sight-list {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+.oathSheet .sight-list li {
+  display: flex;
+  flex: 0 1 104px;
+  min-width: 0;
+  align-items: center;
+  flex-direction: column;
+  font-size: clamp(13px, 3.8cqw, 16px);
+  line-height: 1.45;
+}
+.oathSheet .sight-list .relic {
+  position: absolute;
+  filter: drop-shadow(0 1px 2px #050d22);
+}
+.oathSheet .sight-leader {
+  top: -7px;
+  right: -4px;
+  rotate: 20deg;
+}
+.oathSheet .sight-lady {
+  bottom: -4px;
+  right: -5px;
+}
+.oathSheet .sight-list strong {
+  margin-top: 8px;
+}
+.oathSheet .sight-kind {
+  color: #bad5ef;
+  font-size: 13px;
+}
+.oathSheet .sight-kind.known {
+  color: #ffb9a5;
 }
 .oathSheet .panel .darkBox {
   border: none;
@@ -398,18 +420,23 @@
     margin-top: 10px;
   }
   .oathSheet .panel .persona {
-    mask-image: radial-gradient(ellipse 64% 65%, black 62%, transparent);
-    flex-direction: row;
-    gap: 16px;
+    padding-block: 9px;
+    gap: 18px;
   }
   .oathSheet .panel .persona .paint {
-    width: min(25cqw, 13svh);
-    margin: 8px 0;
+    width: clamp(68px, min(25cqw, 13svh), 105px);
+  }
+  .oathSheet .sight {
+    margin-top: 6px;
+  }
+  .oathSheet .sight h3 {
+    margin-bottom: 9px;
+    font-size: 14px;
   }
   .oathSheet .panel .persona h2 {
     font-size: 22px;
   }
-  .oathSheet .panel .persona p {
+  .oathSheet .panel .persona p:not(.my-seat) {
     font-size: 12px;
   }
   .oathSheet .panel .darkBox {
@@ -424,6 +451,87 @@
   }
   .oathSheet .panel .proposal-context {
     font-size: 12px;
+  }
+}
+
+/* Keep the face and clues together on short, landscape phones. */
+@media (min-width: 520px) and (max-height: 480px) {
+  .court .nw.oathSheet[data-panel="identity"] {
+    padding: max(6px, env(safe-area-inset-top)) env(safe-area-inset-right)
+      max(6px, env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  }
+  .court .nw.oathSheet[data-panel="identity"] .panel {
+    width: min(96%, 740px);
+    padding-block: 8px;
+  }
+  .oathSheet[data-panel="identity"] .panel .bar button {
+    top: -8px;
+  }
+  .oathSheet[data-panel="identity"] .content:has(.persona) {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    align-items: center;
+    column-gap: 12px;
+    --sight-size: clamp(36px, 12svh, 48px);
+  }
+  .oathSheet[data-panel="identity"]
+    .content
+    > :is(.phaseTag, .knowledge, .small) {
+    grid-column: 1 / -1;
+  }
+  .oathSheet[data-panel="identity"] .content:not(:has(.blade-call)) > .actions {
+    grid-column: 1 / -1;
+  }
+  .oathSheet[data-panel="identity"] .content > .small {
+    order: 1;
+    margin-top: 4px;
+  }
+  .oathSheet .panel .persona {
+    width: 100%;
+    line-height: 1.35;
+    padding-block: 4px;
+    gap: 15px;
+  }
+  .oathSheet .panel .persona .my-seat {
+    font-size: 15px;
+  }
+  .oathSheet .panel .persona h2 {
+    margin-block: 2px;
+    line-height: 1.15;
+    font-size: 20px;
+  }
+  .oathSheet .my-number {
+    width: 32px;
+    font-size: 22px;
+  }
+  .oathSheet .sight {
+    width: 100%;
+    margin-top: 0;
+  }
+  .oathSheet .sight-list li {
+    font-size: 13px;
+  }
+  .oathSheet .sight-list strong {
+    margin-top: 4px;
+  }
+  .oathSheet .panel .knowledge {
+    max-width: none;
+    padding-top: 5px;
+    line-height: 1.4;
+  }
+  .oathSheet .panel .knowledge details {
+    margin-top: 4px;
+  }
+  .oathSheet[data-panel="identity"] .panel .cta {
+    min-width: 0;
+    font-size: 15px;
+    padding-inline: 20px;
+  }
+  .oathSheet[data-panel="identity"] .panel .actions {
+    gap: 10px;
+  }
+  .oathSheet[data-panel="identity"] .panel .blade-call {
+    margin-top: 8px;
   }
 }
 
@@ -565,4 +673,348 @@
   background: radial-gradient(ellipse at 50% 110%, #bf863844, transparent 72%);
   color: #ffdf97;
   border-color: #efbb66;
+}
+/* Separate public ballots from private mission cards. Keep the full privacy
+   overlay and Vant focus management even when the tray sits at the bottom. */
+.court
+  .van-popup.oathPopup:has(
+    [data-panel="vote"],
+    [data-panel="line"],
+    [data-panel="mission"]
+  ) {
+  background: #03162965;
+  backdrop-filter: blur(3px);
+}
+.oathSheet:is(
+  [data-panel="line"],
+  [data-panel="vote"],
+  [data-panel="mission"]
+) {
+  padding: 0;
+  align-items: flex-end;
+}
+.court
+  .nw.oathSheet:is(
+    [data-panel="line"],
+    [data-panel="vote"],
+    [data-panel="mission"]
+  )
+  .panel {
+  --ballot-ink: #163651;
+  --ballot-muted: #496782;
+  --ballot-accent: #235386;
+  width: min(100%, 490px);
+  color: var(--ballot-ink);
+  background: linear-gradient(#f6faff, #ebf2fb);
+  border-radius: 28px 28px 0 0;
+  box-shadow: 0 -6px 32px #041b3329;
+  padding: 14px 0 max(21px, env(safe-area-inset-bottom));
+}
+.court .nw.oathSheet[data-panel="mission"] .panel {
+  --ballot-ink: #fff1d6;
+  --ballot-muted: #ccdfef;
+  --ballot-accent: #ffe3a6;
+  background: radial-gradient(ellipse at 45% 10%, #184365, #071b35 78%);
+  border-top: 1px solid #d6b16c;
+}
+.oathSheet .panel .bar .observer-count {
+  left: 0;
+  right: auto;
+  display: flex;
+  min-width: 45px;
+  justify-content: center;
+  gap: 4px;
+  color: var(--ballot-muted, #fee1a8);
+  font: 600 14px var(--sans);
+}
+.oathSheet .panel .bar .observer-count svg {
+  padding: 0;
+  color: inherit;
+}
+.oathSheet .panel .extend-read {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: #fff3d9;
+  min-height: 40px;
+  padding-inline: 10px;
+  margin-block: -9px;
+  border-radius: 15px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.oathSheet[data-panel="identity"] .panel .phaseTag {
+  max-width: calc(100% - 80px);
+  letter-spacing: 0;
+  align-items: center;
+}
+@container (max-width: 370px) {
+  .court .oathSheet[data-panel="identity"] .panel .phaseTag {
+    font-size: 12px;
+    gap: 2px;
+  }
+  .oathSheet[data-panel="identity"] .phaseTag > svg {
+    display: none;
+  }
+  .oathSheet[data-panel="identity"] .extend-read {
+    padding-inline: 7px;
+  }
+}
+.oathSheet .panel:has(.oathTitle) {
+  &:before,
+  &:after {
+    display: none;
+  }
+  & .bar button {
+    right: 12px;
+    top: -3px;
+  }
+  & .bar .observer-count {
+    left: 13px;
+  }
+  & .bar button svg {
+    color: var(--ballot-muted);
+    background: #7394b61c;
+  }
+  & .content {
+    padding-inline: 4%;
+    color: var(--ballot-ink);
+  }
+  & .phaseTag {
+    min-height: 36px;
+    margin: 0 auto 6px;
+    font: 650 15px var(--sans);
+    letter-spacing: 0.02em;
+    color: var(--ballot-ink);
+  }
+  & h3.oathTitle {
+    font-size: clamp(20px, 5.8cqw, 25px);
+    letter-spacing: 0.03em;
+    color: var(--ballot-ink);
+    margin-bottom: 5px;
+    text-shadow: none;
+  }
+  & :is(.proposal-context, .timer, .small) {
+    color: var(--ballot-muted);
+    font-size: 13px;
+  }
+  & .proposal-context strong {
+    color: #a32e40;
+    display: block;
+  }
+  & .strip {
+    margin: clamp(14px, 2.6svh, 25px) auto 12px;
+    gap: clamp(3px, 2cqw, 15px);
+    justify-content: center;
+  }
+  & .strip b {
+    color: #102e49;
+    background: radial-gradient(circle at 35% 26%, white, #f8ecd8 66%, #e1b676);
+    border-color: #bd8c45;
+    box-shadow:
+      0 2px 5px #0e335029,
+      inset 0 0 0 1px #fff6d6;
+    width: clamp(31px, 9.5cqw, 42px);
+    font:
+      bold 22px Georgia,
+      serif;
+  }
+  & .strip .marked b {
+    background: linear-gradient(#2765a6, #12366b);
+    color: white;
+    box-shadow: 0 0 0 1px #fcd38b;
+  }
+  & .strip p {
+    margin-top: 5px;
+    font-size: 13px;
+    color: var(--ballot-ink);
+  }
+  & .held {
+    font-size: 14px;
+    color: var(--ballot-ink);
+    font-weight: 550;
+    line-height: 1.45;
+  }
+  & .timer {
+    font-size: 12px;
+    margin-top: 10px;
+  }
+  & .actions {
+    margin: 12px auto 0;
+    gap: 16px;
+  }
+  & .actions button {
+    border-radius: 30px;
+    font: 620 15px var(--sans);
+    letter-spacing: 0.015em;
+    padding: 0 18px;
+    min-height: 44px;
+    height: auto;
+    min-width: 0;
+  }
+  & .withdraw {
+    background: none;
+    border: 1px solid #8daaca91;
+    color: var(--ballot-accent);
+  }
+  & .cta {
+    background: linear-gradient(140deg, #20578d, #113457);
+    filter: none;
+    color: white;
+    box-shadow: 0 2px 9px #00274921;
+  }
+  & .cta.decline {
+    background: linear-gradient(140deg, #af3946, #69213a);
+  }
+  & .cta:before,
+  & .cta:after,
+  & .cta span:before,
+  & .cta span:after {
+    content: none;
+  }
+}
+.oathSheet[data-panel="mission"] .panel .actions .cta {
+  background: var(--moon-btn);
+  box-shadow: var(--moon-edge);
+  color: #17334c;
+}
+.oathSheet .panel .options {
+  margin: clamp(13px, 2.2svh, 21px) auto;
+  gap: clamp(12px, 4cqw, 22px);
+}
+.oathSheet .panel .options > :is(button, .sealed-slot) {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  width: min(38cqw, 175px);
+  min-height: clamp(128px, 20svh, 174px);
+  padding: 10px 0;
+  color: #184d88;
+  border-radius: 19px;
+  background: linear-gradient(165deg, #fff, #e9f3fc);
+  box-shadow: 0 4px 12px #123d6210;
+  border: 1px solid #c1d3e5;
+  font: 700 clamp(18px, 5.1cqw, 23px)/1.3 var(--serif);
+  animation: dealIn 0.27s ease-out both;
+}
+.oathSheet .panel .options .no {
+  color: #922e3b;
+  background: linear-gradient(165deg, #fff, #fff1ee);
+  border-color: #e8cdd0;
+}
+.oathSheet .panel .options small {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  letter-spacing: 0;
+  color: inherit;
+  font: 500 13px/1.2 var(--sans);
+}
+.oathSheet .panel .options .relic {
+  width: min(18cqw, 8.7svh, 78px);
+  height: auto;
+  filter: drop-shadow(0 3px 3px #10234233);
+}
+.oathSheet .panel .options .tick {
+  color: inherit;
+  right: 9%;
+  top: 8%;
+}
+.oathSheet .panel .options button.chosen {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+  box-shadow: 0 4px 16px #11334d18;
+}
+.oathSheet .panel .options button:focus-visible {
+  outline: 2px solid var(--ballot-accent);
+  outline-offset: 2px;
+}
+.oathSheet .panel .cards > :is(button, .sealed-slot) {
+  --card: radial-gradient(#26578e, #08254c);
+  background:
+    repeating-linear-gradient(45deg, #ffe6a60a 0 1px, transparent 1px 9px),
+    repeating-linear-gradient(-45deg, #ffe6a60a 0 1px, transparent 1px 9px),
+    var(--card);
+  color: #fff2d5;
+  border: 1px solid #efcc83;
+  border-radius: 14px;
+  width: min(34cqw, 16.8svh, 155px);
+  min-height: 0;
+  aspect-ratio: 0.69;
+  box-shadow:
+    inset 0 0 0 4px #06183066,
+    inset 0 0 0 5px #ecc68896,
+    0 4px 12px #0003;
+}
+.oathSheet .panel .cards .bad {
+  --card: radial-gradient(#9e3844, #420c22);
+}
+.oathSheet .panel .cards .sealed-slot {
+  pointer-events: none;
+}
+.oathSheet .panel .cards .sealed-slot :is(.relic, span) {
+  opacity: 0.53;
+  filter: grayscale(0.8);
+}
+.oathSheet .panel .cards .relic {
+  width: min(15cqw, 7.2svh, 70px);
+}
+.oathSheet .panel .cards button.chosen {
+  outline-offset: 2px;
+  box-shadow:
+    inset 0 0 0 5px #ffe39940,
+    0 0 20px #ffce7555;
+}
+@media (min-width: 730px) {
+  .oathSheet:is(
+    [data-panel="line"],
+    [data-panel="vote"],
+    [data-panel="mission"]
+  ) {
+    align-items: center;
+    padding: 12px 0;
+  }
+  .court
+    .nw.oathSheet:is(
+      [data-panel="line"],
+      [data-panel="vote"],
+      [data-panel="mission"]
+    )
+    .panel {
+    border-radius: 27px;
+  }
+}
+@media (max-height: 690px) {
+  .court .nw.oathSheet .panel:has(.oathTitle) {
+    padding: 8px 0 max(12px, env(safe-area-inset-bottom));
+    & .options {
+      margin: 10px auto;
+    }
+    & .strip {
+      margin: 13px auto 7px;
+    }
+    & .strip b {
+      width: 32px;
+    }
+    & .strip p {
+      margin-top: 2px;
+      font-size: 12px;
+    }
+    & .actions {
+      margin-top: 7px;
+    }
+    & .timer {
+      margin-top: 5px;
+    }
+    & .held {
+      font-size: 13px;
+    }
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .oathSheet[data-panel="identity"] .observer-count {
+    display: none;
+  }
 }

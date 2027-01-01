@@ -260,7 +260,6 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         await Promise.all(
           pages.map(async (p) => {
             await click(p, "查看身份牌");
-            await confirm(p, "轻点翻牌");
             await expect(p.locator(".card b")).not.toBeEmpty();
             if (p === host) {
               await p.getByRole("dialog").getByLabel("关闭").hover();
@@ -413,7 +412,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
           await Promise.all(
             pages.map((p) =>
               expect(p.getByRole("dialog", { name: "组队表决" })).toBeHidden({
-                timeout: 19500,
+                timeout: 28500,
               }),
             ),
           );
@@ -610,7 +609,6 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         const privateActors = await Promise.all(
           pages.map(async (p) => {
             await click(p, "查看身份并确认");
-            await confirm(p, "轻点翻牌");
             await expect(p.locator(".card b")).not.toBeEmpty();
             await expect(
               p

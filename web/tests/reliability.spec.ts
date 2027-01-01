@@ -230,6 +230,10 @@ test("sound settings reflect actual phases and parity", async ({ page }) => {
     Config: { N: 7, Assassin: true },
   });
   await btn("语音主持").tap();
+  const cyber = page.getByRole("switch", { name: "低沉赛博音色" });
+  await expect(cyber).toBeChecked();
+  await cyber.tap();
+  await expect(cyber).not.toBeChecked();
   await expect(btn("表决未通过")).toBeVisible();
   await expect(btn("平票重组")).toHaveCount(0);
   for (const label of ["湖中女神", "双兰换阵", "提前刺杀"])
@@ -240,20 +244,134 @@ test("sound settings reflect actual phases and parity", async ({ page }) => {
     await expect(btn(label)).toBeVisible();
 });
 
-test("a covered identity cannot spend the early decision", async ({ page }) => {
+test("returning or timing out never spends the early assassination decision", async ({
+  page,
+}) => {
   const { btn, actions } = await fixture(page);
+  const identity = page.locator('[data-panel="identity"]');
   await btn("身份").tap();
   await expect(btn("本次不刺杀")).toBeVisible();
-  await btn("盖上").tap();
-  await expect(btn("本次不刺杀")).toHaveCount(0);
-  await expect(btn("确认继续")).toHaveCount(0);
-  await btn("轻点翻牌").tap();
+  await expect(identity).not.toContainText(/盖上|轻点翻牌/);
+  await btn("点按身份牌回到圆桌").tap();
+  await expect(identity).toHaveCount(0);
+  await btn("查看身份并确认").tap();
   await expect(btn("发动提前刺杀")).toBeVisible();
-  await expect(btn("轻点翻牌")).toBeVisible({ timeout: 6800 });
-  await expect(btn("本次不刺杀")).toHaveCount(0);
-  await btn("回到圆桌").tap();
+  await expect(identity).toContainText("5 秒后回到圆桌");
+  await btn("延长阅读至 20 秒").tap();
+  await expect(identity).toContainText("20 秒后回到圆桌");
+  await page.waitForTimeout(5400);
+  await expect(btn("本次不刺杀")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(identity).toHaveCount(0);
+  await btn("查看身份并确认").tap();
+  await expect(btn("本次不刺杀")).toBeVisible();
+  await expect(identity).toHaveCount(0, { timeout: 6500 });
+  await expect(btn("查看身份并确认")).toBeEnabled();
   expect(actions).toEqual([]);
 });
+
+test("deal opens in one tap, returning to the table never acknowledges it", async ({
+  page,
+}) => {
+  const { btn, actions } = await fixture(page, { Phase: "deal", Quest: 1 });
+  await btn("查看身份牌").tap();
+  await expect(btn("确认身份")).toBeVisible();
+  await btn("回到圆桌").tap();
+  await expect(page.locator(".seats")).toBeVisible();
+  await expect(page.locator("[data-private]")).toHaveCount(0);
+  expect(actions).toEqual([]);
+  await btn("查看身份牌").tap();
+  await btn("确认身份").tap();
+  await expect.poll(() => actions.slice()).toEqual(["deal"]);
+});
+
+test("identity presents only server-issued clues and closes before a delayed peek can reveal", async ({
+  page,
+}) => {
+  const { btn, actions } = await fixture(page, {
+    Phase: "propose",
+    Me: 6,
+    Quest: 1,
+  });
+  let reads = 0,
+    release!: () => void;
+  const slow = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/peek", async (route) => {
+    if (++reads === 1) await slow;
+    await route
+      .fulfill({
+        json: {
+          Role: "刺客",
+          Red: true,
+          Assassin: true,
+          Hints: [
+            { Seat: 7, What: "初始红兰" },
+            { Seat: 8, What: "初始队友" },
+          ],
+        },
+      })
+      .catch(() => {});
+  });
+  await btn("身份").tap();
+  await expect(page.locator(".await-identity")).toBeVisible();
+  await btn("回到圆桌").tap();
+  release();
+  await expect(page.locator("[data-panel=identity]")).toHaveCount(0);
+  await btn("身份").tap();
+  await expect(page.locator(".my-seat")).toHaveText("6 号 · 玩家6");
+  await expect(page.locator(".my-number")).toHaveText("6");
+  await expect(page.locator(".persona h2")).toHaveText("刺客");
+  const hints = page.locator(".sight-list li");
+  await expect(hints).toHaveCount(2);
+  await expect(hints.locator("b")).toHaveText(["7", "8"]);
+  await expect(hints).toContainText([/玩家7.*初始红兰/, /玩家8.*初始队友/]);
+  await expect(page.locator(".sight")).not.toContainText(/莫甘娜|忠臣/);
+  await btn("回到圆桌").tap();
+  expect(actions).toEqual([]);
+  expect(reads).toBe(2);
+});
+test("short landscape identity keeps every clue and decision in reach", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 568, height: 320 });
+  const { btn, actions } = await fixture(page, {
+    Me: 6,
+    Leader: 7,
+    Lady: 8,
+    Members: Array.from({ length: 8 }, (_, i) => ({
+      Name: "月下骑" + (i + 1),
+      Online: true,
+      Avatar: i + 1,
+    })),
+  });
+  await page.route("**/api/v1/peek", (r) =>
+    r.fulfill({
+      json: {
+        Role: "刺客",
+        Red: true,
+        Assassin: true,
+        Hints: [
+          { Seat: 7, What: "初始红兰" },
+          { Seat: 8, What: "初始队友" },
+        ],
+      },
+    }),
+  );
+  await btn("身份").tap();
+  await expect(page.locator(".sight-leader")).toBeVisible();
+  await expect(page.locator(".sight-lady")).toBeVisible();
+  for (const selector of [
+    ".persona",
+    ".sight-list",
+    ".blade-call",
+    ".oathSheet .actions",
+  ])
+    await expect(page.locator(selector)).toBeInViewport({ ratio: 1 });
+  await btn("点按身份牌回到圆桌").tap();
+  await expect(page.locator("[data-private]")).toHaveCount(0);
+  expect(actions).toEqual([]);
+});
+
 test("the last proposal reaches a reader without dismissing the ledger", async ({
   page,
 }) => {
@@ -296,6 +414,10 @@ test("one or two legal mission actions have the same public silhouette", async (
     );
     await btn("秘密出牌").tap();
     await expect(page.locator(".cards > *")).toHaveCount(2);
+    await expect(page.locator(".cards > :first-child")).toContainText("成功");
+    await expect(page.locator(".cards > :last-child")).toContainText("失败");
+    await expect(page.locator(".timer")).toContainText("14 秒");
+    await expect(btn("确认出牌")).toBeDisabled();
     await expect(btn("成功")).toHaveCount(Number(Success));
     await expect(btn("失败")).toHaveCount(Number(Fail));
     const metrics = await page
@@ -512,4 +634,54 @@ test("a private reading can be held and covered, only explicit acknowledgement a
   await btn("翻开查验结果").tap();
   await btn("已阅收起").tap();
   await expect.poll(() => actions.slice()).toEqual(["read"]);
+});
+
+test("role filter counts unique roles and falls back from an absent role", async ({
+  page,
+}) => {
+  const { btn } = await fixture(page, {
+    Phase: "propose",
+    Roles: [
+      "梅林",
+      "派西维尔",
+      "蓝兰斯洛特",
+      "忠臣",
+      "忠臣",
+      "刺客",
+      "红兰斯洛特",
+      "莫甘娜",
+    ],
+  });
+  await btn("手册").tap();
+  const entries = page.locator(".roster button");
+  await expect(entries).toHaveCount(10);
+  await entries.last().tap();
+  await expect(page.getByText(/本局未启用/)).toBeVisible();
+  await btn("本局 7 种").tap();
+  await expect(entries).toHaveCount(7);
+  await expect(entries.filter({ hasText: "忠臣" })).toHaveCount(1);
+  await expect(page.getByText(/本局未启用/)).toHaveCount(0);
+  await btn("全部 10 种").tap();
+  await expect(entries).toHaveCount(10);
+});
+test("watcher replacement is public even if both snapshots have the same count", async ({
+  page,
+}) => {
+  const { update, btn } = await fixture(page, {
+    Phase: "vote",
+    Team: [1, 3, 4, 8],
+    WatchEnabled: true,
+    Spectators: [{ Name: "晚星", Online: true }],
+  });
+  await expect(btn("观战名单，1 人")).toBeVisible();
+  await btn("反对").tap();
+  await update({ Spectators: [{ Name: "木木", Online: true }] });
+  await expect(page.locator(".van-toast")).toContainText("木木 加入观战");
+  await btn("观战名单，1 人").tap();
+  await expect(page.getByRole("dialog", { name: "上帝观战" })).toContainText(
+    "木木",
+  );
+  await btn("关闭").tap();
+  await btn("继续表决").tap();
+  await expect(btn("确认投票")).toBeDisabled();
 });

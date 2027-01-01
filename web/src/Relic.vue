@@ -42,7 +42,22 @@ const k = "gold" + useId(),
       stroke-linejoin="round"
       stroke-linecap="round"
     >
-      <g v-if="kind === 'crown'" :fill="g">
+      <g v-if="kind === 'yes' || kind === 'no'">
+        <path d="M9 5H55V61L32 51 9 61Z" :fill="c" />
+        <path
+          d="M13 10V55L32 47 51 55V10M13 14H51M16 18L19 20 22 18M42 18L45 20 48 18"
+          stroke-width=".9"
+        />
+        <rect x="4" y="4" width="56" height="3" rx="1.5" :fill="g" />
+        <circle cx="4" cy="5" r="2" :fill="g" />
+        <circle cx="60" cy="5" r="2" :fill="g" />
+        <path
+          :d="kind === 'yes' ? 'M22 32l7 7 14-15' : 'M24 24l16 16M24 40l16-16'"
+          stroke="#fffae8"
+          stroke-width="3.5"
+        />
+      </g>
+      <g v-else-if="kind === 'crown'" :fill="g">
         <path d="M5 18L19 31L32 9L45 31L59 18L52 46H12Z M12 50H52V54H12Z" />
         <circle cx="32" cy="8" r="3.3" />
         <circle cx="5" cy="17" r="3.2" />
@@ -104,19 +119,7 @@ const k = "gold" + useId(),
         />
         <path d="M12 6V60M10 6V60" stroke-width="2" />
         <path d="M11 0l4 6-4 5-4-5Z" :fill="g" />
-        <path
-          v-if="kind === 'yes'"
-          d="M24 17l5 5L39 13"
-          stroke="#fff4cc"
-          stroke-width="3"
-        />
-        <path
-          v-else-if="kind === 'no'"
-          d="M27 13L36 22M36 13L27 22"
-          stroke="#fff4cc"
-          stroke-width="3"
-        />
-        <path v-else d="M31 10l2 6 6 1-6 1-2 6-2-6-6-1 6-1Z" :fill="g" />
+        <path d="M31 10l2 6 6 1-6 1-2 6-2-6-6-1 6-1Z" :fill="g" />
       </g>
     </g>
   </svg>

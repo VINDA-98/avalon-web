@@ -38,7 +38,7 @@
 }
 /* Both room dialogs and Vant dialogs mounted on body follow the active theme. */
 .van-dialog.van-popup {
-  --van-dialog-has-title-message-text-color: var(--van-text-color-2);
+  --van-dialog-has-title-message-text-color: var(--van-text-color);
   display: flex;
   flex-direction: column;
   max-height: 86vh;

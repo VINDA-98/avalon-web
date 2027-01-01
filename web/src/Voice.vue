@@ -179,6 +179,11 @@ onBeforeUnmount(() => {
       />
     </div>
     <div class="rowline">
+      <span class="row text-[14px]"><AudioLines :size="16" />低沉赛博音色</span>
+      <van-switch aria-label="低沉赛博音色" v-model="sound.cyber" size="21px" />
+    </div>
+    <p class="small">加强低频，加入短回声。下一条播报或试听时生效。</p>
+    <div class="rowline">
       <span class="row text-[14px]"><Feather :size="16" />角色台词</span
       ><van-switch
         aria-label="角色台词"

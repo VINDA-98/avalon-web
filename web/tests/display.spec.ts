@@ -155,14 +155,21 @@ test("all table sizes, long names, private timeouts and late peek replies", asyn
       return img.naturalWidth > 0 && img.naturalHeight > 0;
     }),
   ).toBeTruthy();
-  await expect(page.locator(".card")).toHaveCSS(
-    "background-color",
-    "rgb(11, 36, 68)",
-  );
+  expect(
+    await page
+      .locator(".persona")
+      .evaluate((el) => getComputedStyle(el, "::before").backgroundColor),
+  ).toBe("rgb(11, 36, 68)");
   await expect(page.getByText("初始红方").last()).toBeInViewport({ ratio: 1 });
-  await expect(page.getByText("轻点翻牌")).toBeVisible({ timeout: 6500 });
+  await expect(page.locator(".sight-list li")).toHaveCount(3);
+  await expect(page.locator(".sight-list")).not.toContainText(
+    /刺客|初始红兰|莫甘娜/,
+  );
+  await expect(page.locator("[data-panel=identity]")).toHaveCount(0, {
+    timeout: 11500,
+  });
   await expect(page.getByText("梅林", { exact: true })).toHaveCount(0);
-  await button("轻点翻牌").tap();
+  await button("身份").tap();
   await expect(page.locator(".card b")).toHaveText("梅林");
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(page.locator(".card b")).toHaveCount(0);

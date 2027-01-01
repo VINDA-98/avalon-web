@@ -155,6 +155,15 @@ const tab = ref(0),
   open = ref(-1),
   seat = ref(t.value.Me || 1);
 const tabsEl = ref<HTMLElement>();
+const onlyCurrent = ref(false);
+const present = computed(() =>
+  roles.flatMap(([role], i) => (t.value.Roles?.includes(role) ? [i] : [])),
+);
+function filterRoles(local: boolean) {
+  onlyCurrent.value = local;
+  if (local && !present.value.includes(focus.value))
+    focus.value = present.value[0] ?? 0;
+}
 const guideOrder = computed(() =>
   roles
     .map((_, i) => i)
@@ -411,10 +420,26 @@ function secret() {
           <LockKeyhole :size="15" />我的身份
         </button>
       </div>
-      <p class="small">本局角色优先 · 灰色为未启用角色</p>
+      <div class="tabs" role="group" aria-label="筛选角色">
+        <button
+          :aria-pressed="!onlyCurrent"
+          :class="{ chosen: !onlyCurrent }"
+          @click="filterRoles(false)"
+        >
+          全部 {{ roles.length }} 种
+        </button>
+        <button
+          :aria-pressed="onlyCurrent"
+          :class="{ chosen: onlyCurrent }"
+          :disabled="!present.length"
+          @click="filterRoles(true)"
+        >
+          本局 {{ present.length }} 种
+        </button>
+      </div>
       <div class="roster">
         <button
-          v-for="i in guideOrder"
+          v-for="i in onlyCurrent ? present : guideOrder"
           :key="i"
           :class="{
             absent: !t.Roles?.includes(roles[i][0]),

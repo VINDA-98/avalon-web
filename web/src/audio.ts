@@ -48,6 +48,7 @@ export const sound = reactive({
   enabled: false,
   voice: true,
   effects: true,
+  cyber: true,
   asides: true,
   volume: 92,
   fxVolume: 61,
@@ -71,7 +72,7 @@ try {
     sound.enabled = old.enabled;
     explicit = true;
   }
-  for (const key of ["voice", "effects", "asides"] as const)
+  for (const key of ["voice", "effects", "cyber", "asides"] as const)
     if (typeof old[key] === "boolean") sound[key] = old[key];
   for (const key of ["volume", "fxVolume"] as const)
     if (Number.isFinite(old[key]))
@@ -86,6 +87,7 @@ const preferences = () => {
     enabled: explicit ? preferenceOn : undefined,
     voice: sound.voice,
     effects: sound.effects,
+    cyber: sound.cyber,
     asides: sound.asides,
     volume: sound.volume,
     fxVolume: sound.fxVolume,
@@ -183,6 +185,24 @@ function gains() {
     out.gain.setTargetAtTime(level / 100, ctx.currentTime, 0.006);
   }
 }
+// Colour existing public recordings only. The final channel gains still
+// control both dry and delayed paths, including during a mute or hand-off.
+function timbre(ac: AudioContext, output: GainNode, narration: boolean) {
+  const low = ac.createBiquadFilter();
+  low.type = "lowshelf";
+  low.frequency.value = narration ? 240 : 160;
+  low.gain.value = narration ? 3 : 4;
+  const dry = ac.createGain();
+  dry.gain.value = 0.84;
+  low.connect(dry).connect(output);
+  const echo = ac.createDelay(0.2);
+  echo.delayTime.value = narration ? 0.078 : 0.113;
+  const wet = ac.createGain();
+  wet.gain.value = narration ? 0.105 : 0.175;
+  low.connect(echo).connect(wet).connect(output);
+  return low;
+}
+let colouredVoice: AudioNode | undefined, colouredFx: AudioNode | undefined;
 function context() {
   if (!ctx) {
     const ac = new AudioContext();
@@ -191,6 +211,8 @@ function context() {
     fx = ac.createGain();
     voice.connect(ac.destination);
     fx.connect(ac.destination);
+    colouredVoice = timbre(ac, voice, true);
+    colouredFx = timbre(ac, fx, false);
     gains();
     ac.onstatechange = () => {
       if (ac === ctx) unlocked.value = ac.state === "running";
@@ -341,6 +363,7 @@ function release(leaving = true) {
   if (ctx) void ctx.close().catch(() => {});
   ctx = undefined;
   voice = fx = undefined;
+  colouredVoice = colouredFx = undefined;
   sound.buffering = sound.failure = false;
   sound.percent = 0;
 }
@@ -544,10 +567,13 @@ function schedule(
   at: number,
   offset: number,
   duration: number,
+  rate = 1,
 ) {
   const src = ctx!.createBufferSource();
   src.buffer = b;
-  src.connect(out);
+  src.playbackRate.value = rate;
+  const channel = out === voice ? colouredVoice : colouredFx;
+  src.connect(sound.cyber && channel ? channel : out);
   running.add(src);
   const done = new Promise<void>((resolve) => {
     src.onended = () => {
@@ -652,12 +678,15 @@ async function play(id: string, ticket: number, ritual: boolean) {
       ? extra + length + (length < duration ? 0.055 : gap)
       : 0;
   const offset = 0.03;
+  // Keep subtitles on the same timebase as the slower opening. Never
+  // stretch the packed tallies, whose phrase offsets are sample-accurate.
+  const rate = id === "night" ? 0.91 : 1;
   if (ritual) {
     if (id === "wind")
       later(() => (opening.value = 1), 1000 * (offset + lead + 2.09));
     else {
-      later(() => (opening.value = 3), 1000 * (offset + lead + 2.06));
-      later(() => (opening.value = 4), 1000 * (offset + lead + 4.28));
+      later(() => (opening.value = 3), 1000 * (offset + lead + 2.06 / rate));
+      later(() => (opening.value = 4), 1000 * (offset + lead + 4.28 / rate));
     }
   }
   if (id === "swap" && !sound.sample) swapCue.value = "playing";
@@ -676,7 +705,9 @@ async function play(id: string, ticket: number, ritual: boolean) {
         cursor += seconds;
       }
     } else if (withVoice)
-      tracks.push(schedule(voice, buffer, at + lead, voiceAt, voiceLength));
+      tracks.push(
+        schedule(voice, buffer, at + lead, voiceAt, voiceLength, rate),
+      );
   }
   if (playing && tracks.length && ready) playing.status = "播放中";
   // A timer can run ahead of the audio device on a busy phone. Only silent
@@ -684,7 +715,7 @@ async function play(id: string, ticket: number, ritual: boolean) {
   if (ritual && !withVoice)
     tracks.push(
       new Promise((resolve) =>
-        later(() => resolve(), 1000 * (offset + lead + voiceLength)),
+        later(() => resolve(), 1000 * (offset + lead + voiceLength / rate)),
       ),
     );
   await Promise.all(tracks);

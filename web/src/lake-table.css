@@ -1,0 +1,459 @@
+/* Only the public play surface changes. The lobby, reveal, private panels
+   and the user's existing moonlit table keep their own contrast rules. */
+.world.lakeside {
+  --porcelain: radial-gradient(
+    circle at 35% 22%,
+    #fffefa,
+    #f9ebd3 62%,
+    #deb777
+  );
+  --sapphire: radial-gradient(circle at 35% 20%, #4279c2, #143872 65%, #091e48);
+  --ink-lake: #102e4b;
+  --edge: #bb8a49;
+}
+.world.lakeside .land {
+  background:
+    linear-gradient(
+      180deg,
+      #fff4d957,
+      transparent 29%,
+      #021e3308 52%,
+      #031d33a1 85%,
+      #04253a40
+    ),
+    #194358 url("./lake.webp") center/100% 100%;
+  filter: none;
+}
+.lakeside .rim,
+.lakeside .dust,
+.lakeside .land:after {
+  display: none;
+}
+.lakeside header,
+.lakeside header :is(svg, b, button),
+.lakeside .brand span {
+  color: var(--ink-lake);
+  text-shadow: none;
+}
+.lakeside header button {
+  font-weight: 650;
+}
+.lakeside .rail .lake-score {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-lake);
+  font: 650 13px var(--sans);
+  letter-spacing: 0.02em;
+  margin-bottom: 9px;
+  gap: 5px;
+}
+.lake-score span:not(.task-counter) {
+  padding: 3px 8px;
+  color: #fffaee;
+  border: 1px solid #f5d291;
+  border-radius: 7px;
+  background: var(--sapphire);
+  box-shadow: 0 2px 6px #001b3a30;
+}
+.lake-score span:last-child {
+  background: linear-gradient(130deg, #b83a44, #792239);
+}
+.lakeside .board h1 {
+  color: var(--ink-lake);
+  font-weight: 850;
+  text-shadow: 0 1px 10px #ffefd6;
+  letter-spacing: 0.065em;
+}
+.lakeside .board h1:before,
+.lakeside .board h1:after {
+  display: none;
+}
+.lakeside .track {
+  padding: 6px 8px;
+  border-radius: 45px;
+  border: 1px solid #fff8edcf;
+  background: linear-gradient(130deg, #fff8ebf2, #f7f3e5d6);
+  box-shadow:
+    inset 0 0 0 1px #ffffff35,
+    0 3px 10px #12385119;
+  backdrop-filter: blur(9px);
+  margin: 0 auto 10px;
+}
+.lakeside .track:before {
+  top: 19px;
+}
+.lakeside .track button {
+  gap: 3px;
+}
+.lakeside .track b {
+  width: 26px;
+  height: 26px;
+  background: var(--porcelain);
+  color: var(--ink-lake);
+  border-color: #bf8a42;
+  font-weight: 700;
+}
+.lakeside .track small,
+.lakeside .track em {
+  color: var(--ink-lake);
+  font-weight: 600;
+}
+.lakeside .track em {
+  color: #784a15;
+}
+.lakeside .track .蓝 b {
+  color: #155790;
+}
+.lakeside .track .红 b {
+  color: #9e3541;
+}
+.lakeside .track .now b {
+  color: white;
+  background: var(--sapphire);
+  box-shadow:
+    0 0 0 1.5px #ffe7a2,
+    0 0 0 2.5px #94601d;
+}
+.lakeside .board .phaseHelp {
+  color: var(--ink-lake);
+  background: #fff6e7b8;
+  border-radius: 16px;
+  padding: 2px 10px;
+  font-weight: 590;
+  letter-spacing: 0;
+  font-size: 13px;
+  max-width: 96%;
+  text-wrap: balance;
+}
+.lakeside .orbit .wheel {
+  inset: 4%;
+  background: none;
+  box-shadow: none;
+}
+.lakeside .orbit .wheel:before {
+  opacity: 1;
+  mask-image: none;
+  filter: drop-shadow(0 5px 9px #00162870);
+  background: var(--dial) no-repeat center/contain;
+}
+.lakeside .wheel + .dial {
+  display: none;
+}
+.lakeside .orbit-seat .token {
+  color: var(--ink-lake);
+  background: var(--porcelain);
+  border: 1px solid #ffe6ae;
+  font:
+    800 clamp(23px, 8cqw, 38px) Baskerville,
+    Georgia,
+    serif;
+  box-shadow:
+    0 0 0 1.5px #9b672a,
+    0 0 0 2.5px #fee4a9,
+    0 3px 8px #00142599,
+    inset 0 0 0 1px #a4662c66;
+}
+.lakeside .orbit-seat.picked .token {
+  color: white;
+  background: var(--sapphire);
+  box-shadow:
+    0 0 0 2px #ffde94,
+    0 0 16px #ffcf7760,
+    0 4px 8px #0216287a;
+}
+.lakeside .orbit-seat .token:before {
+  content: "";
+  position: absolute;
+  inset: 7%;
+  border-radius: 50%;
+  border: 1px dotted #ae8c5a55;
+}
+.lakeside .orbit-seat .chief {
+  width: 76%;
+  height: auto;
+  filter: drop-shadow(0 2px 2px #59371880);
+}
+.lakeside .orbit-seat .lotus {
+  border-radius: 50%;
+  background: #103550;
+  border: 1px solid #ffdea4;
+  padding: 1px;
+}
+.lakeside .orbit-seat .who {
+  text-shadow:
+    0 1px 3px #021225,
+    0 1px 5px #021225;
+  font-weight: 620;
+}
+.lakeside .kill .picked .token {
+  background: linear-gradient(135deg, #bc3747, #4b1129);
+}
+.lakeside .board .heart small {
+  color: #ffebc5;
+}
+.world .heart .captain-note {
+  display: block;
+  font: 750 clamp(16px, 5.4cqw, 25px)/1.2 var(--serif);
+  letter-spacing: 0.06em;
+}
+.lakeside .board .cta {
+  min-width: 110px;
+  min-height: 44px;
+  height: auto;
+  padding: 0 18px;
+  letter-spacing: 0.02em;
+  font: 660 15px var(--sans);
+  border-radius: 28px;
+  color: #152e44;
+  background: var(--moon-btn);
+  box-shadow: var(--moon-edge);
+  filter: none;
+}
+.lakeside .board .cta:before,
+.lakeside .board .cta:after,
+.lakeside .board .cta span:before,
+.lakeside .board .cta span:after {
+  display: none;
+}
+.lakeside .board .cta > svg {
+  position: static;
+}
+.lakeside .board .cta:has(> svg) {
+  display: inline-flex;
+  align-items: center;
+}
+.lakeside.p-kill .board .cta {
+  background: linear-gradient(135deg, #a72f47, #6b1c36);
+  color: #fff0d4;
+  box-shadow: inset 0 0 0 1px #f1c677;
+}
+.lakeside .board .textaction {
+  color: #fff3d6;
+}
+.lakeside .board .helper,
+.lakeside footer {
+  color: #fff5dc;
+  text-shadow: 0 1px 3px #02152b;
+}
+.lakeside .board .helper {
+  font-weight: 600;
+}
+@media (max-height: 700px) {
+  .lakeside .rail .lake-score {
+    margin-bottom: 3px;
+    font-size: 12px;
+  }
+  .lakeside .track {
+    padding: 3px;
+    margin-bottom: 4px;
+  }
+  .lakeside .track:before {
+    top: 16px;
+  }
+  .lakeside .board .phaseHelp {
+    font-size: 12px;
+  }
+  .lakeside .board .orbit {
+    margin-top: 20px;
+  }
+}
+@media (min-aspect-ratio: 4/5) {
+  .world.lakeside .land {
+    background-size: cover;
+    background-position: center 35%;
+  }
+  .lakeside .rail .lake-score,
+  .lakeside header {
+    color: var(--ink-lake);
+    text-shadow: 0 1px 5px #fff9e4;
+  }
+  .lakeside .board h1 {
+    text-shadow:
+      0 1px 7px #fff7e2,
+      0 0 22px #fff;
+  }
+}
+
+.lakeside .orbit-seat .token {
+  text-shadow: none;
+}
+.lakeside .orbit .captain:not(.picked) .token {
+  color: var(--ink-lake);
+  box-shadow:
+    0 0 0 2px #ffe197,
+    0 0 20px #f3ad4cc9,
+    inset 0 0 0 1px #a4662c66;
+}
+.lakeside .wheel[data-loaded="false"] {
+  background: radial-gradient(#092745, #001631 74%);
+  border: 2px double #f0c37c;
+}
+.lakeside .orbit .wheel[data-loaded="false"]:before {
+  opacity: 0;
+}
+.lakeside .wheel[data-loaded="false"] + .dial {
+  display: block;
+}
+.lakeside .heart .captain-note {
+  font-size: clamp(16px, 5cqw, 25px);
+}
+.lakeside .board .sub {
+  margin-inline: auto;
+}
+.lakeside .board .heart {
+  gap: 4px;
+}
+.lakeside .board .heart .relic {
+  width: 11cqw;
+  height: 11cqw;
+}
+.lakeside .board .orbit .captain-note + strong {
+  font-size: clamp(16px, 5cqw, 26px);
+}
+.lakeside .orbit .heart small {
+  font-size: clamp(11px, 3.5cqw, 16px);
+}
+@media (max-width: 760px) and (min-height: 746px) {
+  .world.lakeside {
+    --head: clamp(52px, 6.7svh, 70px);
+  }
+  .lakeside .board .orbit {
+    margin-block: clamp(26px, 3.1svh, 40px) clamp(24px, 3svh, 34px);
+  }
+}
+@media (max-height: 745px) and (max-width: 760px) {
+  .lakeside .board .orbit {
+    width: min(88vw, 45svh);
+  }
+  .world.lakeside .track {
+    margin-bottom: 3px;
+    padding-block: 3px;
+  }
+  .lakeside .rail .lake-score {
+    margin-block: 0 2px;
+  }
+  .lakeside .rail .lake-score span {
+    padding: 1px 7px;
+  }
+  .lakeside .board .phaseHelp {
+    margin-block: 3px;
+    padding-block: 1px;
+  }
+  .lakeside .board .orbit .heart {
+    gap: 2px;
+  }
+  .lakeside .board .heart .relic {
+    height: 8cqw;
+  }
+}
+@media (max-height: 610px) and (max-width: 760px) {
+  .world.lakeside .board .orbit {
+    margin-block: 18px 20px;
+    width: min(88vw, 42svh);
+  }
+  .world.lakeside .rail .lake-score {
+    font-size: 11px;
+  }
+  .world.lakeside .board .track button {
+    gap: 1px;
+  }
+  .world.lakeside .track small {
+    line-height: 1.2;
+  }
+  .world.lakeside .board .cta {
+    margin: 0;
+  }
+  .world.lakeside .board .helper {
+    margin: 3px 0;
+  }
+}
+.scene-night .moon {
+  position: relative;
+  isolation: isolate;
+  outline: 1px solid #ffdf958f;
+  outline-offset: 10px;
+}
+.scene-night .eclipse {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #ffe6a6;
+}
+.scene-night .eclipse:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, #103859, #04162f 82%);
+  transform: translate(-18%, -8%);
+  animation: moon-crossing 8.4s ease-in-out both;
+}
+.scene-night .lake-rings {
+  position: absolute;
+  left: -18%;
+  width: 136%;
+  height: 15%;
+  top: 110%;
+  border: 1px solid #b1f5f89c;
+  border-radius: 50%;
+  box-shadow:
+    0 0 17px #78ebff54,
+    inset 0 0 13px #78ebff54;
+  animation: water-ring 3.1s infinite ease-out;
+}
+.scene-night .lake-rings:before {
+  content: "";
+  position: absolute;
+  inset: 19%;
+  border: inherit;
+  border-radius: 50%;
+}
+@keyframes moon-crossing {
+  from {
+    transform: translate(-100%, -45%);
+  }
+  to {
+    transform: translate(-18%, -8%);
+  }
+}
+@keyframes water-ring {
+  0% {
+    opacity: 0.13;
+    scale: 0.4;
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.3;
+  }
+}
+.world.still .moon *,
+.world.still .moon *:before {
+  animation: none;
+}
+
+@media (max-height: 745px) and (max-width: 760px) and (orientation: portrait) {
+  .world.lakeside .lake-score {
+    position: absolute;
+    top: 14px;
+    left: 58px;
+    gap: 3px;
+    margin: 0;
+  }
+  .world.lakeside .lake-score .task-counter {
+    display: none;
+  }
+  .world.lakeside .lake-score span:not(.task-counter) {
+    font-size: 12px;
+    padding: 1px 5px;
+  }
+}
+@media (min-width: 761px) and (max-aspect-ratio: 1/1) {
+  .world.lakeside .board .orbit {
+    margin-block: 30px 36px;
+  }
+}

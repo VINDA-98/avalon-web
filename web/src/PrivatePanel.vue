@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { usePrivateCover } from "./privacy";
 import Portrait from "./Portrait.vue";
+import Piece from "./Piece.vue";
 import { computed, ref, watch, onUnmounted } from "vue";
 import {
   Check,
@@ -14,6 +15,10 @@ import {
   table,
   panel,
   privateCard as card,
+  identitySeconds,
+  extendedIdentitySeconds,
+  voteSeconds,
+  missionSeconds,
   draft,
   act,
   peek,
@@ -43,9 +48,13 @@ const lead = computed(() => t.value.Leader);
 const names = computed(() => ["", ...t.value.Members.map((m) => m.Name)]);
 const need = computed(() => t.value.Sizes[t.value.Quest - 1]);
 const choice = ref(""),
-  counter = ref(15),
+  counter = ref(0),
   readHold = ref(false);
 const mission = computed(() => panel.value === "mission");
+const identity = computed(() => panel.value === "identity");
+const decision = computed(
+  () => !t.value.Done && (now.value === "deal" || now.value === "early"),
+);
 const namesOfChoice: Record<string, string> = {
   yes: "赞成",
   no: "反对",
@@ -58,14 +67,22 @@ const submitText: Record<string, string> = {
   ok: "提交成功牌",
   bad: "提交失败牌",
 };
-const options = computed(() =>
-  mission.value
-    ? [
-        ...(card.value?.Success ? ["ok"] : []),
-        ...(card.value?.Fail ? ["bad"] : []),
-      ]
-    : ["yes", "no"],
-);
+// Fixed positions keep a forced failure from replacing the success button.
+const slots = computed(() => (mission.value ? ["ok", "bad"] : ["yes", "no"]));
+function legal(v: string) {
+  if (!slots.value.includes(v)) return false;
+  if (!mission.value) return true;
+  return !!(v === "ok" ? card.value?.Success : card.value?.Fail);
+}
+const hint = computed(() => {
+  if (!mission.value)
+    return choice.value
+      ? "已选「" + namesOfChoice[choice.value] + "」，确认前可以改选"
+      : "只表决这支队伍，收齐后公开票向";
+  if (card.value?.Success && card.value.Fail) return "当前红方 · 两张任选一张";
+  if (card.value?.Fail) return "当前红兰 · 只能出失败牌";
+  return "当前蓝方 · 只能出成功牌";
+});
 const idx = computed(() => roles.findIndex((r) => r[0] === card.value?.Role));
 const mine = computed(() => roleGuide(t.value.Config, idx.value));
 const twin = computed(() => card.value?.Role.endsWith("兰斯洛特"));
@@ -99,6 +116,8 @@ function restart(seconds: number) {
     counter.value = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
     if (counter.value === 0) {
       clearInterval(clock);
+      // The client owns the identity timeout, including when the view unmounts.
+      if (identity.value) return;
       if (mission.value || panel.value === "vote") hide();
       else shield();
     }
@@ -108,7 +127,9 @@ watch(
   card,
   (c) => {
     if (c) {
-      restart(mission.value ? 15 : 5);
+      restart(
+        identity.value ? identitySeconds : mission.value ? missionSeconds : 5,
+      );
     } else {
       choice.value = "";
       readHold.value = false;
@@ -118,7 +139,12 @@ watch(
   },
   { immediate: true },
 );
-if (panel.value === "vote") restart(15);
+if (panel.value === "vote") restart(voteSeconds);
+function extendReading() {
+  if (!identity.value || !card.value) return;
+  holdCard(extendedIdentitySeconds * 1000);
+  restart(extendedIdentitySeconds);
+}
 onUnmounted(() => clearInterval(clock));
 function hold(e: PointerEvent) {
   if (!card.value || !e.isPrimary) return;
@@ -133,17 +159,13 @@ function release() {
   restart(counter.value);
 }
 function select(v: string) {
-  if (!canChoose.value || !options.value.includes(v)) return;
+  if (!canChoose.value || !legal(v)) return;
   choice.value = v;
-  restart(15);
-  if (mission.value) holdCard(15500);
+  restart(mission.value ? missionSeconds : voteSeconds);
+  if (mission.value) holdCard(missionSeconds * 1000);
 }
 async function submit() {
-  if (
-    !available.value ||
-    !options.value.includes(choice.value) ||
-    panel.value !== now.value
-  )
+  if (!available.value || !legal(choice.value) || panel.value !== now.value)
     return;
   submitting.value = true;
   try {
@@ -174,8 +196,8 @@ function endPeek() {
         panel === "line"
           ? "仅队长 · 核对出征名单"
           : mission
-            ? "仅出征队员 · 匿名任务牌"
-            : "全员参与 · 组队票"
+            ? "仅出征队员 · 只公布合计"
+            : "全员表决 · 每人一票"
       }}
     </div>
     <h3 class="centered oathTitle">
@@ -188,7 +210,7 @@ function endPeek() {
       }}
     </h3>
     <p class="proposal-context centered">
-      任务{{ zh[t.Quest] }} · {{ lead }} 号队长 ·
+      任务{{ zh[t.Quest] }} · {{ lead }} 号队长 {{ names[lead] }} ·
       {{
         panel === "line"
           ? "第 " + (t.Rejected + 1) + " 次提案"
@@ -235,39 +257,48 @@ function endPeek() {
     </template>
     <template v-else>
       <div class="options" :class="{ cards: mission }">
-        <button
-          v-for="v in options"
-          :aria-label="namesOfChoice[v]"
-          :class="[mission ? 'sealed-choice' : v, { chosen: choice === v }]"
-          :disabled="!canChoose"
-          @click="select(v)"
-          :aria-pressed="choice === v"
-        >
-          <Relic :kind="v" :size="67" /><span>{{ namesOfChoice[v] }}</span
-          ><small aria-hidden="true">{{ choice === v ? "已选定" : "　" }}</small
-          ><Check
-            class="tick"
-            v-if="choice === v"
-            :size="18"
-            :stroke-width="3"
-          />
-        </button>
-        <span
-          v-if="mission && options.length === 1"
-          aria-hidden="true"
-          class="sealed-slot"
-          ><Relic kind="mask" :size="67" /><span>封存</span
-          ><small>　</small></span
-        >
+        <template v-for="v in slots" :key="v">
+          <component
+            :is="legal(v) ? 'button' : 'span'"
+            :class="[v, { 'sealed-slot': !legal(v), chosen: choice === v }]"
+            :aria-label="legal(v) ? namesOfChoice[v] : undefined"
+            :aria-hidden="!legal(v) || undefined"
+            :disabled="!canChoose || !legal(v)"
+            :aria-pressed="legal(v) ? choice === v : undefined"
+            @click="select(v)"
+          >
+            <Relic :kind="v === 'bad' ? 'blade' : v" :size="67" />
+            <span>{{ namesOfChoice[v] }}</span>
+            <small v-if="!legal(v)"><LockKeyhole :size="14" />不可出</small>
+            <small v-else-if="!mission">{{
+              v === "yes" ? "派这队出征" : "换队长重组"
+            }}</small>
+            <small v-else>{{ choice === v ? "已选定" : "　" }}</small>
+            <Check
+              v-if="choice === v"
+              class="tick"
+              :size="18"
+              :stroke-width="3"
+            />
+          </component>
+        </template>
       </div>
-      <p class="centered held">
-        {{ me }} 号 ·
-        {{ mission ? "依当前阵营出牌，永不公开个人出牌" : "收齐后公开票向" }}
+      <p
+        class="centered held"
+        aria-live="polite"
+        :data-private="mission ? '' : undefined"
+      >
+        {{ hint }}
       </p>
       <div class="actions">
         <button class="withdraw" @click="hide">
           稍后再{{ panel === "vote" ? "投" : "出" }}</button
-        ><button class="cta" :disabled="!choice || !available" @click="submit">
+        ><button
+          class="cta"
+          :class="{ decline: choice === 'no' }"
+          :disabled="!choice || !available"
+          @click="submit"
+        >
           <span>{{
             choice
               ? submitText[choice]
@@ -283,86 +314,141 @@ function endPeek() {
     </template>
   </template>
 
-  <template v-if="panel === 'identity' || panel === 'read'">
+  <template v-if="identity || panel === 'read'">
     <div class="phaseTag">
       <EyeOff :size="16" />仅你可见 ·
       {{
-        card
-          ? readHold
-            ? "松开后继续计时"
-            : counter + " 秒后盖上 · 按住说明暂停"
-          : "请避开旁人视线"
+        !card
+          ? "请避开旁人视线"
+          : identity
+            ? counter + " 秒后回到圆桌"
+            : readHold
+              ? "松开后继续计时"
+              : counter + " 秒后盖上 · 按住说明暂停"
       }}
-    </div>
-    <template v-if="!card"
-      ><button class="cardBack centerCard" @click="peek(panel)">
-        <div class="constellation">
-          <Ornament kind="dial" /><Relic
-            :kind="panel === 'identity' ? 'mask' : 'lady'"
-            :size="72"
-          />
-        </div>
-        <span>{{ panel === "identity" ? "轻点翻牌" : "翻开查验结果" }}</span>
+      <button
+        v-if="identity && card"
+        class="extend-read"
+        :aria-label="'延长阅读至 ' + extendedIdentitySeconds + ' 秒'"
+        @click="extendReading"
+      >
+        延长
       </button>
-      <p class="small centered">翻开 5 秒后自动盖上，可重复查看。</p></template
-    >
-    <template v-else-if="panel === 'identity'">
+    </div>
+    <div v-if="identity && !card" class="await-identity" role="status">
+      <Relic kind="mask" :size="56" />
+      正在查看身份…
+    </div>
+    <template v-else-if="!card">
+      <button class="cardBack centerCard" @click="peek('read')">
+        <div class="constellation">
+          <Ornament kind="dial" /><Relic kind="lady" :size="72" />
+        </div>
+        <span>翻开查验结果</span>
+      </button>
+      <p class="small centered">翻开 5 秒后自动盖上，可重复查看。</p>
+    </template>
+    <template v-else-if="identity">
       <article class="persona card" data-private>
-        <Portrait :index="idx" />
-        <div>
-          <span class="state" :class="{ loss: card.Red }"
-            >当前{{ card.Red ? "红" : "蓝" }}方</span
-          >
+        <div class="self-portrait">
+          <Portrait :index="idx" />
+          <strong class="my-number" aria-hidden="true">{{ me }}</strong>
+        </div>
+        <div class="self-info">
+          <p class="my-seat">{{ me }} 号 · {{ names[me] }}</p>
           <h2>
             <b>{{ card.Role }}</b>
           </h2>
+          <span class="state" :class="{ loss: card.Red }">
+            当前{{ card.Red ? "红" : "蓝" }}方
+          </span>
+          <span
+            v-if="card.Assassin && card.Role !== '刺客'"
+            class="blade-owner"
+          >
+            · 兼任刺客
+          </span>
           <p v-if="twin">
             初始{{ card.Role.slice(0, 1) }}方 · 已换阵
             {{ t.Plan?.slice(0, t.Quest).filter(Boolean).length || 0 }} 次
           </p>
-          <p>
-            {{ me }} 号<template v-if="t.Config.Lady">
-              · {{ card.Held ? "持有过女神" : "未持有过女神" }}</template
-            >
+          <p v-if="t.Config.Lady">
+            {{
+              t.Lady === me
+                ? "持有湖中女神"
+                : card.Held
+                  ? "曾持有湖中女神"
+                  : "未持有过女神"
+            }}
           </p>
         </div>
+        <button
+          class="face-return"
+          aria-label="点按身份牌回到圆桌"
+          @click="hide"
+        />
       </article>
-      <button
-        v-if="now === 'early' && card.Assassin && !t.Done"
-        class="cta danger blade-call"
-        @click="show('earlyConfirm')"
-      >
-        <span><Relic kind="blade" :size="26" />发动提前刺杀</span>
-      </button>
-      <div
-        class="darkBox"
-        data-private
-        @pointerdown="hold"
-        @pointerup="release"
-        @pointercancel="release"
-        @lostpointercapture="release"
-        @contextmenu.prevent
-      >
-        <b>开局所见</b>
-        <p v-if="!card.Hints?.length">只知道自己的身份</p>
-        <p v-for="h in card.Hints" :key="h.Seat">
-          {{ label(h.Seat) }}　<span>{{ h.What }}</span>
-        </p>
-        <b>我的能力</b>
+      <section class="sight" data-private aria-label="开局所见">
+        <h3>开局所见</h3>
+        <ul v-if="card.Hints?.length" class="sight-list">
+          <li v-for="h in card.Hints" :key="h.Seat">
+            <Piece
+              :n="h.Seat"
+              size="var(--sight-size, clamp(38px, 12cqw, 54px))"
+              aria-hidden="true"
+            >
+              <Relic
+                v-if="h.Seat === lead"
+                kind="crown"
+                class="sight-leader"
+                :size="21"
+              />
+              <Relic
+                v-if="h.Seat === t.Lady"
+                kind="lady"
+                class="sight-lady"
+                :size="19"
+              />
+            </Piece>
+            <strong
+              ><span class="sr-only">{{ h.Seat }} 号 · </span>{{ names[h.Seat]
+              }}<span v-if="h.Seat === lead" class="sr-only"> · 队长</span
+              ><span v-if="h.Seat === t.Lady" class="sr-only">
+                · 持有湖中女神</span
+              ></strong
+            >
+            <span
+              class="sight-kind"
+              :class="{ known: h.What === '初始红兰' || h.What === '初始红方' }"
+              >{{ h.What }}</span
+            >
+          </li>
+        </ul>
+        <p v-else>只知道自己的身份</p>
+      </section>
+      <div class="darkBox knowledge" data-private>
         <p>{{ mine?.[1] }}</p>
         <p v-if="twin">
           {{ card.Red ? "本轮只能出失败牌" : "本轮只能出成功牌" }}
+        </p>
+        <p v-for="r in card.Checks" :key="r.Quest">
+          任务{{ zh[r.Quest] }}后 · {{ label(r.To) }} 当时为{{
+            r.Red ? "红" : "蓝"
+          }}方
         </p>
         <details>
           <summary>本轮建议</summary>
           <p>{{ mine?.[2] }}</p>
         </details>
-        <p v-for="r in card.Checks" :key="r.Quest">
-          任务{{ zh[r.Quest] }}后 · {{ r.To }} 号当时为{{
-            r.Red ? "红" : "蓝"
-          }}方
-        </p>
       </div>
+      <button
+        v-if="now === 'early' && card.Assassin && !t.Done"
+        class="cta danger blade-call"
+        data-private
+        @click="show('earlyConfirm')"
+      >
+        <span><Relic kind="blade" :size="26" />发动提前刺杀</span>
+      </button>
     </template>
     <article
       v-else-if="check"
@@ -385,9 +471,12 @@ function endPeek() {
     >
       本次不出手，仍保留终局刺杀。
     </p>
-    <div v-if="card" class="actions">
-      <button class="withdraw" @click="shield">盖上</button
-      ><button
+    <div v-if="card" class="actions" :data-private="identity ? '' : undefined">
+      <button v-if="!identity" class="withdraw" @click="shield">盖上</button>
+      <button v-else-if="decision" class="withdraw" @click="hide">
+        回到圆桌
+      </button>
+      <button
         class="cta"
         :disabled="settling || busy || !connected"
         @click="endPeek"
@@ -396,9 +485,9 @@ function endPeek() {
           {{
             panel === "read"
               ? "已阅收起"
-              : now === "deal" && !t.Done
+              : now === "deal" && decision
                 ? "确认身份"
-                : now === "early" && !t.Done
+                : now === "early" && decision
                   ? card.Assassin
                     ? "本次不刺杀"
                     : "确认继续"
@@ -446,11 +535,7 @@ function endPeek() {
       }}
     </p>
     <div class="actions">
-      <button
-        class="withdraw"
-        @click="panel === 'earlyConfirm' ? show('identity') : hide()"
-      >
-        取消</button
+      <button class="withdraw" @click="hide">取消</button
       ><button
         v-if="panel === 'confirmLady'"
         class="cta"

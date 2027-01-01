@@ -16,7 +16,7 @@ import "vant/es/popup/style/index.mjs";
 import "vant/es/progress/style/index.mjs";
 import "vant/es/switch/style/index.mjs";
 import { computed, ref, shallowRef, watch, nextTick, onUnmounted } from "vue";
-import { X, ChevronLeft, WifiOff } from "lucide-vue-next";
+import { X, Eye, ChevronLeft, WifiOff } from "lucide-vue-next";
 import "./night.css";
 import "./oaths.css";
 import { delayed } from "./lazy";
@@ -498,6 +498,19 @@ watch(
               >
                 {{ title[panel] }}
               </h2>
+              <button
+                v-if="
+                  t &&
+                  (panel === 'vote' ||
+                    panel === 'mission' ||
+                    panel === 'identity')
+                "
+                class="observer-count"
+                :aria-label="'观战名单，' + (t.Spectators?.length || 0) + ' 人'"
+                @click="show('spectators')"
+              >
+                <Eye :size="17" />{{ t.Spectators?.length || 0 }}
+              </button>
               <button aria-label="关闭" @click="dismiss">
                 <X :size="19" />
               </button>

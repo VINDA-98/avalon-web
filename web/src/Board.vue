@@ -8,6 +8,7 @@ import {
   sync,
   act,
   peek as privateView,
+  privateCard,
   toast,
   show,
   busy,
@@ -21,7 +22,8 @@ import {
   panel,
   name as label,
 } from "./client";
-import { draw, less, haptic, supportsHaptic } from "./ux";
+import "./lake-table.css";
+import { draw, less, lakeTable, haptic, supportsHaptic } from "./ux";
 import {
   publicBoard,
   recap,
@@ -459,7 +461,11 @@ const helper = computed(() => {
     case "propose":
       if (r.Rejected === 4) return "最后一次提案 · 再次否决，红方获胜";
       return picking.value
-        ? "点座号选人，再点取消 · 选满后核对名单"
+        ? picks.value.length
+          ? "已选 " +
+            list([...picks.value].sort((a, b) => a - b)) +
+            " · 再点可取消"
+          : "点座号选人，提交后全桌另行投票"
         : r.Rejected
           ? "第 " +
             (r.Rejected + 1) +
@@ -634,8 +640,19 @@ const icon = computed(
       }) as Record<string, string>
     )[k.value] || "mask",
 );
+// Returning from a first look must not re-open the ritual or confirm a deal.
+const viewedDeal = ref<number>();
+watch(privateCard, (card) => {
+  if (card && panel.value === "identity" && t.value.Phase === "deal")
+    viewedDeal.value = t.value.Game;
+});
 const ritual = computed(
-  () => !guest.value && !blocked.value && k.value === "deal" && !waiting.value,
+  () =>
+    !guest.value &&
+    !blocked.value &&
+    k.value === "deal" &&
+    !waiting.value &&
+    viewedDeal.value !== t.value.Game,
 );
 function confirmPick() {
   if (!picking.value || picks.value.length !== capacity.value) return;
@@ -805,6 +822,10 @@ watch(
         still: less,
         dense: seats >= 9,
         private: ritual,
+        lakeside:
+          lakeTable &&
+          !ritual &&
+          ['propose', 'vote', 'ballot', 'mission', 'lady', 'kill'].includes(k),
         'scene-result': finished,
       },
     ]"
@@ -890,7 +911,7 @@ watch(
                     (t.Spectators?.length || 0) +
                     "/" +
                     limits.Watchers
-                  : "观战关闭"
+                  : "观战 0 人"
               }}
             </button>
           </div>
@@ -902,8 +923,12 @@ watch(
               )
             "
           >
-            <div class="eyebrow moon-only">
-              任务 {{ q }} / 5 · 蓝 {{ s.blue }} 红 {{ s.red }}
+            <div
+              class="eyebrow"
+              :class="lakeTable ? 'lake-score' : 'moon-only'"
+            >
+              <span class="task-counter">任务 {{ q }} / 5</span
+              ><span>蓝 {{ s.blue }}</span> <span>红 {{ s.red }}</span>
             </div>
             <div class="track">
               <button
@@ -937,7 +962,7 @@ watch(
                     v-if="resultAt(i + 1) !== undefined"
                     :is="resultAt(i + 1) ? Check : X"
                   /><template v-else>{{
-                    ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ"][i]
+                    lakeTable ? i + 1 : ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ"][i]
                   }}</template></b
                 ><small>{{ cnt }} 人 <em v-if="s.plan[i]">换阵</em></small>
               </button>
@@ -1016,8 +1041,8 @@ watch(
             >
             <template v-else-if="guest">只读观战 · {{ heading }}</template>
             <template v-else-if="k === 'propose' || k === 'vote'"
-              >{{ lead }} 号队长 · 选 {{ need }} 人出征 · 第
-              {{ attempt }} 次提案</template
+              >{{ lead }} 号队长 {{ t.Members[lead - 1]?.Name }} · 选
+              {{ need }} 人出征 · 第 {{ attempt }} 次提案</template
             >
             <template v-else-if="k === 'kill'"
               >{{ t.Assailant }} 号执行 · 刺中梅林，红方获胜</template
@@ -1026,7 +1051,10 @@ watch(
               >{{ holder }} 号持有女神 · 查验一人的当前阵营</template
             >
             <template v-else-if="k === 'ballot'"
-              >{{ lead }} 号提案 · {{ line }}</template
+              >{{ lead }} 号提案 · {{ line
+              }}<template v-if="t.Config.Lady && holder">
+                · 女神 {{ label(holder) }}</template
+              ></template
             >
             <template v-else>{{ heading }}</template>
           </p>
@@ -1048,7 +1076,13 @@ watch(
             <Ornament kind="dial" />
             <div class="heart spell">
               <Relic :kind="waiting ? 'mask' : icon" :size="44" />
-              <h2 class="moon-only">{{ heading }}</h2>
+              <h2
+                :class="
+                  k === 'propose' && picking ? 'captain-note' : 'moon-only'
+                "
+              >
+                {{ heading }}
+              </h2>
               <template v-if="lobby"
                 ><strong>{{ occupied }} / {{ seats }}</strong
                 ><small>{{
@@ -1057,7 +1091,9 @@ watch(
               >
               <template v-else-if="k === 'propose' && picking"
                 ><strong>{{ picks.length }} / {{ need }}</strong
-                ><small>出征队员</small></template
+                ><small
+                  >{{ lead }} 号 · {{ t.Members[lead - 1]?.Name }}</small
+                ></template
               >
               <template v-else-if="k === 'ballot'"
                 ><strong>{{ last?.yes.length }} : {{ last?.no.length }}</strong
@@ -1169,7 +1205,7 @@ watch(
               emit(
                 'ask',
                 '在此页继续？',
-                '接管后，原页面将停止操作并盖上身份。已提交的选择会保留。',
+                '接管后，原页面将停止操作并关闭身份牌。已提交的选择会保留。',
                 'claim',
               )
             "
@@ -1325,13 +1361,20 @@ watch(
           </button>
           <button
             class="primary goldBtn cta"
+            v-else-if="k === 'deal'"
+            @click="identity"
+          >
+            <span>查看身份牌</span>
+          </button>
+          <button
+            class="primary goldBtn cta"
             v-else-if="k === 'early'"
-            @click="show('identity')"
+            @click="identity"
           >
             <span> 查看身份并确认 </span>
           </button>
           <template v-else-if="k === 'swap'"
-            ><button class="textaction" @click="show('identity')">看身份</button
+            ><button class="textaction" @click="identity">看身份</button
             ><button class="primary goldBtn cta" @click="changing = false">
               <span> 跳过换阵动画 </span>
             </button></template
@@ -1407,7 +1450,7 @@ watch(
         @click="show('spectators')"
         :aria-label="'观战 ' + (t.Spectators?.length || 0) + ' 人'"
       >
-        <Eye />观战 {{ t.WatchEnabled ? t.Spectators?.length || 0 : "关闭" }}
+        <Eye />观战 {{ t.Spectators?.length || 0 }} 人
       </button>
       <button v-else-if="!guest" @click="emit('player', me)">
         <UsersRound />{{ me }} 号{{ host ? " · 房主" : "" }}
@@ -1453,7 +1496,9 @@ watch(
       </header>
       <main class="ritual" :class="{ dawn: now === 'deal' }">
         <template v-if="now === 'night'">
-          <div class="moon"></div>
+          <div class="moon" aria-hidden="true">
+            <i class="eclipse" /><i class="lake-rings" />
+          </div>
           <h1 class="spoken" :key="opening">{{ openingLabels[opening] }}</h1>
           <button class="textaction" @click="stop()">
             <ChevronsRight />跳过开场
@@ -1461,7 +1506,7 @@ watch(
         </template>
         <template v-else>
           <div class="eyebrow">仅自己可见 · {{ label(me) }}</div>
-          <button class="cardBack back" @click="show('identity')">
+          <button class="cardBack back" @click="identity">
             <div class="sigil">
               <Ornament kind="dial" /><Relic kind="mask" :size="80" />
             </div>
