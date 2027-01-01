@@ -714,7 +714,12 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         await click(host, "再战一局");
         await confirm(host, "再来一局");
         await expect(host.locator(".rail h2")).toHaveText("等待入座");
-        await expect(host.locator("#screen")).toContainText("已锁房");
+        await Promise.all(
+          pages.map((p) =>
+            expect(p.locator(".room-code")).toContainText("已锁房"),
+          ),
+        );
+        await expect(host.locator(".helper")).toContainText("未准备");
         await click(host, "房间管理");
         await confirm(host, "永久解散房间");
         await expect(preview).toContainText("等待开始 · 已锁房");

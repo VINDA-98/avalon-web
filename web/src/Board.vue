@@ -448,11 +448,11 @@ const helper = computed(() => {
     case "lobby":
       if (ready.value && !host.value) return "你已准备 · 发牌前可随时取消";
       return r.Locked
-        ? "已锁房 · 仅原玩家可换机"
+        ? "暂停新玩家入座 · 仍可调整座次"
         : occupied.value === seats.value
           ? "点座号看详情 · " + r.Host + " 号房主"
           : host.value
-            ? "点空位邀请朋友，按现实座次入座"
+            ? "点空位换座 · 点头像管理成员"
             : "你在 " + r.Me + " 号 · 点空位可换座";
     case "deal":
       return "点开身份牌，查看本人和开局信息";
@@ -876,7 +876,8 @@ watch(
                     : show('menu')
               "
             >
-              <LockKeyhole /><small v-if="!guest">{{ t.Code }}</small
+              <span v-if="s.locked && !guest">已锁房</span
+              ><LockKeyhole v-else /><small v-if="!guest">{{ t.Code }}</small
               ><span v-else>只读观战</span><ChevronRight />
             </button>
             <button
