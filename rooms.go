@@ -13,6 +13,7 @@ type MemberView struct {
 	Name          string
 	Avatar        int
 	Ready, Online bool
+	BallotCast    bool   `json:",omitempty"`
 	Left          bool   `json:",omitempty"`
 	Role          string `json:",omitempty"`
 	Color         string `json:",omitempty"`
@@ -89,6 +90,11 @@ func (a *App) view(r *Room, me int, control bool) View {
 			continue
 		}
 		m := MemberView{Name: p.Name, Avatar: p.Avatar, Ready: p.Ready, Online: a.online(p.Session, a.policy().Offline)}
+		// Only explain an absent seat during a public team vote. Never project
+		// the direction, a private decision or individual mission participation.
+		if r.Phase == "vote" && !m.Online {
+			_, m.BallotCast = r.Votes[j+1]
+		}
 		m.Left = p.Session == "" && me == r.Host && control && (r.Phase == "lobby" || r.Phase == "result")
 		if (!v.Spectating && r.Phase == "result") || (v.Spectating && control && !r.Paused && len(r.Roles) == len(r.Members)) {
 			m.Role = r.Roles[j]

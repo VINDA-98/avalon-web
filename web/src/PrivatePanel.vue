@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lakeTable } from "./ux";
 import { usePrivateCover } from "./privacy";
 import Portrait from "./Portrait.vue";
 import Piece from "./Piece.vue";
@@ -78,13 +79,22 @@ const hint = computed(() => {
   if (!mission.value)
     return choice.value
       ? "已选「" + namesOfChoice[choice.value] + "」，确认前可以改选"
-      : "只表决这支队伍，收齐后公开票向";
+      : "只评这支队伍，不决定任务成败";
   if (card.value?.Success && card.value.Fail) return "当前红方 · 两张任选一张";
   if (card.value?.Fail) return "当前红兰 · 只能出失败牌";
   return "当前蓝方 · 只能出成功牌";
 });
 const idx = computed(() => roles.findIndex((r) => r[0] === card.value?.Role));
 const mine = computed(() => roleGuide(t.value.Config, idx.value));
+const killerSight = computed(() => card.value?.Role === "刺客");
+const swaps = computed(
+  () => t.value.Plan?.slice(0, t.value.Quest).filter(Boolean).length || 0,
+);
+// Never derive a secret from deck composition, public seats or future swaps.
+const seesTwin = computed(
+  () =>
+    killerSight.value && card.value?.Hints?.some((h) => h.What === "初始红兰"),
+);
 const twin = computed(() => card.value?.Role.endsWith("兰斯洛特"));
 const check = computed(() => card.value?.Checks?.at(-1));
 const submitting = ref(false);
@@ -200,17 +210,26 @@ function endPeek() {
             : "全员表决 · 每人一票"
       }}
     </div>
+    <p v-if="!lakeTable" class="oath-stage">
+      任务{{ zh[t.Quest] }}　·　
+      {{
+        panel === "vote" ? lead + " 号队长 " + names[lead] : need + " 人出征"
+      }}
+    </p>
     <h3 class="centered oathTitle">
       {{
         panel === "line"
           ? "由这 " + need + " 人出征？"
           : mission
             ? "秘密出牌"
-            : "是否赞成这支队伍？"
+            : "同意这支队伍吗？"
       }}
     </h3>
     <p class="proposal-context centered">
-      任务{{ zh[t.Quest] }} · {{ lead }} 号队长 {{ names[lead] }} ·
+      <template v-if="lakeTable || panel === 'line'">
+        <template v-if="lakeTable">任务{{ zh[t.Quest] }} · </template
+        >{{ lead }} 号队长 {{ names[lead] }} ·
+      </template>
       {{
         panel === "line"
           ? "第 " + (t.Rejected + 1) + " 次提案"
@@ -273,7 +292,7 @@ function endPeek() {
             <small v-else-if="!mission">{{
               v === "yes" ? "派这队出征" : "换队长重组"
             }}</small>
-            <small v-else>{{ choice === v ? "已选定" : "　" }}</small>
+            <small v-else>{{ choice === v ? "已选定" : "点选此牌" }}</small>
             <Check
               v-if="choice === v"
               class="tick"
@@ -327,7 +346,7 @@ function endPeek() {
               : counter + " 秒后盖上 · 按住说明暂停"
       }}
       <button
-        v-if="identity && card"
+        v-if="identity && card && lakeTable"
         class="extend-read"
         :aria-label="'延长阅读至 ' + extendedIdentitySeconds + ' 秒'"
         @click="extendReading"
@@ -355,10 +374,10 @@ function endPeek() {
           <strong class="my-number" aria-hidden="true">{{ me }}</strong>
         </div>
         <div class="self-info">
-          <p class="my-seat">{{ me }} 号 · {{ names[me] }}</p>
           <h2>
             <b>{{ card.Role }}</b>
           </h2>
+          <p class="my-seat">{{ me }} 号 · {{ names[me] }}</p>
           <span class="state" :class="{ loss: card.Red }">
             当前{{ card.Red ? "红" : "蓝" }}方
           </span>
@@ -369,8 +388,7 @@ function endPeek() {
             · 兼任刺客
           </span>
           <p v-if="twin">
-            初始{{ card.Role.slice(0, 1) }}方 · 已换阵
-            {{ t.Plan?.slice(0, t.Quest).filter(Boolean).length || 0 }} 次
+            初始{{ card.Role.slice(0, 1) }}方 · 已换阵 {{ swaps }} 次
           </p>
           <p v-if="t.Config.Lady">
             {{
@@ -389,11 +407,16 @@ function endPeek() {
         />
       </article>
       <section class="sight" data-private aria-label="开局所见">
-        <h3>开局所见</h3>
-        <ul v-if="card.Hints?.length" class="sight-list">
+        <h3>{{ killerSight ? "开局认出的队友" : "开局所见" }}</h3>
+        <ul
+          v-if="card.Hints?.length"
+          class="sight-list"
+          :class="{ recognition: killerSight }"
+        >
           <li v-for="h in card.Hints" :key="h.Seat">
             <Piece
               :n="h.Seat"
+              :moon="!lakeTable"
               size="var(--sight-size, clamp(38px, 12cqw, 54px))"
               aria-hidden="true"
             >
@@ -415,9 +438,21 @@ function endPeek() {
               }}<span v-if="h.Seat === lead" class="sr-only"> · 队长</span
               ><span v-if="h.Seat === t.Lady" class="sr-only">
                 · 持有湖中女神</span
+              ><small v-if="killerSight" aria-hidden="true"
+                >{{ h.Seat }} 号</small
               ></strong
             >
+            <span v-if="killerSight" class="sight-kind">
+              {{ h.What === "初始红兰" ? "初始红兰斯洛特" : h.What }}
+              <small v-if="h.What === '初始红兰' && t.Flipped" class="changed"
+                >已转蓝 · 当前是对手</small
+              >
+              <small v-else>{{
+                h.What === "初始红兰" && swaps ? "已转回红方" : "当前红方"
+              }}</small>
+            </span>
             <span
+              v-else
               class="sight-kind"
               :class="{ known: h.What === '初始红兰' || h.What === '初始红方' }"
               >{{ h.What }}</span
@@ -427,7 +462,14 @@ function endPeek() {
         <p v-else>只知道自己的身份</p>
       </section>
       <div class="darkBox knowledge" data-private>
-        <p>{{ mine?.[1] }}</p>
+        <p v-if="seesTwin">
+          {{
+            swaps
+              ? "双兰已换阵 " + swaps + " 次，另一位兰斯洛特身份仍未知。"
+              : "开局身份保留不变，兰斯洛特的当前阵营另列。"
+          }}
+        </p>
+        <p v-else>{{ mine?.[1] }}</p>
         <p v-if="twin">
           {{ card.Red ? "本轮只能出失败牌" : "本轮只能出成功牌" }}
         </p>
@@ -499,6 +541,14 @@ function endPeek() {
     <div v-else class="actions">
       <button class="withdraw" @click="hide">回到圆桌</button>
     </div>
+    <button
+      v-if="identity && card && !lakeTable"
+      class="extend-read"
+      :aria-label="'延长阅读至 ' + extendedIdentitySeconds + ' 秒'"
+      @click="extendReading"
+    >
+      <Clock3 :size="14" /> 延长至 {{ extendedIdentitySeconds }} 秒
+    </button>
   </template>
   <template
     v-if="['confirmLady', 'confirmKill', 'earlyConfirm'].includes(panel)"

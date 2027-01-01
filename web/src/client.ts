@@ -45,6 +45,7 @@ export type Member = {
   Ready: boolean;
   Left?: boolean;
   Online: boolean;
+  BallotCast?: boolean;
   Role?: string;
   Color?: string;
 };

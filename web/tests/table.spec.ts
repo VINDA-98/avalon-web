@@ -389,7 +389,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         const selectTeam = async (p: Page, size = 3) => {
           for (let i = 0; i < size; i++)
             await p.locator(".seats button").nth(i).click();
-          await click(p, "举旗组队");
+          await click(p, "核对名单");
           await confirm(p, "提交名单");
         };
         await pages[7].screenshot({
@@ -474,7 +474,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
               .locator(".seats button")
               .nth(member.n - 1)
               .click();
-          await click(leader, "举旗组队");
+          await click(leader, "核对名单");
           await confirm(leader, "提交名单");
           await Promise.all(
             pages.map(async (p) => {

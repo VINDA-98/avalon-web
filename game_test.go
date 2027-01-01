@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func sample() Room {
@@ -146,5 +147,56 @@ func TestBallots(t *testing.T) {
 	}
 	if len(r.private(1).Hints) != 3 || len(r.private(7).Hints) > 0 {
 		t.Fatal("visibility")
+	}
+}
+
+func TestPrivateRecognitionDoesNotFollowBladeOrCurrentColour(t *testing.T) {
+	r := sample()
+	for _, flipped := range []bool{false, true} {
+		r.Flipped = flipped
+		for seat, want := range map[int][]Hint{
+			1: {{6, "初始红方"}, {7, "初始红方"}, {8, "初始红方"}},
+			2: {{1, "梅林候选"}, {8, "梅林候选"}},
+			3: nil, 4: nil, 5: nil, 7: nil,
+			6: {{7, "初始红兰"}, {8, witch}},
+			8: {{6, "初始队友"}, {7, "初始红兰"}},
+		} {
+			if got := r.private(seat).Hints; !slices.Equal(got, want) {
+				t.Fatalf("seat %d flipped=%v: %v", seat, flipped, got)
+			}
+		}
+	}
+	r.Roles[2], r.Roles[6] = hidden, loner
+	if !slices.Equal(r.private(6).Hints, []Hint{{3, "初始队友"}, {8, witch}}) || len(r.private(7).Hints) != 0 {
+		t.Fatal("hidden roles must not be named")
+	}
+	r.Roles[5] = knight
+	if s := r.private(8); !s.Assassin || !slices.Equal(s.Hints, []Hint{{3, "初始队友"}}) {
+		t.Fatal("holding the blade must not confer extra vision")
+	}
+}
+
+func TestAbsentSeatOnlyShowsPresenceOfTeamBallot(t *testing.T) {
+	r := sample()
+	a := &App{seen: map[string]time.Time{}}
+	r.Members[0].Session = "away"
+	for _, phase := range []string{"deal", "vote", "mission", "early"} {
+		r.next(phase)
+		if a.view(&r, 2, true).Members[0].BallotCast {
+			t.Fatal("no submission yet")
+		}
+		for _, vote := range []bool{true, false} {
+			r.Votes[1] = vote
+			for _, me := range []int{0, 2} {
+				if a.view(&r, me, true).Members[0].BallotCast != (phase == "vote") {
+					t.Fatalf("unexpected submission indicator in %s", phase)
+				}
+			}
+		}
+	}
+	r.Phase = "vote"
+	a.touch("away")
+	if a.view(&r, 2, true).Members[0].BallotCast {
+		t.Fatal("clear the indicator on reconnect")
 	}
 }

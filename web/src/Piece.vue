@@ -4,15 +4,18 @@ const p = withDefaults(
   defineProps<{
     n: number;
     selected?: boolean;
+    moon?: boolean;
     empty?: boolean;
     size?: string;
   }>(),
   { size: "44px" },
 );
 const enamel = computed(() =>
-  p.selected
-    ? "radial-gradient(ellipse at 35% 22%,#3863b2,#12387c 52%,#04183e 95%)"
-    : "radial-gradient(ellipse at 35% 22%,#fffef9,#f3e9d6 57%,#e3c497 95%)",
+  p.moon
+    ? "radial-gradient(circle at 35% 24%,#224366,#040f21 72%)"
+    : p.selected
+      ? "radial-gradient(ellipse at 35% 22%,#3863b2,#12387c 52%,#04183e 95%)"
+      : "radial-gradient(ellipse at 35% 22%,#fffef9,#f3e9d6 57%,#e3c497 95%)",
 );
 </script>
 <template>
@@ -31,7 +34,13 @@ const enamel = computed(() =>
       class="absolute inset-[4.6%] rounded-full grid place-items-center leading-none"
       :style="{
         background: empty ? '#10314b' : enamel,
-        color: selected ? '#fffdf5' : empty ? '#f5dfa8' : '#0c263e',
+        color: moon
+          ? '#ffefcf'
+          : selected
+            ? '#fffdf5'
+            : empty
+              ? '#f5dfa8'
+              : '#0c263e',
         boxShadow:
           'inset 0 0 0 1px #9063329c,inset 0 0 0 1.7px #fffff1af,inset 0 2px 5px #91683b30',
       }"

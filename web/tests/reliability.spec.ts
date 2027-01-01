@@ -386,7 +386,7 @@ test("the last proposal reaches a reader without dismissing the ledger", async (
   await btn("按玩家").tap();
   await update({ Phase: "vote", Team: [1, 2, 3, 5], Stage: 14 });
   await btn("轮到你表决 · 去投票").tap();
-  await expect(page.locator(".proposal-context")).toContainText("4 号队长");
+  await expect(page.locator(".oath-stage")).toContainText("4 号队长 玩家4");
   await expect(page.getByRole("alert")).toContainText("红方获胜");
   await btn("稍后再投").tap();
   await btn("投票记录").tap();
@@ -686,4 +686,91 @@ test("watcher replacement is public even if both snapshots have the same count",
   await btn("关闭").tap();
   await btn("继续表决").tap();
   await expect(btn("确认投票")).toBeDisabled();
+});
+test("moonlight is the default, the lakeside preference and ballot remain usable", async ({
+  page,
+}) => {
+  const { btn, update } = await fixture(page, { Phase: "propose", Leader: 1 });
+  await expect(page.locator(".moon-score")).toBeVisible();
+  await btn("房间管理").tap();
+  await page.getByRole("switch", { name: "湖光圆桌" }).tap();
+  await btn("关闭").tap();
+  await page.reload();
+  await expect(page.locator(".lakeside")).toBeVisible();
+  await update({ Phase: "vote", Stage: 14, Team: [1, 2, 3, 5] });
+  await expect(btn("赞成")).toBeVisible();
+  await expect(page.locator(".moonSheet")).toHaveCount(0);
+});
+test("offline ballot status never discloses a vote and clears on return", async ({
+  page,
+}) => {
+  const members = (online: boolean, cast: boolean) =>
+    Array.from({ length: 8 }, (_, i) => ({
+      Name: "玩家" + (i + 1),
+      Online: i !== 7 || online,
+      BallotCast: i === 7 && cast,
+    }));
+  const { update } = await fixture(page, {
+    Phase: "vote",
+    Team: [2, 3, 4, 5],
+    Done: true,
+    Count: 2,
+    Members: members(false, false),
+  });
+  await expect(page.locator(".offline")).toHaveText("离线");
+  const notice = page.locator(".seat-alert");
+  await expect(notice).toContainText("待交票");
+  await update({ Rev: 2, Count: 3, Members: members(false, true) });
+  await expect(notice).toContainText("已交票");
+  await expect(notice).not.toContainText(/赞成|反对/);
+  await update({ Rev: 3, Members: members(true, false) });
+  await expect(notice).toHaveCount(0);
+  await expect(page.locator(".offline")).toHaveCount(0);
+});
+test("assassin recognises named allies but not a replacement red Lancelot", async ({
+  page,
+}) => {
+  const { btn, update } = await fixture(page, {
+    Phase: "propose",
+    Quest: 2,
+    Me: 6,
+    Flipped: false,
+  });
+  await page.route("**/api/v1/peek", (r) =>
+    r.fulfill({
+      json: {
+        Role: "刺客",
+        Assassin: true,
+        Red: true,
+        Hints: [
+          { Seat: 7, What: "初始红兰" },
+          { Seat: 8, What: "莫甘娜" },
+        ],
+      },
+    }),
+  );
+  for (const [Flipped, side] of [
+    [false, "当前红方"],
+    [true, "已转蓝 · 当前是对手"],
+    [false, "已转回红方"],
+  ] as const) {
+    if (Flipped) await update({ Quest: 3, Stage: 14, Rev: 2, Flipped });
+    if (side === "已转回红方")
+      await update({
+        Quest: 4,
+        Stage: 15,
+        Rev: 3,
+        Flipped,
+        Plan: [false, false, true, true, false],
+      });
+    await btn("身份").tap();
+    const allies = page.locator(".recognition li");
+    await expect(allies).toHaveCount(2);
+    await expect(allies.first()).toContainText("初始红兰斯洛特");
+    await expect(allies.first()).toContainText(side);
+    await expect(allies.last()).toContainText("莫甘娜");
+    await expect(allies.last()).toContainText("当前红方");
+    await btn("回到圆桌").tap();
+    await expect(page.locator(".recognition")).toHaveCount(0);
+  }
 });

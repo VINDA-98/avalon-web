@@ -677,7 +677,7 @@
 /* Separate public ballots from private mission cards. Keep the full privacy
    overlay and Vant focus management even when the tray sits at the bottom. */
 .court
-  .van-popup.oathPopup:has(
+  .van-popup.oathPopup:not(.moonPopup):has(
     [data-panel="vote"],
     [data-panel="line"],
     [data-panel="mission"]
@@ -685,16 +685,16 @@
   background: #03162965;
   backdrop-filter: blur(3px);
 }
-.oathSheet:is(
-  [data-panel="line"],
-  [data-panel="vote"],
-  [data-panel="mission"]
-) {
+.oathSheet:not(.moonSheet):is(
+    [data-panel="line"],
+    [data-panel="vote"],
+    [data-panel="mission"]
+  ) {
   padding: 0;
   align-items: flex-end;
 }
 .court
-  .nw.oathSheet:is(
+  .nw.oathSheet:not(.moonSheet):is(
     [data-panel="line"],
     [data-panel="vote"],
     [data-panel="mission"]
@@ -710,7 +710,7 @@
   box-shadow: 0 -6px 32px #041b3329;
   padding: 14px 0 max(21px, env(safe-area-inset-bottom));
 }
-.court .nw.oathSheet[data-panel="mission"] .panel {
+.court .nw.oathSheet:not(.moonSheet)[data-panel="mission"] .panel {
   --ballot-ink: #fff1d6;
   --ballot-muted: #ccdfef;
   --ballot-accent: #ffe3a6;
@@ -759,7 +759,7 @@
     padding-inline: 7px;
   }
 }
-.oathSheet .panel:has(.oathTitle) {
+.oathSheet:not(.moonSheet) .panel:has(.oathTitle) {
   &:before,
   &:after {
     display: none;
@@ -872,7 +872,7 @@
     content: none;
   }
 }
-.oathSheet[data-panel="mission"] .panel .actions .cta {
+.oathSheet:not(.moonSheet)[data-panel="mission"] .panel .actions .cta {
   background: var(--moon-btn);
   box-shadow: var(--moon-edge);
   color: #17334c;
@@ -968,16 +968,16 @@
     0 0 20px #ffce7555;
 }
 @media (min-width: 730px) {
-  .oathSheet:is(
-    [data-panel="line"],
-    [data-panel="vote"],
-    [data-panel="mission"]
-  ) {
+  .oathSheet:not(.moonSheet):is(
+      [data-panel="line"],
+      [data-panel="vote"],
+      [data-panel="mission"]
+    ) {
     align-items: center;
     padding: 12px 0;
   }
   .court
-    .nw.oathSheet:is(
+    .nw.oathSheet:not(.moonSheet):is(
       [data-panel="line"],
       [data-panel="vote"],
       [data-panel="mission"]

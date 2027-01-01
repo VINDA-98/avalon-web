@@ -79,6 +79,11 @@ async function copy() {
     <p v-if="!t.Spectators?.length" class="small">目前无人观战</p>
   </div>
   <div class="box" v-if="control && t.WatchEnabled">
+    <div class="watch-permissions">
+      <strong>上帝可见身份与当前阵营</strong>
+      <p>不能组队、投票、出牌或刺杀</p>
+      <p>不显示个人任务牌、未揭选票和查验结果</p>
+    </div>
     <h3>邀请观战</h3>
     <p v-if="!limits.Watchers" class="small">暂时关闭新增观战。</p>
     <p v-else-if="(t.Spectators?.length || 0) >= limits.Watchers" class="small">

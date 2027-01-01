@@ -64,6 +64,7 @@ import {
 } from "./audio";
 import {
   WifiOff,
+  RefreshCw,
   ShieldCheck,
   Clock3,
   Undo2,
@@ -200,6 +201,34 @@ function readiness(n: number) {
   if (!member.Online) return "离线";
   return member.Ready ? "已准备" : "待准备";
 }
+const trackVisible = computed(
+  () =>
+    !!quest.value &&
+    ["propose", "vote", "mission", "ballot", "lady", "kill"].includes(k.value),
+);
+function connectionLabel(n: number) {
+  const m = t.value.Members[n - 1];
+  if (!m || m.Vacant || m.Left) return "";
+  if (!connected.value && n === me.value) return "重连中";
+  return m.Online === false ? "离线" : "";
+}
+const absence = computed(() => {
+  if (lobby.value || !trackVisible.value || t.value.Paused || !connected.value)
+    return "";
+  const absent = t.value.Members.flatMap((_, i) =>
+    connectionLabel(i + 1) ? [i + 1] : [],
+  );
+  if (!absent.length) return "";
+  const voting = k.value === "vote" && t.value.Phase === "vote";
+  const pending = absent.filter((n) => !t.value.Members[n - 1].BallotCast);
+  const n = (voting && pending[0]) || absent[0];
+  const suffix = absent.length > 1 ? " 等 " + absent.length + " 人" : "";
+  const seat = n + " 号" + t.value.Members[n - 1].Name;
+  if (!voting) return seat + suffix + "离线，席位保留";
+  if (absent.length > 1 && pending.length && pending.length < absent.length)
+    return "离线 " + absent.length + " 人 · " + pending.length + " 人未交票";
+  return seat + suffix + "离线 · " + (pending.length ? "待交票" : "已交票");
+});
 function toggleReady() {
   if (!lobby.value || guest.value || blocked.value || busy.value) return;
   void act("ready", { Value: !ready.value });
@@ -460,6 +489,8 @@ const helper = computed(() => {
       return "点开身份牌，查看本人和开局信息";
     case "propose":
       if (r.Rejected === 4) return "最后一次提案 · 再次否决，红方获胜";
+      if (picking.value && !lakeTable && !absence.value)
+        return "提交后全员表决，队长也要投票";
       return picking.value
         ? picks.value.length
           ? "已选 " +
@@ -607,7 +638,7 @@ function description(n: number) {
     !lobby.value && !finished.value && n === holder.value && quest.value <= 4
       ? "湖中女神"
       : "",
-    readiness(n),
+    readiness(n) || connectionLabel(n),
     active.value.includes(n) ? "队员" : "",
     k.value === "ballot" ? (last.value?.yes.includes(n) ? "赞成" : "反对") : "",
     finished.value ? role(n) + "，最终" + (red(n) ? "红" : "蓝") + "方" : "",
@@ -822,17 +853,23 @@ watch(
         still: less,
         dense: seats >= 9,
         private: ritual,
-        lakeside:
-          lakeTable &&
-          !ritual &&
-          ['propose', 'vote', 'ballot', 'mission', 'lady', 'kill'].includes(k),
+        lakeside: lakeTable && !ritual && trackVisible,
         'scene-result': finished,
       },
     ]"
   >
     <Scenery />
     <header v-if="!ritual" :inert="strike">
-      <HouseMark @click="show('rules')" aria-label="圆桌规则" />
+      <button
+        v-if="trackVisible && !lakeTable && !guest"
+        class="moon-score"
+        aria-label="圆桌规则"
+        @click="show('rules')"
+      >
+        <span class="blue">蓝 {{ s.blue }}</span> ✦
+        <span class="red">{{ s.red }} 红</span>
+      </button>
+      <HouseMark v-else @click="show('rules')" aria-label="圆桌规则" />
       <nav>
         <button
           v-if="(lobby || finished || guest) && t.Control"
@@ -915,14 +952,7 @@ watch(
               }}
             </button>
           </div>
-          <template
-            v-else-if="
-              q &&
-              ['propose', 'vote', 'mission', 'ballot', 'lady', 'kill'].includes(
-                k,
-              )
-            "
-          >
+          <template v-else-if="trackVisible">
             <div
               class="eyebrow"
               :class="lakeTable ? 'lake-score' : 'moon-only'"
@@ -1015,6 +1045,18 @@ watch(
                 : line
             }}
           </p>
+          <div v-if="k === 'read' && t.Reader && t.Lady" class="transfer-pair">
+            <span
+              ><b>{{ t.Reader }}</b
+              >{{ t.Members[t.Reader - 1]?.Name }} · 查验者</span
+            >
+            <span aria-hidden="true">→</span>
+            <span
+              ><b>{{ t.Lady }}</b
+              >{{ t.Members[t.Lady - 1]?.Name }} · 新持有人</span
+            >
+            <small>仅 {{ t.Reader }} 号能阅读这次查验结果</small>
+          </div>
           <div v-if="k === 'quest'" class="score">
             <span class="blue">蓝方 {{ s.blue }}</span> ✦
             <span class="red">{{ s.red }} 红方</span>
@@ -1041,8 +1083,8 @@ watch(
             >
             <template v-else-if="guest">只读观战 · {{ heading }}</template>
             <template v-else-if="k === 'propose' || k === 'vote'"
-              >{{ lead }} 号队长 {{ t.Members[lead - 1]?.Name }} · 选
-              {{ need }} 人出征 · 第 {{ attempt }} 次提案</template
+              >{{ lead }} 号队长 {{ t.Members[lead - 1]?.Name }} · 任务
+              {{ q }} · 第 {{ attempt }} 次提案</template
             >
             <template v-else-if="k === 'kill'"
               >{{ t.Assailant }} 号执行 · 刺中梅林，红方获胜</template
@@ -1052,9 +1094,16 @@ watch(
             >
             <template v-else-if="k === 'ballot'"
               >{{ lead }} 号提案 · {{ line
-              }}<template v-if="t.Config.Lady && holder">
+              }}<template v-if="!last?.pass && t.Phase === 'propose'">
+                · {{ last?.yes.length === last?.no.length ? "平票否决 · " : ""
+                }}{{ t.Leader }} 号接任队长</template
+              >
+              <template v-else-if="t.Config.Lady && holder">
                 · 女神 {{ label(holder) }}</template
               ></template
+            >
+            <template v-else-if="k === 'mission'"
+              >{{ list(s.team) }} 出征 · 只公布合计</template
             >
             <template v-else>{{ heading }}</template>
           </p>
@@ -1091,9 +1140,7 @@ watch(
               >
               <template v-else-if="k === 'propose' && picking"
                 ><strong>{{ picks.length }} / {{ need }}</strong
-                ><small
-                  >{{ lead }} 号 · {{ t.Members[lead - 1]?.Name }}</small
-                ></template
+                ><small>点座号选人</small></template
               >
               <template v-else-if="k === 'ballot'"
                 ><strong>{{ last?.yes.length }} : {{ last?.no.length }}</strong
@@ -1123,7 +1170,8 @@ watch(
               :class="{
                 captain: k === 'propose' && n === lead,
                 vacant: vacant(n),
-                away: !vacant(n) && t.Members[n - 1]?.Online === false,
+                away: !!connectionLabel(n),
+                reconnecting: n === me && !connected,
                 prepared:
                   lobby && t.Members[n - 1]?.Ready && t.Members[n - 1]?.Online,
                 picked: active.includes(n),
@@ -1175,12 +1223,11 @@ watch(
                 >
                   <component :is="t.Members[n - 1].Ready ? Check : Clock3" />
                 </i>
-                <i
-                  v-if="!vacant(n) && t.Members[n - 1]?.Online === false"
-                  class="offline"
-                  :aria-label="t.Members[n - 1]?.Left ? '已退出' : '暂时离线'"
-                  ><WifiOff
-                /></i>
+                <i v-if="connectionLabel(n)" class="offline" aria-hidden="true"
+                  ><component
+                    :is="n === me && !connected ? RefreshCw : WifiOff"
+                  />{{ connectionLabel(n) }}</i
+                >
               </span>
               <span class="who"
                 >{{ t.Members[n - 1]?.Name || "空位"
@@ -1197,6 +1244,21 @@ watch(
         </template>
       </template>
       <div :inert="busy || !connected" class="bottom-controls">
+        <p v-if="absence" class="seat-alert" role="status">
+          <WifiOff :size="15" />{{ absence }}
+        </p>
+        <p
+          v-else-if="k === 'propose' && picking && !lakeTable"
+          class="team-summary"
+        >
+          {{
+            picks.length
+              ? "已选 " +
+                list([...picks].sort((a, b) => a - b)) +
+                " · 再点可取消"
+              : "选择 " + need + " 人出征"
+          }}
+        </p>
         <div class="actions controls" :class="{ needsAction }">
           <button
             class="primary goldBtn cta"
@@ -1305,7 +1367,7 @@ watch(
               @click="picks = []"
               :disabled="!picks.length"
             >
-              <RotateCcw :size="14" />清空
+              <RotateCcw :size="14" />重选
             </button>
             <button
               class="primary goldBtn cta"
@@ -1321,7 +1383,7 @@ watch(
                   k === "kill"
                     ? "锁定目标"
                     : picks.length === need
-                      ? "举旗组队"
+                      ? "核对名单"
                       : "还差 " + (need - picks.length) + " 人"
                 }}<ChevronRight :size="15" />
               </span>
@@ -1461,6 +1523,21 @@ watch(
         aria-label="我的公开记录"
       >
         <UsersRound />{{ me }} 号
+      </button>
+      <button
+        v-if="
+          !lakeTable &&
+          holder &&
+          !guest &&
+          !lobby &&
+          !finished &&
+          !canListen &&
+          !t.CanInherit &&
+          t.Offer !== me
+        "
+        @click="emit('player', holder)"
+      >
+        <Relic kind="lady" :size="18" />女神 {{ holder }} 号
       </button>
       <button @click="show('rules')"><BookOpen />手册</button>
       <button v-if="guest" @click="show('history')"><Clock />公开记录</button>

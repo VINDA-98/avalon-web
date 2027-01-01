@@ -267,7 +267,7 @@ test("a delayed proposal response cannot swallow the captain's vote", async ({
   await page.locator(".seats button").first().click();
   await page.locator(".seats button").nth(1).click();
   await expect.poll(() => !!notify).toBe(true);
-  await button("举旗组队").click();
+  await button("核对名单").click();
   await button("提交名单").click();
   try {
     await button("反对").click();
@@ -350,6 +350,11 @@ test("both reveals use the final allegiance, including converted Lancelots, and 
   await page.goto("http://127.0.0.1:5197/");
   await expect(page.locator(".endgame h2")).toHaveText("蓝方获胜");
   await expect(page.locator(".finale")).toHaveCount(0);
+  await expect(page.locator(".duel-review")).toContainText("梅林是 7 号");
+  await expect(page.locator(".duel-review")).toContainText(
+    /初始红兰.*最终蓝方/,
+  );
+  await page.getByRole("button", { name: "圆桌揭晓" }).tap();
   const reveals = page.locator(".reveal button");
   const roster = () =>
     reveals.evaluateAll((els) =>

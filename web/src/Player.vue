@@ -32,6 +32,13 @@ const missions = computed(
           <van-tag round plain :type="member.Online ? 'primary' : 'default'">{{
             member.Left ? "已退出" : member.Online ? "在线" : "离线"
           }}</van-tag>
+          <van-tag
+            v-if="!member.Online && !member.Left && t.Phase === 'vote'"
+            plain
+            round
+          >
+            {{ member.BallotCast ? "已交票" : "待交票" }}
+          </van-tag>
           <van-tag v-if="seat === t.Host" round type="warning">房主</van-tag>
           <van-tag v-if="seat === t.Deputy" round type="warning"
             >副房主</van-tag

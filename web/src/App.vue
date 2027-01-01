@@ -19,6 +19,8 @@ import { computed, ref, shallowRef, watch, nextTick, onUnmounted } from "vue";
 import { X, Eye, ChevronLeft, WifiOff } from "lucide-vue-next";
 import "./night.css";
 import "./oaths.css";
+import "./moon-table.css";
+import Ornament from "./Ornament.vue";
 import { delayed } from "./lazy";
 import "virtual:uno.css";
 import Board from "./Board.vue";
@@ -50,7 +52,7 @@ import {
 } from "./client";
 import { theme, light, dark, media } from "./ui";
 const Voice = delayed(() => import("./Voice.vue"));
-import { less, dark as night } from "./ux";
+import { lakeTable, less, dark as night } from "./ux";
 import { hostRound } from "./round";
 import {
   sound,
@@ -110,6 +112,9 @@ const immersive = computed<boolean>((last) =>
   panel.value && panel.value !== "confirm"
     ? decisions.includes(panel.value)
     : !!last,
+);
+const moonPanel = computed(
+  () => !lakeTable.value && (immersive.value || panel.value === "spectators"),
 );
 const styled = [
   ...decisions,
@@ -466,13 +471,18 @@ watch(
       <van-popup
         :overlay-class="styled.includes(panel) ? 'night-overlay' : ''"
         :show="!!panel && panel !== 'confirm'"
-        :class="{ oathPopup: immersive }"
-        :position="immersive || desktop ? 'center' : 'bottom'"
+        :class="{ oathPopup: immersive || moonPanel, moonPopup: moonPanel }"
+        :position="immersive || moonPanel || desktop ? 'center' : 'bottom'"
         :style="{
-          width: immersive ? '100%' : desktop ? 'min(490px,94vw)' : '100%',
-          maxHeight: immersive ? '100dvh' : '94dvh',
+          width:
+            immersive || moonPanel
+              ? '100%'
+              : desktop
+                ? 'min(490px,94vw)'
+                : '100%',
+          maxHeight: immersive || moonPanel ? '100dvh' : '94dvh',
         }"
-        :round="!immersive"
+        :round="!immersive && !moonPanel"
         destroy-on-close
         :duration="less ? 0 : 0.19"
         :aria-label="title[panel]"
@@ -486,10 +496,17 @@ watch(
           v-if="styled.includes(panel)"
           class="nw sheet nightSheet"
           :data-panel="panel"
-          :class="{ still: less, oathSheet: immersive }"
+          :class="{
+            still: less,
+            oathSheet: immersive || moonPanel,
+            moonSheet: moonPanel,
+          }"
           :key="panel"
           tabindex="-1"
         >
+          <div v-if="moonPanel" class="moon-trim" aria-hidden="true">
+            <Ornament v-for="n in 4" :key="n" kind="corner" />
+          </div>
           <div
             class="panel"
             :class="{

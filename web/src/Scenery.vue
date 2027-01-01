@@ -6,7 +6,7 @@ import { less } from "./ux";
   <div class="land" aria-hidden="true"></div>
   <div v-if="!less" class="dust" aria-hidden="true">
     <i
-      v-for="n in 46"
+      v-for="n in 16"
       :key="n"
       :style="{
         left: ((n * 137.53) % 100) + '%',

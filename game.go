@@ -417,6 +417,9 @@ func (r *Room) private(i int) Secret {
 			hint = "初始队友"
 			if k == redL {
 				hint = "初始红兰"
+			} else if role == killer && k == witch {
+				// The fallback assassination right does not grant the killer's sight.
+				hint = witch
 			}
 		}
 		if hint != "" {
