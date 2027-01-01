@@ -89,7 +89,9 @@ const missions = computed(
               (t.Deputy === seat ? '取消副房主 · ' : '指定副房主 · ') +
                 name(seat) +
                 '？',
-              '房主持续离线后，副房主可接管。',
+              t.Deputy === seat
+                ? '原副房主将无法再接管房间。'
+                : '房主持续离线后，副房主可接管。',
               'deputy',
               { Seat: t.Deputy === seat ? 0 : seat },
             )

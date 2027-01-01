@@ -36,7 +36,7 @@ async function clearLocal() {
       message:
         "本局已加载的声音可继续播放。断线恢复后可能按需下载，本次留在房间期间不再自动缓存。",
       confirmButtonText: "清除",
-      confirmButtonColor: "var(--van-danger-color)",
+      className: "confirm-danger",
       width: "min(310px,88vw)",
     });
   } catch {
@@ -338,6 +338,7 @@ onBeforeUnmount(() => {
         size="small"
         round
         :loading="cacheState.refreshing"
+        loading-text="加载中"
         :disabled="!audible || sound.buffering || sound.playing"
         @click="reload"
         >重新加载</van-button

@@ -38,12 +38,21 @@ body,
     linear-gradient(145deg, #10243af5, #08182cfa),
     var(--castle, url(./castle-preview.webp)) center/cover;
 }
-.van-theme-dark .court .van-dialog .van-button {
-  background: #152941;
-  color: #fae1aa !important;
+/* Keep plain labels legible on the dark room sheets. */
+.van-theme-dark .court .van-button--plain.van-button--danger {
+  --van-button-danger-background: #ffaaa1;
+  --van-button-danger-border-color: #d98780;
 }
-.van-theme-dark .court .van-dialog .van-dialog__cancel {
-  color: #c2d2e4 !important;
+.court .van-tag {
+  --van-tag-default-color: var(--van-text-color-2);
+  --van-tag-warning-color: #82501d;
+  --van-tag-line-height: 19px;
+}
+.van-theme-dark .court .van-tag--primary {
+  --van-tag-primary-color: #315889;
+}
+.van-theme-dark .court .van-tag--primary.van-tag--plain {
+  --van-tag-primary-color: #b7d6ff;
 }
 .van-theme-dark .court .van-cell-group,
 .van-theme-dark .court .surface {

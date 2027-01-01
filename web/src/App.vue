@@ -166,6 +166,38 @@ const previous = ref(""),
     stage: number;
     id: string;
   }>();
+const confirmLabel = computed(() => {
+  const { kind, data } = pending.value ?? { kind: "", data: {} };
+  const clear = "Seat" in data && data.Seat === 0;
+  const labels: Record<string, string> = {
+    start: "开始发牌",
+    kick: "确认移除",
+    move: "确认换座",
+    swap: "确认换座",
+    inviteSwap: "发送邀请",
+    deputy: clear ? "撤销任命" : "确认任命",
+    offer: clear ? "撤回移交" : "发起移交",
+    rotate: "确认更换",
+    watchMode: "关闭观战",
+    removeSpectator: "确认移除",
+    leave: "返回大厅",
+    claim: "在此页继续",
+    propose: "提交队伍",
+    lady: "确认查验",
+    kill: "确认刺杀",
+    again: "再来一局",
+  };
+  return labels[kind] || "确认";
+});
+const destructive = new Set([
+  "kill",
+  "early",
+  "kick",
+  "leave",
+  "rotate",
+  "watchMode",
+  "removeSpectator",
+]);
 function ask(
   question: string,
   detail: string,
@@ -531,26 +563,9 @@ watch(
         :message="pending?.detail"
         show-cancel-button
         width="min(310px,88vw)"
-        :confirm-button-text="
-          (
-            {
-              start: '开始发牌',
-              kick: '确认移除',
-              move: '确认换座',
-              inviteSwap: '发送邀请',
-              leave: '返回大厅',
-              claim: '在此页继续',
-              propose: '提交队伍',
-              lady: '确认查验',
-              kill: '确认刺杀',
-              again: '再来一局',
-            } as Record<string, string>
-          )[pending?.kind || ''] || '确认'
-        "
-        :confirm-button-color="
-          ['kill', 'early', 'kick', 'leave'].includes(pending?.kind || '')
-            ? 'var(--van-danger-color)'
-            : 'var(--van-primary-color)'
+        :confirm-button-text="confirmLabel"
+        :class-name="
+          destructive.has(pending?.kind || '') ? 'confirm-danger' : ''
         "
         :confirm-button-disabled="
           busy || !connected || (pending?.kind === 'start' && !startReady)

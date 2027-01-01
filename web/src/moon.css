@@ -16,7 +16,7 @@
 .nw .panel .actions :is(.primary, .plain),
 .nw .panel .assassin,
 .court .van-button:is(.action, .subaction),
-.court .van-dialog .van-button,
+.van-dialog .van-dialog__footer .van-button,
 .moon-actions button,
 .moon-plain,
 .returning button {
@@ -30,41 +30,72 @@
   scale: 0.967;
 }
 .moon-gold,
-.returning button,
-.van-theme-dark .court .van-dialog .van-dialog__confirm {
+.returning button {
   background: var(--moon-btn);
   color: #17283a !important;
   box-shadow: var(--moon-edge);
   font-weight: 650;
 }
-.court .van-dialog .van-dialog__footer {
+/* Both room dialogs and Vant dialogs mounted on body follow the active theme. */
+.van-dialog.van-popup {
+  --van-dialog-has-title-message-text-color: var(--van-text-color-2);
+  display: flex;
+  flex-direction: column;
+  max-height: 86vh;
+  max-height: 86dvh;
+  color: var(--van-text-color);
+}
+.van-dialog .van-dialog__content {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.van-dialog .van-dialog__footer {
+  flex: none;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 4px 18px 18px;
   justify-content: center;
 }
-.court .van-dialog .van-dialog__footer:after,
-.court .van-dialog .van-button:after {
+.van-dialog .van-dialog__footer:after,
+.van-dialog .van-dialog__footer .van-button:after {
   display: none;
 }
-.court .van-dialog .van-button {
-  height: 44px;
-  flex: 0 1 auto;
+.van-dialog .van-dialog__footer .van-button {
+  flex: 1 0 auto;
+  width: auto;
+  height: auto;
+  min-height: 44px;
   min-width: 92px;
-  padding-inline: 16px;
+  padding: 8px 16px;
 }
-.court .van-dialog__header {
+.van-dialog .van-dialog__header {
+  padding-inline: 16px;
   font:
     bold 19px/1.5 "Songti SC",
     serif;
   letter-spacing: 0.05em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
-.van-theme-dark .court .van-dialog .van-dialog__confirm[style*="danger"] {
-  color: #ffe8dd !important;
-  background: linear-gradient(#953e4c, #59192c);
-  box-shadow: inset 0 0 0 1px #cd947e;
-}
-.court .van-dialog__message {
+.van-dialog .van-dialog__message {
   line-height: 1.65;
+  text-wrap: balance;
+}
+.van-dialog .van-dialog__confirm {
+  font-weight: 650;
+}
+.van-dialog.confirm-danger {
+  --van-dialog-confirm-button-text-color: #a32e40;
+}
+.van-dialog .van-dialog__footer .van-button:disabled {
+  opacity: 1;
+  color: var(--van-text-color-2);
+  background: var(--van-background-2);
+  box-shadow: inset 0 0 0 1px var(--van-border-color);
+}
+.van-dialog .van-dialog__footer .van-button:focus-visible {
+  outline: 2px solid var(--van-text-color);
+  outline-offset: -5px;
 }
 .court .van-cell-group--inset {
   border-radius: 22px;

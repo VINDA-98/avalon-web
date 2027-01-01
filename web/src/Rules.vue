@@ -368,6 +368,7 @@ function setFirst(i: number) {
         class="action"
         :color="primary"
         :loading="busy"
+        loading-text="保存中"
         :disabled="!!issue"
         @click="emit('save', { ...cfg }, { ...pending })"
         >{{ seated ? "保存并重新准备" : "使用此设置" }}</van-button

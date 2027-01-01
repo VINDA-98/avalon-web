@@ -500,10 +500,13 @@
 .van-theme-dark .court .nw .history-action,
 .van-theme-dark .court .van-button.action:enabled,
 .van-theme-dark .court .sheet .moon-gold,
-.van-theme-dark .court .van-dialog__confirm {
-  color: #ffe4a8 !important;
+.van-theme-dark .van-dialog .van-dialog__confirm:enabled {
+  color: var(--seal-text, #ffe4a8) !important;
   border: 0 !important;
-  background: linear-gradient(#574532, #1e2030 55%, #322c24) !important;
+  background: var(
+    --seal-surface,
+    linear-gradient(#574532, #1e2030 55%, #322c24)
+  ) !important;
   border-radius: 0;
   clip-path: polygon(
     0 50%,
@@ -517,8 +520,16 @@
     inset 0 1px #f2d696,
     inset 0 -1px #b48650;
 }
-.van-theme-dark .court .van-dialog .van-dialog__cancel {
+.van-theme-dark .van-dialog.confirm-danger {
+  --seal-text: #fff0e8;
+  --seal-surface: linear-gradient(#853746, #59192c);
+}
+.van-theme-dark .van-dialog .van-dialog__cancel:enabled {
+  color: #c2d2e4;
   background: none;
+}
+.van-theme-dark .van-dialog .van-button--primary {
+  --van-button-primary-background: #315889;
 }
 
 /* The stage preview list and mixer follow the same tones as the room setup. */

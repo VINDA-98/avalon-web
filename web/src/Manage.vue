@@ -242,11 +242,21 @@ function confirmSeat(clear = false) {
     return;
   }
   const title = clear
-    ? "取消指定"
+    ? p === "transfer"
+      ? "撤回房主移交"
+      : "取消副房主"
     : p === "swap"
       ? "互换 " + name(seat) + " 和 " + name(other)
       : keys[p] + " · " + name(seat);
-  emit("ask", title + "？", instructions[p], p === "transfer" ? "offer" : p, {
+  const details: Record<string, string> = {
+    swap: "互换后，全桌需要重新准备。",
+    kick: "这名玩家将返回大厅，其他人需要重新准备。",
+    transfer: clear
+      ? "对方将无法再接受这次移交。"
+      : "对方接受后才会移交房主权限。",
+    deputy: clear ? "原副房主将无法再接管房间。" : instructions.deputy,
+  };
+  emit("ask", title + "？", details[p], p === "transfer" ? "offer" : p, {
     Seat: seat,
     Other: other,
   });
@@ -640,7 +650,7 @@ async function copy(s: string) {
         plain
         class="subaction self-center"
         @click="confirmSeat(true)"
-        >取消指定</van-button
+        >{{ panel === "transfer" ? "撤回移交" : "取消副房主" }}</van-button
       >
     </template>
     <template
@@ -692,6 +702,7 @@ async function copy(s: string) {
           type="danger"
           :disabled="!connected || busy"
           :loading="busy"
+          :loading-text="panel === 'abort' ? '中止中' : '解散中'"
           @click="confirmRoomAction"
           >{{ panel === "abort" ? "确认中止" : "确认解散" }}</van-button
         >
@@ -709,6 +720,7 @@ async function copy(s: string) {
         class="commit"
         :color="primary"
         :loading="busy"
+        loading-text="保存中"
         :disabled="!text.trim()"
         @click="act('pass', { Pass: text })"
         >保存</van-button

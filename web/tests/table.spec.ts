@@ -9,7 +9,7 @@ const select = (p: Page, label: string) =>
 const click = async (p: Page, s: string) => {
   await select(p, s).click();
 };
-const confirm = async (p: Page, s = "确认") => {
+const confirm = async (p: Page, s: string) => {
   await p
     .getByRole("dialog")
     .filter({ visible: true })
@@ -159,7 +159,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         await swap
           .getByRole("button", { name: "调整座次", exact: true })
           .click();
-        await confirm(host);
+        await confirm(host, "确认换座");
         await Promise.all(
           pages.map((p) =>
             expect(p.locator(".seats button").nth(1)).toHaveAttribute(
@@ -380,7 +380,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
             .getByRole("button", { name: "移除", exact: true })
             .first()
             .click();
-          await confirm(host);
+          await confirm(host, "确认移除");
           await expect(watchers[0].locator(".hallbody")).toBeVisible();
           await closeSheet(host);
           await expect(select(pages[1], "观战 1 人")).toBeVisible();
@@ -698,7 +698,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         if (!early && !failure) {
           await roster(1);
           await host.getByRole("switch", { name: "允许观战" }).click();
-          await confirm(host);
+          await confirm(host, "关闭观战");
           await expect(watchers[1].locator(".hallbody")).toBeVisible();
           await closeSheet(host);
           await expect(select(pages[1], "观战 0 人")).toBeVisible();
