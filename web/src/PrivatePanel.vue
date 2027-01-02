@@ -12,6 +12,8 @@ import {
   LockKeyhole,
   Clock3,
   EyeOff,
+  Swords,
+  Shield,
 } from "lucide-vue-next";
 import {
   table,
@@ -50,8 +52,7 @@ const lead = computed(() => t.value.Leader);
 const names = computed(() => ["", ...t.value.Members.map((m) => m.Name)]);
 const need = computed(() => t.value.Sizes[t.value.Quest - 1]);
 const choice = ref(""),
-  counter = ref(0),
-  readHold = ref(false);
+  counter = ref(0);
 const mission = computed(() => panel.value === "mission");
 const identity = computed(() => panel.value === "identity");
 const decision = computed(
@@ -98,6 +99,19 @@ const seesTwin = computed(
 );
 const twin = computed(() => card.value?.Role.endsWith("兰斯洛特"));
 const check = computed(() => card.value?.Checks?.at(-1));
+const memories = computed(() => {
+  const c = card.value;
+  if (c?.LastCheck) return [c.LastCheck];
+  return (
+    c?.Checks?.map((item) => ({
+      ...item,
+      Name: names.value[item.To],
+      Swapped:
+        t.value.Config.Twins &&
+        t.value.Plan?.slice(item.Quest, t.value.Quest).some(Boolean),
+    })) ?? []
+  );
+});
 const submitting = ref(false);
 const settling = ref(
   ["vote", "confirmLady", "earlyConfirm", "confirmKill", "read"].includes(
@@ -123,7 +137,6 @@ function restart(seconds: number) {
   counter.value = seconds;
   deadline = Date.now() + 1000 * seconds;
   clock = window.setInterval(() => {
-    if (readHold.value) return;
     counter.value = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
     if (counter.value === 0) {
       clearInterval(clock);
@@ -138,12 +151,9 @@ watch(
   card,
   (c) => {
     if (c) {
-      restart(
-        identity.value ? identitySeconds : mission.value ? missionSeconds : 5,
-      );
+      restart(mission.value ? missionSeconds : identitySeconds);
     } else {
       choice.value = "";
-      readHold.value = false;
       clearInterval(clock);
       if (mission.value) hide();
     }
@@ -152,23 +162,11 @@ watch(
 );
 if (panel.value === "vote") restart(voteSeconds);
 function extendReading() {
-  if (!identity.value || !card.value) return;
+  if ((!identity.value && panel.value !== "read") || !card.value) return;
   holdCard(extendedIdentitySeconds * 1000);
   restart(extendedIdentitySeconds);
 }
 onUnmounted(() => clearInterval(clock));
-function hold(e: PointerEvent) {
-  if (!card.value || !e.isPrimary) return;
-  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-  readHold.value = true;
-  holdCard(30000);
-}
-function release() {
-  if (!readHold.value || !card.value) return;
-  readHold.value = false;
-  holdCard(counter.value * 1000);
-  restart(counter.value);
-}
 function select(v: string) {
   if (!canChoose.value || !legal(v)) return;
   choice.value = v;
@@ -347,12 +345,10 @@ function endPeek() {
           ? "请避开旁人视线"
           : identity
             ? counter + " 秒后回到圆桌"
-            : readHold
-              ? "松开后继续计时"
-              : counter + " 秒后盖上 · 按住说明暂停"
+            : counter + " 秒后隐藏"
       }}
       <button
-        v-if="identity && card && lakeTable"
+        v-if="card && (lakeTable || !identity)"
         class="extend-read"
         :aria-label="'延长阅读至 ' + extendedIdentitySeconds + ' 秒'"
         @click="extendReading"
@@ -371,10 +367,10 @@ function endPeek() {
         </div>
         <span>翻开查验结果</span>
       </button>
-      <p class="small centered">翻开 5 秒后自动盖上，可重复查看。</p>
+      <p class="small centered">翻开后 10 秒自动隐藏，可重复查看。</p>
     </template>
     <template v-else-if="identity">
-      <article class="persona card" data-private>
+      <article v-if="!card.LastCheck" class="persona card" data-private>
         <div class="self-portrait">
           <Portrait :index="idx" />
           <strong class="my-number" aria-hidden="true">{{ me }}</strong>
@@ -396,15 +392,6 @@ function endPeek() {
           <p v-if="twin">
             初始{{ card.Role.slice(0, 1) }}方 · 已换阵 {{ swaps }} 次
           </p>
-          <p v-if="t.Config.Lady">
-            {{
-              t.Lady === me
-                ? "持有湖中女神"
-                : card.Held
-                  ? "曾持有湖中女神"
-                  : "未持有过女神"
-            }}
-          </p>
         </div>
         <button
           class="face-return"
@@ -412,7 +399,12 @@ function endPeek() {
           @click="hide"
         />
       </article>
-      <section class="sight" data-private aria-label="开局所见">
+      <section
+        v-if="!card.LastCheck"
+        class="sight"
+        data-private
+        aria-label="开局所见"
+      >
         <h3>{{ killerSight ? "开局认出的队友" : "开局所见" }}</h3>
         <ul
           v-if="card.Hints?.length"
@@ -467,7 +459,40 @@ function endPeek() {
         </ul>
         <p v-else>只知道自己的身份</p>
       </section>
-      <div class="darkBox knowledge" data-private>
+      <section
+        v-if="t.Config.Lady || card.LastCheck"
+        data-private
+        class="lake-memory"
+      >
+        <h3><Relic kind="lady" :size="24" />湖中女神经历</h3>
+        <p v-if="!memories.length">
+          {{
+            t.Lady === me && now !== "result"
+              ? "当前持有 · 尚未查验"
+              : card.Held
+                ? "曾持有 · 本局未进行查验"
+                : "未持有湖中女神"
+          }}
+        </p>
+        <template v-else>
+          <p>{{ card.LastCheck ? "上一局" : "曾持有" }} · 我的查验记录</p>
+          <div v-for="item in memories" :key="item.Quest" class="reading-row">
+            <span
+              >任务{{ zh[item.Quest] }}后 · {{ item.To }} 号
+              {{ item.Name }}</span
+            >
+            <strong :class="item.Red ? 'lake-red' : 'lake-blue'">
+              <component :is="item.Red ? Swords : Shield" :size="19" />当时为{{
+                item.Red ? "红方 · 邪恶阵营" : "蓝方 · 正义阵营"
+              }}
+            </strong>
+            <small v-if="item.Swapped"
+              >此后发生过双兰换阵，仅代表查验时的阵营。</small
+            >
+          </div>
+        </template>
+      </section>
+      <div v-if="!card.LastCheck" class="darkBox knowledge" data-private>
         <p v-if="seesTwin">
           {{
             swaps
@@ -478,11 +503,6 @@ function endPeek() {
         <p v-else>{{ mine?.[1] }}</p>
         <p v-if="twin">
           {{ card.Red ? "本轮只能出失败牌" : "本轮只能出成功牌" }}
-        </p>
-        <p v-for="r in card.Checks" :key="r.Quest">
-          任务{{ zh[r.Quest] }}后 · {{ label(r.To) }} 当时为{{
-            r.Red ? "红" : "蓝"
-          }}方
         </p>
         <details>
           <summary>本轮建议</summary>
@@ -498,19 +518,23 @@ function endPeek() {
         <span><Relic kind="blade" :size="26" />发动提前刺杀</span>
       </button>
     </template>
-    <article
-      v-else-if="check"
-      data-private
-      class="darkBox centered"
-      @pointerdown="hold"
-      @pointerup="release"
-      @pointercancel="release"
-      @lostpointercapture="release"
-    >
-      <Relic kind="lady" :size="54" />
-      <h3>任务{{ zh[check.Quest] }}后 · {{ label(check.To) }}</h3>
-      <h2>当时为{{ check.Red ? "红" : "蓝" }}方</h2>
-      <p v-if="t.Config.Twins">后续阵营变化不会改写这次查验。</p>
+    <article v-else-if="check" data-private class="lake-verdict">
+      <h3><Relic kind="lady" :size="24" />湖中女神查验</h3>
+      <p class="lake-target">{{ check.To }} 号 · {{ names[check.To] }}</p>
+      <div class="lake-side" :class="check.Red ? 'lake-red' : 'lake-blue'">
+        <component
+          :is="check.Red ? Swords : Shield"
+          :size="46"
+          :stroke-width="1.7"
+        />
+        <strong
+          ><span class="sr-only">当时为</span
+          >{{ check.Red ? "红方" : "蓝方" }}</strong
+        >
+        <b>{{ check.Red ? "邪恶阵营" : "正义阵营" }}</b>
+      </div>
+      <p>任务{{ zh[check.Quest] }}结束时的阵营</p>
+      <small v-if="t.Config.Twins">之后若有双兰换阵，本次记录保持不变。</small>
     </article>
     <p
       v-if="card && card.Assassin && now === 'early' && !t.Done"
@@ -520,7 +544,7 @@ function endPeek() {
       本次不出手，仍保留终局刺杀。
     </p>
     <div v-if="card" class="actions" :data-private="identity ? '' : undefined">
-      <button v-if="!identity" class="withdraw" @click="shield">盖上</button>
+      <button v-if="!identity" class="withdraw" @click="shield">隐藏</button>
       <button v-else-if="decision" class="withdraw" @click="hide">
         回到圆桌
       </button>
@@ -532,7 +556,7 @@ function endPeek() {
         <span>
           {{
             panel === "read"
-              ? "已阅收起"
+              ? "我已看清，继续"
               : now === "deal" && decision
                 ? "确认身份"
                 : now === "early" && decision

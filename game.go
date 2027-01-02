@@ -109,9 +109,18 @@ func cleanLabel(s string, max int) string {
 	return s
 }
 
+// A surviving player can review their own snapshot during lineup adjustments.
+// The record follows the member, never the chair or a mutable display name.
+type LakeMemory struct {
+	Reading
+	Name    string
+	Swapped bool
+}
+
 type Member struct {
-	NextReady          bool `json:",omitempty"`
-	Vacant             bool `json:",omitempty"`
+	LastCheck          *LakeMemory `json:",omitempty"`
+	NextReady          bool        `json:",omitempty"`
+	Vacant             bool        `json:",omitempty"`
 	Name, Session, Tab string
 	Avatar             int
 	Ready              bool
@@ -238,6 +247,9 @@ func (r *Room) deal(runs ...roleRun) error {
 		deck = variedDeal(deck, runs, drawTicket)
 	} else {
 		shuffle(deck)
+	}
+	for i := range r.Members {
+		r.Members[i].LastCheck = nil
 	}
 	r.Roles = deck
 	r.Game++
@@ -435,7 +447,8 @@ type Hint struct {
 	What string
 }
 type Secret struct {
-	Allies                             []Hint `json:",omitempty"`
+	LastCheck                          *LakeMemory `json:",omitempty"`
+	Allies                             []Hint      `json:",omitempty"`
 	Role                               string
 	Red, Assassin, Held, Success, Fail bool
 	Hints                              []Hint

@@ -383,6 +383,15 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 			fail(w, 403, "请重新核对当前席位")
 			return
 		}
+		if c.Kind == "lastCheck" {
+			check := room.Members[i-1].LastCheck
+			if room.Phase != "lobby" || room.Stage != c.Stage || c.Game == nil || *c.Game != room.Game || check == nil {
+				fail(w, 403, "本局没有可回看的记录")
+				return
+			}
+			reply(w, Secret{LastCheck: check})
+			return
+		}
 		if c.Kind != "" {
 			a.audio(w, c, sid)
 			return
@@ -652,7 +661,8 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 						return
 					}
 				}
-				if c.Kind == "start" && me == r.Host && r.Phase == "lobby" && r.Config.RoleVariety {
+				if me == r.Host && r.Config.RoleVariety &&
+					(c.Kind == "start" && r.Phase == "lobby" || c.Kind == "rematch" && r.Phase == "result") {
 					c.runs, e = loadRoleRuns(ctx, tx, &r)
 					if e != nil {
 						dbfail(w, e)

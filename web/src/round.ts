@@ -261,13 +261,13 @@ export function hostRound() {
         return;
       }
       defaultVoice(t.Me === (t.Speaker || t.Host));
-      // Dealing increments Game. Only the live lobby -> deal transition
-      // starts a new round; refreshing an already dealt hand must stay quiet.
+      // A fast rematch resets the lobby in memory without broadcasting it.
       const deal =
-        old?.Phase === "lobby" &&
+        old?.ID === t.ID &&
         t.Phase === "deal" &&
         old.Game + 1 === t.Game &&
-        old.Stage + 1 === t.Stage;
+        ((old.Phase === "lobby" && old.Stage + 1 === t.Stage) ||
+          (old.Phase === "result" && old.Stage + 2 === t.Stage));
       const prev =
         old?.ID === t.ID && (old.Game === t.Game || deal) ? old : undefined;
       if (!prev || deal || t.Phase === "lobby") {

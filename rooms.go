@@ -27,6 +27,7 @@ type seatInvitation struct {
 	Remaining int64
 }
 type View struct {
+	CanReview                                                                                                                        bool            `json:",omitempty"`
 	NextSeats                                                                                                                        []int           `json:",omitempty"`
 	PendingConfirmations                                                                                                             []int           `json:",omitempty"`
 	SeatRequest                                                                                                                      *seatInvitation `json:",omitempty"`
@@ -63,6 +64,7 @@ func (a *App) project(r *Room, me int, tab string) View {
 func (a *App) view(r *Room, me int, control bool) View {
 	_, done := r.Votes[me]
 	v := View{Title: r.Title, ID: r.ID, Code: r.Code, Phase: r.Phase, Rev: r.Rev, Stage: r.Stage, Me: me, Host: r.Host, Offer: r.Offer, Deputy: r.Deputy, Game: r.Game, Leader: r.Leader, Quest: r.Quest, Blue: r.Blue, Red: r.Red, Rejected: r.Rejected, Lady: r.Lady, Holders: r.Holders, Assailant: r.Assailant, Target: r.Target, Count: len(r.Votes), Threshold: r.threshold(), Control: control, Spectating: me == 0, Done: done, Locked: r.Locked, Paused: r.Paused, EarlyUsed: r.EarlyUsed, Flipped: r.Flipped, Config: r.Config, Sizes: sizes[r.Config.N-5], Team: r.Team, History: r.History, Winner: r.Winner, Reason: r.Reason, Notice: r.Notice}
+	v.CanReview = control && r.Phase == "lobby" && r.has(me) && r.Members[me-1].LastCheck != nil
 	if control {
 		if q := r.requestFor(me); q != nil {
 			v.SeatRequest = &seatInvitation{From: q.From, To: q.To, ID: q.ID, Remaining: max(0, q.Until*1000-time.Now().UnixMilli())}
@@ -334,14 +336,28 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 		r.DefaultPassword = c.DefaultPassword
 	case "rotate":
 		r.rotate()
-	case "start":
-		if r.Phase != "lobby" || r.seated() != r.Config.N {
+	case "start", "rematch":
+		fast := c.Kind == "rematch"
+		if fast && (r.Phase != "result" || c.Game == nil) || !fast && r.Phase != "lobby" {
 			return illegal
 		}
-		for _, p := range r.Members {
-			if !p.Ready || !a.online(p.Session, a.policy().Offline) {
+		if r.Paused || r.AdminPaused || len(r.Members) != r.Config.N || r.seated() != r.Config.N {
+			return illegal
+		}
+		offline := a.policy().Offline
+		for j, p := range r.Members {
+			ready := p.Ready
+			if fast {
+				ready = j+1 == me || p.NextReady
+			}
+			if !ready || !a.online(p.Session, offline) {
 				return errors.New("需要全员在线且已准备")
 			}
+		}
+		if fast {
+			// Reset and deal under the same room lock. Never publish a lobby frame.
+			// A vacated result seat still has a name but no active session.
+			r.lobby()
 		}
 		return r.deal(c.runs...)
 	case "pause":
@@ -363,6 +379,15 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 	case "again":
 		if r.Phase != "result" {
 			return illegal
+		}
+		// Snapshot the old target before any vacated chairs are removed.
+		for _, check := range r.Checks {
+			m := &r.Members[check.From-1]
+			if m.Session == "" {
+				continue
+			}
+			swapped := r.Config.Twins && slices.Contains(r.Plan[check.Quest:r.Quest], true)
+			m.LastCheck = &LakeMemory{check, r.Members[check.To-1].Name, swapped}
 		}
 		// Release only seats explicitly vacated, never a disconnected participant.
 		if c.ReleaseLeft {

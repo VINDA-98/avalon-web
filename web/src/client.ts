@@ -102,6 +102,7 @@ export const account = shallowRef<{
 } | null>(null);
 export const hall = shallowRef<Hall>({ Rooms: [], People: [] });
 export type Table = {
+  CanReview?: boolean;
   Title: string;
   Parked?: boolean;
   Spectating?: boolean;
@@ -160,6 +161,13 @@ export type Table = {
   History: RecordItem[] | null;
 };
 export type Secret = {
+  LastCheck?: {
+    Quest: number;
+    To: number;
+    Name: string;
+    Red: boolean;
+    Swapped: boolean;
+  };
   Allies?: { Seat: number; What: string }[];
   Role: string;
   Red: boolean;
@@ -1207,7 +1215,13 @@ export function peek(p = "identity") {
   );
   void request(
     "peek",
-    { Room: r.ID, Stage: r.Stage },
+    {
+      Room: r.ID,
+      Stage: r.Stage,
+      ...(r.Phase === "lobby" && r.CanReview
+        ? { Kind: "lastCheck", Game: r.Game }
+        : {}),
+    },
     undefined,
     undefined,
     controller.signal,
@@ -1235,7 +1249,7 @@ export function peek(p = "identity") {
       holdCard(
         (p === "hunt"
           ? 20
-          : p === "identity"
+          : p === "identity" || p === "read"
             ? identitySeconds
             : p === "mission"
               ? missionSeconds

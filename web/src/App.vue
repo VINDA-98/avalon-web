@@ -72,7 +72,7 @@ const title: Record<string, string> = {
   player: "玩家详情",
   menu: "房间管理",
   identity: "我的身份",
-  history: "投票与任务",
+  history: "对局记录",
   nextRoster: "下一局准备",
   latest: "上次表决",
   rules: "圆桌手册",
@@ -184,7 +184,7 @@ const confirmLabel = computed(() => {
     propose: "提交队伍",
     lady: "确认查验",
     kill: "确认刺杀",
-    again: "再来一局",
+    again: "返回等待圆桌",
   };
   return labels[kind] || "确认";
 });
@@ -531,7 +531,7 @@ watch(
                   v-if="panel === 'nextRoster' && t.Phase === 'result'"
                   class="next-roster"
                 >
-                  <p>准备后可继续复盘。房主点「再来一局」，全员回到原桌。</p>
+                  <p>准备后可继续复盘。全员到齐并准备后，房主可直接发牌。</p>
                   <ul>
                     <template v-for="(m, i) in t.Members" :key="i">
                       <li
@@ -543,7 +543,7 @@ watch(
                         <small>{{ m.Online ? "在线" : "离线" }}</small>
                         <span :class="{ ready: m.NextReady }">{{
                           i + 1 === t.Host
-                            ? "房主 · 待开局"
+                            ? "房主 · 发牌"
                             : m.NextReady
                               ? "已准备"
                               : "待准备"
@@ -629,7 +629,7 @@ watch(
               名玩家 · 观战 {{ t?.Spectators?.length || 0 }} 人
             </p>
             <p class="text-center mb-3 opacity-75">
-              保留座次、规则及下局准备，清空本局记录。
+              全员返回等待圆桌，保留规则和准备状态，结束本局复盘。
             </p>
             <div v-if="leftCount" class="apart py-2">
               释放 {{ leftCount }} 个主动退出的座位<van-switch

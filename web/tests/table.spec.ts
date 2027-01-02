@@ -583,13 +583,15 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         await expect(host.locator(".rail .eyebrow")).toContainText("任务 2");
         await click(host, "投票记录");
         const history = host.getByRole("dialog");
+        await expect(history.locator(".journeys .trip")).toHaveCount(1);
+        await confirm(host, "投票");
         await expect(history.locator(".attempt")).toHaveCount(2);
         await history.locator(".attempt button").first().click();
         await expect(history.locator(".detail")).toContainText("失败牌");
         await confirm(host, "按玩家");
-        await expect(history.locator(".seatlist button")).toHaveCount(8);
-        await confirm(host, "公开事件");
-        await confirm(host, "按任务");
+        await expect(history.locator(".travelers button")).toHaveCount(8);
+        await confirm(host, "事件");
+        await confirm(host, "任务摘要");
         await host.screenshot({
           path:
             (process.env.AVALON_QA_DIR || test.info().outputDir) +
@@ -638,7 +640,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
           );
           const witness = reader === host ? pages[1] : host;
           await click(witness, "投票记录");
-          await confirm(witness, "公开事件");
+          await confirm(witness, "事件");
           await expect(witness.locator(".lake-path")).toContainText(
             transfer.Holders.join(" → "),
           );
@@ -651,12 +653,12 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
           ).toContainText("当时为");
           if (early) {
             await expect(reader.locator("[data-private]")).toHaveCount(0, {
-              timeout: 7000,
+              timeout: 12000,
             });
             expect((await states())[0].Phase).toBe("read");
             await confirm(reader, "翻开查验结果");
           }
-          await confirm(reader, "已阅收起");
+          await confirm(reader, "我已看清，继续");
         };
         await lady();
         await expect(host.locator(".spell h2")).toHaveText("回合确认");
@@ -832,7 +834,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
           await expect(select(pages[1], "观战 0 人")).toBeVisible();
         }
         await expect(select(host, "返回大厅")).toHaveCount(0);
-        await click(pages[1], "返回对局并准备");
+        await click(pages[1], "再来一局");
         await expect(host.locator(".next-status")).toContainText("1 / 7");
         await host.locator(".next-status").click();
         await expect(host.locator(".next-roster li")).toHaveCount(8);
@@ -840,7 +842,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         await closeSheet(host);
         await click(pages[1], "已准备 · 取消");
         await expect(host.locator(".next-status")).toContainText("0 / 7");
-        await click(pages[1], "返回对局并准备");
+        await click(pages[1], "再来一局");
         await expect(host.locator(".next-status")).toContainText("1 / 7");
         await click(host, "房间管理");
         await confirm(host, "离开或移交");
@@ -851,19 +853,54 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
         await expect(preview).toContainText("8 名玩家");
         await expect(host.locator(".sheet input")).toHaveCount(0);
         await confirm(host, "取消");
-        await click(host, "再来一局");
-        await confirm(host, "再来一局");
-        await expect(host.locator(".rail h2")).toHaveText("等待入座");
-        await Promise.all(
-          pages.map((p) =>
-            expect(p.locator(".room-code")).toContainText("已锁房"),
-          ),
-        );
-        await expect(select(pages[1], "取消准备")).toBeVisible();
         if (mode === "full") {
-          expect((await states()).every((v) => v.Config.RoleVariety)).toBe(
-            true,
+          await Promise.all(pages.slice(2).map((p) => click(p, "再来一局")));
+          await expect(host.locator(".next-status")).toContainText("7 / 7");
+          await click(pages[1], "查看战报");
+          await expect(pages[1].locator(".journeys .trip")).toHaveCount(5);
+          await click(pages[2], "身份");
+          await expect(pages[2].locator(".persona")).toBeVisible();
+          await click(host, "再来一局");
+          await auto("deal");
+          for (const [i, v] of (await states()).entries()) {
+            expect(v).toMatchObject({
+              ID: settled[i].ID,
+              Me: settled[i].Me,
+              Config: settled[i].Config,
+              Game: settled[i].Game + 1,
+              Phase: "deal",
+              Count: 0,
+            });
+            expect(v.Config.RoleVariety).toBe(true);
+            expect(v.Members.every((m: any) => !m.NextReady && !m.Role)).toBe(
+              true,
+            );
+            await expect(
+              pages[i].locator("[data-private],.journeys"),
+            ).toHaveCount(0);
+            await expect(select(pages[i], "查看身份牌")).toBeVisible();
+          }
+          await Promise.all(
+            pages.map(async (p) => {
+              await click(p, "查看身份牌");
+              await confirm(p, "确认身份");
+            }),
           );
+          await auto("propose");
+          await click(host, "房间管理");
+          await confirm(host, "中止本局");
+          await confirm(host, "确认中止");
+          await auto("lobby");
+        } else {
+          await click(host, "调整阵容与座次");
+          await confirm(host, "返回等待圆桌");
+          await expect(host.locator(".rail h2")).toHaveText("等待入座");
+          await Promise.all(
+            pages.map((p) =>
+              expect(p.locator(".room-code")).toContainText("已锁房"),
+            ),
+          );
+          await expect(select(pages[1], "取消准备")).toBeVisible();
         }
         await click(host, "房间管理");
         await confirm(host, "永久解散房间");

@@ -216,7 +216,10 @@ test("standard rules and a rejected proposal do not imply play", async ({
   );
   await btn("投票记录").tap();
   await btn("按玩家").tap();
-  await expect(page.getByText(/入选提案 · 未出征/)).toBeVisible();
+  await btn("1 号 玩家1").tap();
+  await expect(page.locator(".totals")).toContainText("出征 0 次");
+  await page.locator(".ballots summary").tap();
+  await expect(page.locator(".ballots")).toContainText("提名未出征");
 });
 
 test("sound settings reflect actual phases and parity", async ({ page }) => {
@@ -607,7 +610,7 @@ test("wrap-around leader rotation is local, once only, and fifth rejection ends 
   expect(actions).toEqual([]);
 });
 
-test("a private reading can be held and covered, only explicit acknowledgement acts", async ({
+test("a private reading can be extended and covered, only explicit acknowledgement acts", async ({
   page,
 }) => {
   const { btn, actions } = await fixture(page, {
@@ -625,16 +628,16 @@ test("a private reading can be held and covered, only explicit acknowledgement a
   await btn("翻开查验结果").tap();
   const result = page.locator("[data-private]");
   await expect(result).toContainText("当时为红方");
-  await result.hover();
-  await page.mouse.down();
-  await page.waitForTimeout(5300);
+  await expect(page.locator(".phaseTag")).toContainText("10 秒后隐藏");
+  await btn("延长阅读至 20 秒").tap();
+  await expect(page.locator(".phaseTag")).toContainText("20 秒后隐藏");
+  await page.waitForTimeout(10500);
   await expect(result).toBeVisible();
-  await page.mouse.up();
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(result).toHaveCount(0);
   expect(actions).toEqual([]);
   await btn("翻开查验结果").tap();
-  await btn("已阅收起").tap();
+  await btn("我已看清，继续").tap();
   await expect.poll(() => actions.slice()).toEqual(["read"]);
 });
 
@@ -923,10 +926,371 @@ test("only the executor can open the hunt, backgrounding and a new stage discard
   await update({ Rev: 4, Stage: 15, Attempts: [1, 3] });
   await expect(hunt).toHaveCount(0);
   await btn("投票记录").tap();
-  await btn("公开事件").tap();
+  await btn("事件").tap();
   await expect(page.getByRole("dialog")).toContainText(
     "第 2 刀 · 3 号 · 未命中",
   );
   await expect(page.getByRole("dialog")).not.toContainText("奥伯伦");
   expect(actions).toEqual([]);
 });
+
+const sampleTrips = [
+  {
+    Quest: 1,
+    Try: 1,
+    Team: [2, 7, 8],
+    Leader: 1,
+    Pass: false,
+    Yes: [1, 2, 3],
+    No: [4, 5, 6, 7, 8],
+    Fails: 0,
+    Result: "",
+  },
+  ...[
+    [1, 2, 3],
+    [1, 3, 4, 5],
+    [1, 3, 6, 7],
+    [2, 3, 4, 6, 8],
+    [1, 2, 3, 5, 8],
+  ].map((Team, i) => ({
+    Quest: i + 1,
+    Try: i ? 1 : 2,
+    Leader: i + 2,
+    Team,
+    Pass: true,
+    Yes: [1, 2, 3, 4, 5],
+    No: [6, 7, 8],
+    Fails: i >= 1 && i <= 3 ? 1 : 0,
+    Result: ["成功", "失败", "失败", "成功", ""][i],
+  })),
+];
+const snap = async (page: Page, name: string) => {
+  await expect(page.locator("vite-error-overlay")).toHaveCount(0);
+  await expect(page).toHaveTitle(/阿瓦隆/);
+  await page.waitForTimeout(380);
+  await page.screenshot({ path: test.info().outputDir + "/" + name + ".png" });
+};
+test("public expeditions count completed teams only, comparisons and ballots", async ({
+  page,
+}) => {
+  const { btn, actions } = await fixture(page, {
+    Phase: "mission",
+    Quest: 5,
+    History: sampleTrips,
+    Team: sampleTrips[5].Team,
+    Done: true,
+    Holders: [8, 2, 5, 6],
+  });
+  await btn("投票记录").tap();
+  const j = page.locator(".journeys");
+  await expect(btn("任务摘要")).toHaveAttribute("aria-pressed", "true");
+  await expect(j.locator(".trip")).toHaveCount(5);
+  await expect(j.locator(".choices button")).toHaveCount(4);
+  await expect(j.locator(".trip").nth(3)).toContainText(
+    /成功.*1 张失败牌.*需 2 张/s,
+  );
+  await expect(j.locator(".trip").last()).toContainText("执行中");
+  await expect(j.locator(".compare")).toContainText("失败任务共同出征");
+  const groups = j.locator(".match");
+  await expect(groups.first().locator("button")).toHaveText([
+    "1 玩家1",
+    "3 玩家3",
+  ]);
+  await expect(groups.nth(1).locator("button")).toHaveText([
+    "4 玩家4",
+    "5 玩家5",
+  ]);
+  await expect(groups.nth(2).locator("button")).toHaveText([
+    "6 玩家6",
+    "7 玩家7",
+  ]);
+  await snap(page, "comparison");
+  await btn("对比任务四").tap();
+  await expect(groups.first().locator("button")).toHaveText(["3 玩家3"]);
+  await expect(groups.nth(3).locator("button")).toHaveText([
+    "2 玩家2",
+    "8 玩家8",
+  ]);
+  await expect(btn("对比任务一")).toBeDisabled();
+  await btn("清除选择").tap();
+  await expect(groups).toHaveCount(0);
+  await btn("任务一 · 查看组队投票").tap();
+  await expect(page.locator(".detail")).toContainText(/反对.*玩家8/s);
+  await expect(page.locator(".attempt")).toHaveCount(6);
+  await btn("按玩家").tap();
+  await expect(j.locator(".travelers > button")).toHaveCount(8);
+  await expect(
+    j.locator(".travelers > button").nth(2).locator(".trips span"),
+  ).toHaveCount(4);
+  await snap(page, "roster");
+  await btn("3 号 玩家3").tap();
+  await expect(j.locator(".totals")).toContainText(
+    /出征 4 次.*成功 2.*失败 2/s,
+  );
+  await expect(j.locator(".log").first()).toContainText("2 玩家2");
+  await j.locator(".ballots summary").tap();
+  await expect(j.locator(".ballots .line")).toHaveCount(6);
+  await expect(j.locator(".ballots summary")).toContainText("赞成 6 次");
+  await j.locator(".log").first().getByText("2 玩家2").tap();
+  await expect(j.locator("h3")).toContainText("2 号 玩家2");
+  await btn("全员出征记录").tap();
+  await btn("事件").tap();
+  await expect(page.getByRole("dialog")).toContainText("双兰转换阵营");
+  await expect(page.getByRole("dialog")).toContainText("8 号查验了 2 号");
+  await expect(page.getByRole("dialog")).not.toContainText(
+    /当时为|邪恶阵营|正义阵营/,
+  );
+  expect(actions).toEqual([]);
+});
+for (const red of [true, false]) {
+  test(
+    "private lake verdict and neutral swap warning " + (red ? "red" : "blue"),
+    async ({ page }) => {
+      const { btn, actions, update } = await fixture(page, {
+        Phase: "read",
+        Reader: 2,
+        Lady: 6,
+        Holders: [2, 6],
+      });
+      await page.route("**/api/v1/peek", (r) =>
+        r.fulfill({
+          json: {
+            Role: "忠臣",
+            Held: true,
+            Checks: [{ Quest: 2, From: 2, To: 6, Red: red }],
+          },
+        }),
+      );
+      await btn("翻开查验结果").tap();
+      const side = page.locator(".lake-side");
+      await expect(side).toContainText(red ? "红方邪恶阵营" : "蓝方正义阵营");
+      await expect(
+        side.locator(red ? "svg.lucide-swords" : "svg.lucide-shield"),
+      ).toHaveCount(1);
+      await expect(page.locator(".lake-target")).toContainText("6 号 · 玩家6");
+      await snap(page, red ? "red" : "blue");
+      await btn("隐藏").tap();
+      await expect(side).toHaveCount(0);
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "翻开查验结果" })
+        .tap();
+      await expect(side).toBeVisible();
+      await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+      await expect(side).toHaveCount(0);
+      expect(actions).toEqual([]);
+      await update({
+        Stage: 17,
+        Phase: "result",
+        Winner: "蓝",
+        Quest: 4,
+        Blue: 3,
+        Reason: "任务完成",
+        History: sampleTrips.slice(0, 5),
+      });
+      await btn("身份").tap();
+      const memory = page.locator(".lake-memory");
+      await expect(memory).toContainText("我的查验记录");
+      await expect(memory).toContainText("任务二后 · 6 号 玩家6");
+      await expect(memory).toContainText(red ? "当时为红方" : "当时为蓝方");
+      await expect(memory).toContainText("此后发生过双兰换阵");
+      await expect(memory).not.toContainText(/兰斯洛特|忠臣/);
+      await memory.scrollIntoViewIfNeeded();
+      await snap(page, red ? "memory" : "memory-blue");
+      await update({
+        Phase: "deal",
+        Stage: 19,
+        Game: 2,
+        History: [],
+        Holders: [8],
+        Lady: 8,
+      });
+      await expect(page.locator("[data-private]")).toHaveCount(0);
+      await expect(btn("查看身份牌")).toBeVisible();
+    },
+  );
+}
+test("five rejections do not generate a mission or a failed player", async ({
+  page,
+}) => {
+  const { btn } = await fixture(page, {
+    Phase: "result",
+    Winner: "红",
+    Reason: "同一任务连续五次组队被否决",
+    Quest: 1,
+    History: Array.from({ length: 5 }, (_, i) => ({
+      ...sampleTrips[0],
+      Try: i + 1,
+    })),
+  });
+  await btn("查看战报").tap();
+  await expect(page.locator(".journeys")).toContainText("暂无出征记录");
+  await btn("按玩家").tap();
+  await expect(page.getByText("暂未出征", { exact: true })).toHaveCount(8);
+  await btn("投票").tap();
+  await expect(page.locator(".attempt")).toHaveCount(5);
+});
+test("replay requires the owner, a full room and all seats online", async ({
+  page,
+}) => {
+  const Members = Array.from({ length: 8 }, (_, i) => ({
+    Name: "月下骑" + (i + 1),
+    Online: i !== 7,
+    NextReady: i !== 0,
+    Role: "忠臣",
+    Color: "蓝",
+  }));
+  const { btn, actions, update } = await fixture(page, {
+    Phase: "result",
+    Me: 1,
+    Winner: "红",
+    Reason: "三次任务失败",
+    Quest: 3,
+    Members,
+  });
+  await expect(btn("等待上线")).toBeDisabled();
+  await expect(page.locator(".next-status")).toContainText("月下骑8");
+  await page.locator(".next-status").tap();
+  await expect(page.locator(".next-roster li").last()).toContainText("离线");
+  Members[7].Online = true;
+  Members[7].NextReady = false;
+  await update({ Members, Rev: 2 });
+  await expect(page.locator(".next-roster li").last()).toContainText("待准备");
+  await btn("关闭").tap();
+  await expect(btn("等待准备")).toBeDisabled();
+  await update({ NextSeats: [1, 2, 3, 4, 5, 6, 7], Rev: 3 });
+  await expect(btn("等待补位")).toBeDisabled();
+  Members[7].NextReady = true;
+  await update({ Members, NextSeats: [1, 2, 3, 4, 5, 6, 7, 8], Rev: 4 });
+  await expect(btn("再来一局")).toBeEnabled();
+  expect(actions).toEqual([]);
+  await btn("再来一局").tap();
+  await expect.poll(() => actions.slice()).toEqual(["rematch"]);
+});
+
+test("lake memory distinguishes possession, read-only review, loss of focus and redeal", async ({
+  page,
+}) => {
+  const { btn, update, actions } = await fixture(page, {
+    Phase: "propose",
+    Quest: 3,
+    Lady: 4,
+    Holders: [8, 4],
+  });
+  let secret: object = { Role: "忠臣" };
+  await page.route("**/api/v1/peek", (route) =>
+    route.fulfill({ json: secret }),
+  );
+  async function memory(phrase: string) {
+    await btn("身份").tap();
+    await expect(page.locator(".lake-memory")).toContainText(phrase);
+    await btn("关闭").tap();
+  }
+  await memory("未持有湖中女神");
+  secret = { Role: "忠臣", Held: true };
+  await update({ Lady: 2, Holders: [8, 2], Rev: 2 });
+  await memory("当前持有 · 尚未查验");
+  await update({ Phase: "result", Winner: "红", Stage: 14, Rev: 3 });
+  await memory("曾持有 · 本局未进行查验");
+  await update({
+    Phase: "lobby",
+    Stage: 15,
+    Rev: 4,
+    Lady: 0,
+    Holders: [],
+    CanReview: true,
+    Winner: "",
+  });
+  secret = {
+    Role: "",
+    LastCheck: { Quest: 2, Name: "原玩家", To: 7, Red: false, Swapped: true },
+  };
+  await btn("投票记录").tap();
+  await btn("上局 · 我的查验记录").tap();
+  await expect(page.locator(".lake-memory")).toContainText("7 号 原玩家");
+  await expect(page.locator(".persona")).toHaveCount(0);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      value: true,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.locator("[data-private]")).toHaveCount(0);
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, "hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await update({ Phase: "deal", Game: 2, Stage: 16, Rev: 5, CanReview: false });
+  await expect(btn("查看身份牌")).toBeVisible();
+  await expect(page.locator(".boardWrap")).not.toContainText("原玩家");
+  expect(actions).toEqual([]);
+});
+for (const [width, height] of [
+  [320, 620],
+  [390, 844],
+  [768, 1024],
+  [1440, 900],
+]) {
+  test("verdict, summary and rematch at " + width, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (e) => {
+      if (e.type() === "error") errors.push(e.text().slice(0, 80));
+    });
+    await page.setViewportSize({ width, height });
+    const { btn, actions, update } = await fixture(page, {
+      Phase: "read",
+      Reader: 2,
+      Lady: 6,
+      Holders: [2, 6],
+    });
+    await page.route("**/api/v1/peek", (r) =>
+      r.fulfill({
+        json: { Role: "忠臣", Checks: [{ Quest: 2, To: 6, Red: false }] },
+      }),
+    );
+    await btn("翻开查验结果").tap();
+    await expect(page.locator(".lake-side")).toContainText("正义阵营");
+    await snap(page, "verdict" + width);
+    await expect(btn("我已看清，继续")).toBeInViewport({ ratio: 0.98 });
+    await btn("我已看清，继续").tap();
+    await expect.poll(() => actions.slice()).toEqual(["read"]);
+    await update({
+      Phase: "result",
+      Stage: 18,
+      History: sampleTrips.slice(0, 5),
+      Quest: 4,
+      Winner: "蓝",
+      Reason: "刺杀未命中梅林",
+      Rev: 2,
+      Assailant: 1,
+      Target: 2,
+      Me: 2,
+    });
+    await expect(btn("再来一局")).toBeInViewport({ ratio: 0.98 });
+    await btn("查看战报").tap();
+    await expect(page.locator(".journeys .trip")).toHaveCount(4);
+    await snap(page, "journeys" + width);
+    await page.locator(".review-lines summary").tap();
+    await expect(page.locator(".review-lines .rowline").first()).toBeVisible();
+    await page.locator(".review-lines summary").tap();
+    for (const selector of [
+      ".record-tabs",
+      ".journeys",
+      ".journeys .choices",
+    ]) {
+      expect(
+        await page
+          .locator(selector)
+          .evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
+      ).toBe(true);
+    }
+    await btn("按玩家").tap();
+    await expect(page.locator(".travelers > button")).toHaveCount(8);
+    await btn("关闭").tap();
+    await btn("再来一局").tap();
+    await expect.poll(() => actions.slice()).toEqual(["read", "nextReady"]);
+    expect(errors).toEqual([]);
+  });
+}

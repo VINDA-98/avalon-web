@@ -248,6 +248,7 @@ func (r *Room) vacate(seat int) {
 		r.Speaker = 0
 	}
 	r.Members[seat-1].NextReady = false
+	r.Members[seat-1].LastCheck = nil
 	r.Members[seat-1].Session = ""
 	r.Members[seat-1].Tab = ""
 }

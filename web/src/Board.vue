@@ -189,6 +189,37 @@ const nextPlayers = computed(
 const nextWaiting = computed(() =>
   nextPlayers.value.filter((n) => !t.value.Members[n - 1].NextReady),
 );
+const nextOffline = computed(() =>
+  nextPlayers.value.filter((n) => !t.value.Members[n - 1].Online),
+);
+const missingSeats = computed(
+  () => t.value.Config.N - 1 - nextPlayers.value.length,
+);
+const canRedeal = computed(
+  () =>
+    finished.value &&
+    host.value &&
+    !blocked.value &&
+    !busy.value &&
+    !missingSeats.value &&
+    !nextWaiting.value.length &&
+    !nextOffline.value.length &&
+    t.value.Members[t.value.Host - 1]?.Online,
+);
+const nextHint = computed(() => {
+  if (missingSeats.value > 0)
+    return "缺 " + missingSeats.value + " 人 · 需补位";
+  const away = nextOffline.value;
+  const pending = away.length ? away : nextWaiting.value;
+  if (!pending.length) return host.value ? "全员就绪" : "等待房主发牌";
+  const nums =
+    pending.length === 1
+      ? pending[0] + " 号 " + t.value.Members[pending[0] - 1].Name + " "
+      : pending.length > 3
+        ? pending.length + " 人"
+        : pending.join("、") + " 号";
+  return nums + (away.length ? "离线" : "待准备");
+});
 const waitTime = ref(0);
 watch(
   [() => t.value.Stage, () => t.value.ID, blocked],
@@ -1010,7 +1041,7 @@ watch(
         >
           <DoorOpen />{{ guest ? "退出观战" : "大厅" }}
         </button>
-        <template v-if="!guest && !lobby && !finished">
+        <template v-if="!guest && !lobby">
           <button
             v-for="title in ['身份', '我的身份']"
             :key="title"
@@ -1599,45 +1630,62 @@ watch(
               <span> 跳过换阵动画 </span>
             </button></template
           >
-          <template v-else-if="finished"
-            ><button
-              class="textaction"
-              v-if="!host"
+          <template v-else-if="finished">
+            <button class="textaction" @click="show('history')">
+              <ScrollText />查看战报
+            </button>
+            <button
+              v-if="host"
+              class="primary goldBtn cta replay"
+              :disabled="!canRedeal"
+              @click="act('rematch')"
+            >
+              <span
+                ><Swords />{{
+                  missingSeats
+                    ? "等待补位"
+                    : nextOffline.length
+                      ? "等待上线"
+                      : nextWaiting.length
+                        ? "等待准备"
+                        : "再来一局"
+                }}</span
+              >
+            </button>
+            <button
+              v-else
+              class="primary goldBtn cta replay"
               :disabled="blocked || busy"
               @click="act('nextReady', { Value: !t.Members[me - 1].NextReady })"
             >
-              {{
-                t.Members[me - 1].NextReady ? "已准备 · 取消" : "返回对局并准备"
-              }}</button
-            ><button
-              class="textaction"
-              v-if="host"
-              @click="
-                emit(
-                  'ask',
-                  '原房再来一局？',
-                  '保留座次和规则，清空本局记录。',
-                  'again',
-                )
-              "
-            >
-              <Swords />再来一局</button
-            ><button class="primary goldBtn cta" @click="show('history')">
-              <span> <ScrollText />展开战报 </span>
-            </button></template
-          >
+              <span
+                ><Swords />{{
+                  t.Members[me - 1].NextReady ? "已准备 · 取消" : "再来一局"
+                }}</span
+              >
+            </button>
+          </template>
         </div>
-        <button
-          v-if="finished"
-          class="next-status"
-          aria-haspopup="dialog"
-          @click="show('nextRoster')"
-        >
-          下局已准备 {{ nextPlayers.length - nextWaiting.length }} /
-          {{ nextPlayers.length }} ·
-          {{ host ? "查看名单" : "等房主再来一局" }} ›
-        </button>
-        <p v-else class="helper" aria-live="polite">
+        <div class="rematch-meta" v-if="finished && !guest && t.Control">
+          <button
+            class="next-status"
+            aria-haspopup="dialog"
+            @click="show('nextRoster')"
+          >
+            {{ nextPlayers.length - nextWaiting.length }} /
+            {{ t.Config.N - 1 }} 已准备 · {{ nextHint }} ›
+          </button>
+          <button
+            v-if="host"
+            class="change-lineup"
+            @click="
+              emit('ask', '调整阵容与座次？', '全员返回等待圆桌。', 'again')
+            "
+          >
+            调整阵容与座次
+          </button>
+        </div>
+        <p v-else-if="!finished" class="helper" aria-live="polite">
           <button
             class="swap-hint"
             v-if="lobby && seatRequest"

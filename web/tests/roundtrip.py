@@ -26,7 +26,7 @@ class Player:
   data=self.req('view');self.csrf=data['CSRF'];self.v=data['View'];self.rooms=data.get('Hall',{}).get('Rooms',[]);return self.v
  def act(self,kind,exp=200,**kw):
   r=self.sync() or {}
-  return self.req('action',dict(Kind=kind,Op=uid(),Stage=r.get('Stage',0),Rev=r.get('Rev',0),Room=r.get('ID',''),**kw),exp)
+  return self.req('action',dict(Kind=kind,Op=uid(),Game=r.get('Game',0),Stage=r.get('Stage',0),Rev=r.get('Rev',0),Room=r.get('ID',''),**kw),exp)
  def peek(self,exp=200):
   r=self.sync()
   return self.req('peek',dict(Room=r['ID'],Stage=r['Stage']),exp)
@@ -143,12 +143,35 @@ for mode in ['early','normal','live-close','live-abort']:
  host.act('removeSpectator',Name=watchers[0].name)
  assert watchers[0].sync() is None
  watchers[0].act('recover',exp=409,Code=code,Pass=pw,Name=players[2].name)
- host.act('again'); assert not host.sync()['History']
  if mode=='normal':
-  assert host.sync()['Config']['RoleVariety']
-  many(players,'ready',Value=True);host.act('start')
-  assert all(p.sync()['Phase']=='deal' for p in players)
+  many(players[1:],'nextReady',Value=True)
+  v=host.sync()
+  assert v['Phase']=='result' and v['Config']['RoleVariety']
+  players[1].act('rematch',exp=409)
+  watchers[1].act('rematch',exp=409)
+  cmd=dict(Kind='rematch',Stage=v['Stage'],Room=v['ID'],Game=v['Game'],Rev=v['Rev'],Op=uid())
+  with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+   list(executor.map(lambda _:host.req('action',cmd),range(8)))
+  host.req('action',dict(cmd,Op=uid()),409)
+  host.req('peek',dict(Room=v['ID'],Stage=v['Stage']),403)
+  for p in players+[watchers[1]]:
+   state=p.sync()
+   assert state['Phase']=='deal' and state['Game']==v['Game']+1 and state['Rev']==v['Rev']+1
+   assert state['Config']==v['Config'] and not state['History'] and not state['Winner']
+   assert all(not m.get('NextReady') for m in state['Members'])
+  assert not any(p.peek()['Checks'] for p in players)
   assert sorted(p.peek()['Role'] for p in players)==sorted(v['Role'] for v in roles)
+ else:
+  reader=players[r['Holders'][0]-1]
+  old=reader.peek()['Checks'][-1]
+  host.act('again');assert not host.sync()['History']
+  v=reader.sync()
+  req=dict(Kind='lastCheck',Room=v['ID'],Game=v['Game'],Stage=v['Stage'])
+  snapshot=reader.req('peek',req)['LastCheck']
+  assert all(snapshot[k]==val for k,val in old.items())
+  assert snapshot['Name']==players[old['To']-1].name
+  players[old['To']-1].req('peek',req,403)
+  watchers[1].req('peek',req,403)
  host.act('close',Code=code[-2:])
  assert all(p.sync() is None for p in players+watchers)
  print(mode,q,'quests, seat recovery, private check, assassination, rematch, close OK')

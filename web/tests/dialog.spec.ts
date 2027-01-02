@@ -101,10 +101,10 @@ for (const dark of [true, false]) {
     });
     await page.setViewportSize({ width: 568, height: 320 });
     await page.reload();
-    await button(page, "再来一局").tap();
+    await button(page, "调整阵容与座次").tap();
     await expect(dialog).toHaveCSS("opacity", "1");
     await readable(dialog.locator("p").first());
-    await expect(label).toHaveText("再来一局");
+    await expect(label).toHaveText("返回等待圆桌");
     await readable(label);
     await button(page, "取消").tap();
     await expect(dialog).toBeHidden();

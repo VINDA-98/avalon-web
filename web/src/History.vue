@@ -22,13 +22,14 @@ import {
   table,
   show,
   toast,
+  peek,
   name as label,
   connected,
   busy,
   hide,
   panel,
 } from "./client";
-import Piece from "./Piece.vue";
+import Expeditions from "./Expeditions.vue";
 import Relic from "./Relic.vue";
 const p = defineProps<{ manual?: boolean; latest?: boolean }>();
 const t = computed(() => table.value!);
@@ -46,20 +47,18 @@ function teamChanges(team: number[], i: number) {
     : "与上队相同";
 }
 const rows = computed(() =>
-  (t.value.History || [])
-    .map((h, i) => ({
-      delta: teamChanges(h.Team, i),
-      q: h.Quest,
-      a: h.Try,
-      lead: h.Leader,
-      team: h.Team,
-      opp: h.No || [],
-      yes: h.Yes || [],
-      pass: h.Pass,
-      result: h.Result,
-      bad: h.Result ? h.Fails : -1,
-    }))
-    .slice(p.latest ? -1 : 0),
+  (t.value.History || []).map((h, i) => ({
+    delta: teamChanges(h.Team, i),
+    q: h.Quest,
+    a: h.Try,
+    lead: h.Leader,
+    team: h.Team,
+    opp: h.No || [],
+    yes: h.Yes || [],
+    pass: h.Pass,
+    result: h.Result,
+    bad: h.Result ? h.Fails : -1,
+  })),
 );
 const set = (ns: number[]) => ns.join("、");
 const n = computed(() => t.value.Config.N);
@@ -165,10 +164,10 @@ const story = computed(() => {
     rejects: log.filter((h) => !h.Pass).length,
   };
 });
-const tab = ref(0),
+const tab = ref(p.latest ? 2 : 0),
   focus = ref(0),
   open = ref(-1),
-  seat = ref(t.value.Me || 1);
+  seat = ref(0);
 const tabsEl = ref<HTMLElement>();
 const onlyCurrent = ref(false);
 const present = computed(() =>
@@ -247,21 +246,43 @@ onMounted(async () => {
   await nextTick();
   tabsEl.value?.closest(".content")?.scrollTo(0, b.scroll);
 });
-const ordered = computed(() => rows.value.slice().reverse());
+const latestOnly = ref(!!p.latest);
+const ordered = computed(() =>
+  rows.value.slice(latestOnly.value ? -1 : 0).reverse(),
+);
 const tasks = computed(() => [...new Set(ordered.value.map((r) => r.q))]);
 type Round = (typeof rows.value)[number];
 const result = (r: Round) =>
   !r.pass ? "组队否决" : r.result ? "任务" + r.result : "组队通过";
+function selectPlayer(n: number) {
+  tab.value = 1;
+  seat.value = n;
+  tabsEl.value?.closest(".content")?.scrollTo(0, 0);
+}
+async function inspectProposal(quest: number) {
+  latestOnly.value = false;
+  tab.value = 2;
+  open.value = rows.value.findIndex((row) => row.q === quest && row.pass);
+  await nextTick();
+  tabsEl.value
+    ?.closest(".content")
+    ?.querySelector(".ledger button[aria-expanded=true]")
+    ?.scrollIntoView({ block: "nearest" });
+}
 function secret() {
-  if (t.value.Phase === "lobby") return toast("房主发牌后即可查看身份");
+  if (t.value.Phase === "lobby" && !t.value.CanReview)
+    return toast("房主发牌后即可查看身份");
   if (!connected.value || !t.value.Control || t.value.Paused)
     return toast("当前无法查看身份");
-  show("identity");
+  peek();
 }
 </script>
 <template>
   <p v-if="log && t.Phase === 'lobby'" class="small centered pad">
-    开局后，这里会记录每轮组队投票与任务结果。
+    <button v-if="t.CanReview" class="textBtn" @click="secret">
+      <LockKeyhole :size="15" />上局 · 我的查验记录
+    </button>
+    <template v-else>开局后，这里会记录每轮组队投票与任务结果。</template>
   </p>
   <template v-else-if="log">
     <button
@@ -272,49 +293,64 @@ function secret() {
     >
       {{ pending }}
     </button>
-    <div class="tabs" ref="tabsEl">
+    <div class="tabs record-tabs" ref="tabsEl">
       <button
-        v-for="(x, i) in ['按任务', '按玩家', '公开事件']"
+        v-for="(x, i) in ['任务摘要', '按玩家', '投票', '事件']"
         :aria-pressed="tab === i"
         :class="{ chosen: tab === i }"
-        @click="tab = i"
+        @click="
+          latestOnly = false;
+          tab = i;
+          seat = 0;
+        "
       >
         {{ x }}
       </button>
     </div>
-    <template v-if="tab === 0">
-      <article class="box" v-if="t.Phase === 'result' && !latest">
-        <div class="between">
-          <h3>本局回顾</h3>
-          <b>{{ t.Winner ? t.Winner + "方胜利" : "追猎完成" }}</b>
-        </div>
-        <p
-          v-if="
-            t.Target &&
-            t.Attempts?.length &&
-            t.Attempts.length > 1 &&
-            t.Config.Hunt === 'continuous'
-          "
+    <details
+      class="review-lines"
+      v-if="tab === 0 && t.Phase === 'result' && !latest"
+    >
+      <summary>
+        本局回顾　{{ t.Winner ? t.Winner + "方胜利" : "追猎完成" }} · 蓝
+        {{ t.Blue }} / 红 {{ t.Red }}
+      </summary>
+      <p
+        v-if="
+          t.Target &&
+          t.Attempts?.length &&
+          t.Attempts.length > 1 &&
+          t.Config.Hunt === 'continuous'
+        "
+      >
+        首刀未中，蓝方获胜。第 {{ t.Attempts.length }} 刀找到梅林，胜负不变。
+      </p>
+      <p v-else>{{ t.Reason }}</p>
+      <p class="small">
+        {{ story.count }} 次任务 · {{ rows.length }} 次组队 ·
+        {{ story.rejects }} 次否决
+      </p>
+      <p class="small" v-if="t.Config.Twins || t.Config.Lady">
+        <span v-if="t.Config.Twins">双兰换阵 {{ story.swaps }} 次　</span>
+        <span v-if="t.Config.Lady"
+          >女神传递 {{ Math.max(0, (t.Holders?.length || 0) - 1) }} 次</span
         >
-          首刀未中，蓝方获胜。第 {{ t.Attempts.length }} 刀找到梅林，胜负不变。
-        </p>
-        <p v-else>{{ t.Reason }}</p>
-        <p>任务比分 · 蓝 {{ t.Blue }} / 红 {{ t.Red }}</p>
-        <p class="small">
-          {{ story.count }} 次任务 · {{ rows.length }} 次组队 ·
-          {{ story.rejects }} 次否决
-        </p>
-        <p class="small" v-if="t.Config.Twins || t.Config.Lady">
-          <span v-if="t.Config.Twins">双兰换阵 {{ story.swaps }} 次　</span>
-          <span v-if="t.Config.Lady"
-            >女神传递 {{ Math.max(0, (t.Holders?.length || 0) - 1) }} 次</span
-          >
-        </p>
-        <p v-for="line in story.lines" class="rowline">{{ line }}</p>
-      </article>
+      </p>
+      <p v-for="line in story.lines" class="rowline">{{ line }}</p>
+    </details>
+    <Expeditions
+      v-if="tab === 0 || tab === 1"
+      :history="t.History || []"
+      :names="t.Members.map((m) => m.Name)"
+      :players="tab === 1"
+      :seat="seat"
+      @player="selectPlayer"
+      @vote="inspectProposal"
+    />
+    <template v-if="tab === 2">
       <p class="small between" style="margin: 10px 3px">
         <span>最新在前 · 点开查看每个人的票</span
-        ><span>{{ rows.length }} 次组队</span>
+        ><span>{{ ordered.length }} 次组队</span>
       </p>
       <p v-if="!tasks.length" class="box">还没有完成的表决</p>
       <article v-for="q0 in tasks" class="box ledger">
@@ -371,50 +407,7 @@ function secret() {
         </div>
       </article>
     </template>
-    <div v-if="tab === 1" class="box">
-      <div
-        class="seatlist"
-        :class="{ many: n >= 9 }"
-        :style="{ '--seats': t.Config.N }"
-      >
-        <button
-          v-for="n in t.Members.length"
-          :aria-label="label(n)"
-          :aria-pressed="seat === n"
-          @click="seat = n"
-        >
-          <Piece
-            :n="n"
-            :selected="seat === n"
-            :size="
-              t.Config.N >= 9 ? '32px' : 'min(calc(74cqw / var(--seats)),34px)'
-            "
-          />
-        </button>
-      </div>
-      <h3>{{ label(seat) }} · 投票记录</h3>
-      <div class="rowline" v-for="r in ordered">
-        <div>
-          任务{{ zh[r.q] }} · 第{{ zh[r.a] }}次组队
-          <p class="small">
-            {{ r.lead === seat ? "队长 · " : ""
-            }}{{
-              r.team.includes(seat)
-                ? r.pass
-                  ? "已出征"
-                  : "入选提案 · 未出征"
-                : "未入选"
-            }}
-            · {{ result(r) }}
-          </p>
-        </div>
-        <b :class="{ loss: r.opp.includes(seat) }">{{
-          r.opp.includes(seat) ? "反对" : "赞成"
-        }}</b>
-      </div>
-      <p class="small">这里只显示组队表决，个人任务牌始终保密。</p>
-    </div>
-    <div v-if="tab === 2" class="box">
+    <div v-if="tab === 3" class="box">
       <p
         v-if="t.Config.Lady && (t.Holders?.length || 0) > 1"
         class="rowline lake-path"
@@ -443,7 +436,9 @@ function secret() {
       <div class="between">
         <h3>{{ zh[n] || n }}人局 · {{ n - red }} 蓝 {{ red }} 红</h3>
         <button class="textBtn" v-if="!guest" @click="secret()">
-          <LockKeyhole :size="15" />我的身份
+          <LockKeyhole :size="15" />{{
+            t.CanReview ? "我的查验记录" : "我的身份"
+          }}
         </button>
       </div>
       <div class="tabs" role="group" aria-label="筛选角色">
