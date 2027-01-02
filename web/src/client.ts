@@ -5,6 +5,7 @@ import { initialView, tab } from "./session";
 import { measure } from "./timing";
 import { ref, shallowRef, computed, watch } from "vue";
 export type Config = {
+  RoleVariety?: boolean;
   Hunt?: "classic" | "continuous" | "hunt";
   N: number;
   First: number;
@@ -18,6 +19,7 @@ export type Config = {
   Oberon: boolean;
 };
 export const preset: Config = {
+  RoleVariety: false,
   Hunt: "continuous",
   N: 8,
   First: 0,

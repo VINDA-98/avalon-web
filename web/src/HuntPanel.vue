@@ -40,7 +40,13 @@ const allowed = computed(
   <section v-if="allowed && allies" class="hunt-panel" data-private>
     <div class="phaseTag"><EyeOff :size="15" />仅你可见 · {{ rule.title }}</div>
     <h3 class="oathTitle">第 {{ attempts.length + 1 }} 刀 · 找出梅林</h3>
-    <p>{{ rule.detail }}</p>
+    <p>
+      {{
+        attempts.length && t.Config.Hunt === "continuous"
+          ? "首刀未中，蓝方已胜。继续寻找梅林，不改变胜负。"
+          : rule.detail
+      }}
+    </p>
     <div class="allies">
       <strong><ShieldCheck :size="16" /> 当前红方 · 已排除</strong>
       <ul>
@@ -50,7 +56,7 @@ const allowed = computed(
       </ul>
     </div>
     <p v-if="attempts.length">
-      上一刀未中 · 已排除 {{ attempts.join("、") }} 号
+      {{ attempts.at(-1) }} 号未中 · 还可选 {{ candidates.length }} 人
     </p>
     <div class="targets" aria-label="可刺杀目标">
       <button

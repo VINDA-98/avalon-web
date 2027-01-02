@@ -19,6 +19,7 @@ import {
   Swords,
   Flower2,
   ShieldHalf,
+  Shuffle,
 } from "lucide-vue-next";
 import { options, preset, type Config, busy } from "./client";
 import { primary } from "./ui";
@@ -36,7 +37,8 @@ const emit = defineEmits<{
   save: [cfg: Config, pending: Partial<Preferences>];
 }>();
 import HuntMode from "./HuntMode.vue";
-const cfg = ref({ ...props.initial });
+const cfg = ref({ RoleVariety: false, ...props.initial });
+const varietyHint = "减少连抽同角色或红方的机会，仍可能重复。";
 // Remember only choices suspended by a resize. A cancelled draft never commits them.
 const pending = ref<Partial<Preferences>>({ ...props.pending });
 const small = computed(() => cfg.value.N < 7);
@@ -102,12 +104,11 @@ const recommendedName = computed(
     ][cfg.value.N - 5],
 );
 function applyPreset(standard = false) {
-  const { N, First } = cfg.value;
-  const hunt = cfg.value.Hunt;
-  cfg.value = standard
+  const { N, First, Hunt, RoleVariety } = cfg.value;
+  const lineup = standard
     ? { ...preset, N, First, Twins: false, Lady: false, Early: false }
-    : { ...recommendation.value };
-  cfg.value.Hunt = hunt;
+    : recommendation.value;
+  cfg.value = { ...lineup, Hunt, RoleVariety };
   pending.value = {};
   note.value = "";
 }
@@ -214,6 +215,19 @@ function setFirst(i: number) {
         }}</span
       ><i class="toggle" :aria-checked="cfg[k]"></i>
     </button>
+    <button
+      class="line"
+      type="button"
+      role="switch"
+      aria-label="增强角色随机率"
+      aria-describedby="variety-hint"
+      :aria-checked="!!cfg.RoleVariety"
+      @click="cfg.RoleVariety = !cfg.RoleVariety"
+    >
+      <span><Shuffle />增强角色随机率</span
+      ><i class="toggle" :aria-checked="!!cfg.RoleVariety"></i>
+    </button>
+    <p class="small" id="variety-hint">{{ varietyHint }}</p>
     <HuntMode v-model="cfg.Hunt" /><slot />
     <small v-if="small">双兰和湖中女神需 7 人以上</small>
     <details>
@@ -331,6 +345,24 @@ function setFirst(i: number) {
       {{ note ? note + "。" : ""
       }}{{ small ? "双兰和湖中女神需 7 人起，当前已关闭。" : "" }}
     </p>
+    <van-cell-group inset>
+      <van-cell
+        title="增强角色随机率"
+        :label="varietyHint"
+        center
+        clickable
+        title-class="!flex-auto"
+        value-class="!flex-none"
+        @click="cfg.RoleVariety = !cfg.RoleVariety"
+      >
+        <van-switch
+          v-model="cfg.RoleVariety"
+          aria-label="增强角色随机率"
+          size="25"
+          @click.stop
+        />
+      </van-cell>
+    </van-cell-group>
     <HuntMode v-model="cfg.Hunt" />
     <div v-for="g in groups" :key="g.label">
       <div class="apart mb-2 px-1">

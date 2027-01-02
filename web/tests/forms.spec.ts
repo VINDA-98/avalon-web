@@ -101,6 +101,14 @@ test("role conflicts, recommended lineups, suspended extensions and cancellation
 }) => {
   await register(p, handle());
   await button(p, "创建房间").tap();
+  const variety = p.getByRole("switch", { name: "增强角色随机率" });
+  await expect(variety).toHaveAttribute("aria-checked", "false");
+  await variety.tap();
+  await expect(variety).toHaveAttribute("aria-checked", "true");
+  await p.screenshot({
+    path: test.info().outputPath("variety-switch.png"),
+    animations: "disabled",
+  });
   const less = button(p, "减少人数"),
     more = button(p, "增加人数"),
     twins = button(p, "双兰斯洛特"),
@@ -112,6 +120,8 @@ test("role conflicts, recommended lineups, suspended extensions and cancellation
   await button(p, "关闭").tap();
   await button(p, "创建房间").tap();
   await expect(p.locator(".sheet .primary")).toBeEnabled();
+  await expect(variety).toHaveAttribute("aria-checked", "false");
+  await variety.tap();
   await less.tap();
   await less.tap();
   await expect(twins).toBeDisabled();
@@ -125,6 +135,7 @@ test("role conflicts, recommended lineups, suspended extensions and cancellation
   await button(p, "恢复推荐").tap();
   await expect(twins).toHaveAttribute("aria-pressed", "true");
   await button(p, "标准局").tap();
+  await expect(variety).toHaveAttribute("aria-checked", "true");
   for (const el of [twins, lady, button(p, "提前刺杀")])
     await expect(el).toHaveAttribute("aria-pressed", "false");
 });

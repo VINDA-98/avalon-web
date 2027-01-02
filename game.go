@@ -13,6 +13,7 @@ import (
 )
 
 type Config struct {
+	RoleVariety                                                   bool   `json:",omitempty"`
 	Hunt                                                          string `json:",omitempty"`
 	N, First                                                      int
 	Twins, Lady, Early, Morgana, Assassin, Percy, Mordred, Oberon bool
@@ -83,12 +84,15 @@ func (c Config) deck() ([]string, error) {
 	}
 	return append(b, r...), nil
 }
-func random(n int) int {
-	x, err := rand.Int(rand.Reader, big.NewInt(int64(n)))
+func drawTicket(total int64) int64 {
+	x, err := rand.Int(rand.Reader, big.NewInt(total))
 	if err != nil {
 		panic(err)
 	}
-	return int(x.Int64())
+	return x.Int64()
+}
+func random(n int) int {
+	return int(drawTicket(int64(n)))
 }
 func shuffle[T any](xs []T) {
 	for i := len(xs) - 1; i > 0; i-- {
@@ -162,6 +166,7 @@ type Room struct {
 	Winner, Reason                           string
 }
 type Command struct {
+	runs                                                  []roleRun // resolved by the server, never supplied by the caller
 	DefaultPassword                                       bool
 	Game                                                  *int
 	CacheID                                               string `json:",omitempty"`
@@ -224,12 +229,16 @@ func (r *Room) canSucceed(i int) bool {
 	role := r.Roles[i-1]
 	return !r.red(i) || role != redL && role != blueL
 }
-func (r *Room) deal() error {
+func (r *Room) deal(runs ...roleRun) error {
 	deck, e := r.Config.deck()
 	if e != nil {
 		return e
 	}
-	shuffle(deck)
+	if r.Config.RoleVariety && len(runs) == len(deck) {
+		deck = variedDeal(deck, runs, drawTicket)
+	} else {
+		shuffle(deck)
+	}
 	r.Roles = deck
 	r.Game++
 	r.Locked = true

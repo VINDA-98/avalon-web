@@ -8,20 +8,43 @@ import (
 )
 
 func TestAllLineupsAndHunts(t *testing.T) {
+	t.Run("classicShuffle", func(t *testing.T) { checkLineupsAndHunts(t, false) })
+	t.Run("enhancedShuffle", func(t *testing.T) { checkLineupsAndHunts(t, true) })
+}
+
+func checkLineupsAndHunts(t *testing.T, enhanced bool) {
 	profiles := map[[4]int]bool{}
 	games := 0
 	for n := 5; n <= 10; n++ {
 		for mask := 0; mask < 256; mask++ {
 			c := Config{N: n, First: 1, Twins: mask&1 != 0, Lady: mask&2 != 0, Early: mask&4 != 0, Assassin: mask&8 != 0, Morgana: mask&16 != 0, Percy: mask&32 != 0, Mordred: mask&64 != 0, Oberon: mask&128 != 0}
-			if _, err := c.deck(); err != nil {
+			c.RoleVariety = enhanced
+			deck, err := c.deck()
+			if err != nil {
 				continue
 			}
+			var runs []roleRun
+			if enhanced {
+				for _, role := range deck {
+					h := roleRun{role: role, same: 3}
+					if initialRed(role) {
+						h.red = 3
+					}
+					runs = append(runs, h)
+				}
+			}
+			slices.Sort(deck)
 			profiles[[4]int{n, mask & 1, mask & 2, mask & 4}] = true
 			for _, mode := range []string{"classic", "continuous", "hunt"} {
 				c.Hunt = mode
 				r := Room{Members: make([]Member, n), Config: c}
-				if err := r.deal(); err != nil {
+				if err := r.deal(runs...); err != nil {
 					t.Fatal(err)
+				}
+				got := slices.Clone(r.Roles)
+				slices.Sort(got)
+				if !slices.Equal(deck, got) || r.Leader != c.First || (c.Lady && r.Lady != n) {
+					t.Fatal("deal changed lineup, leader or lady", c, got)
 				}
 				for i := 1; i <= n; i++ {
 					do(t, &r, i, Command{Kind: "deal"})
@@ -120,7 +143,7 @@ func TestAllLineupsAndHunts(t *testing.T) {
 					t.Fatal("winner", c)
 				}
 				r.lobby()
-				if len(r.Attempts) > 0 || len(r.Roles) > 0 || len(r.History) > 0 || r.Target != 0 || r.Config.Hunt != mode {
+				if len(r.Attempts) > 0 || len(r.Roles) > 0 || len(r.History) > 0 || r.Target != 0 || r.Config.Hunt != mode || r.Config.RoleVariety != enhanced {
 					t.Fatal("stale game", c)
 				}
 				games++

@@ -143,7 +143,7 @@ func main() {
 		log.Fatal("invalid origin")
 	}
 	// Fail the new container before readiness if the account migration is missing.
-	if _, e = db.Exec(ctx, "SELECT s.expires, a.verifier, m.account FROM sessions s, accounts a, members m LIMIT 0"); e != nil {
+	if _, e = db.Exec(ctx, "SELECT s.expires, a.verifier, m.account, h.last_role FROM sessions s, accounts a, members m, role_runs h LIMIT 0"); e != nil {
 		log.Fatal("account schema or grants missing")
 	}
 	a := newApp(db, origin, secret("create_hash"), secret("session_key"))

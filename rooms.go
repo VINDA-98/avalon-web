@@ -343,7 +343,7 @@ func (a *App) manage(r *Room, me int, c Command, tab, newHash string) error {
 				return errors.New("需要全员在线且已准备")
 			}
 		}
-		return r.deal()
+		return r.deal(c.runs...)
 	case "pause":
 		if r.AdminPaused {
 			return errors.New("请等待管理员恢复对局")

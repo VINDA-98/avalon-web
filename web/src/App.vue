@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  Button as VanButton,
   ConfigProvider as VanConfigProvider,
   Dialog as VanDialog,
   Popup as VanPopup,

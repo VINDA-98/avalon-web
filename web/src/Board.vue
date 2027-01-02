@@ -433,7 +433,11 @@ const heading = computed(() => {
     case "read":
       return "女神已传递";
     case "kill":
-      return t.value.EarlyUsed ? "刺杀已发动" : "终局刺杀";
+      return t.value.EarlyUsed
+        ? "刺杀已发动"
+        : t.value.Attempts?.length
+          ? "第 " + (t.value.Attempts.length + 1) + " 刀"
+          : "终局刺杀";
     case "early":
       return "回合确认";
     case "result":
@@ -658,7 +662,9 @@ const helper = computed(() => {
       return r.EarlyUsed
         ? "确认目标后立即结算"
         : r.Attempts?.length
-          ? "上次未命中 · 继续寻找梅林"
+          ? r.Config.Hunt === "continuous"
+            ? "首刀未中，蓝方已胜 · 继续寻找梅林"
+            : "上一刀未中 · 继续寻找梅林"
           : huntRules[r.Config.Hunt || "classic"].detail;
     case "result":
       if (!r.Winner) return "无限追猎 · 共 " + r.Attempts?.length + " 刀";
@@ -924,7 +930,11 @@ const journeyTitle = computed(
         propose: "队长组队",
         read: "女神传递",
         lady: "女神查验",
-        kill: t.value.EarlyUsed ? "提前刺杀" : "终局刺杀",
+        kill: t.value.EarlyUsed
+          ? "提前刺杀"
+          : t.value.Attempts?.length
+            ? "追猎 · " + heading.value
+            : "终局刺杀",
         result: "本局结算",
         swap: "双兰换阵",
         ballot: "表决结果",
@@ -1758,8 +1768,22 @@ watch(
       <div class="strike">
         <Relic kind="blade" :size="95" /><Medallion :role="role(t.Target)" />
       </div>
-      <h1>{{ role(t.Target) === "梅林" ? "命中梅林" : "刺杀落空" }}</h1>
+      <h1>
+        {{
+          t.Attempts && t.Attempts.length > 1
+            ? "第 " + t.Attempts.length + " 刀找到梅林"
+            : role(t.Target) === "梅林"
+              ? "命中梅林"
+              : "刺杀落空"
+        }}
+      </h1>
       <p class="sub">{{ label(t.Target) }} · {{ role(t.Target) }}</p>
+      <p
+        v-if="t.Config.Hunt === 'continuous' && (t.Attempts?.length || 0) > 1"
+        class="sub"
+      >
+        首刀未中 · 蓝方胜利不变
+      </p>
       <button class="textaction" @click="strike = false">
         <ChevronsRight />查看结算
       </button>

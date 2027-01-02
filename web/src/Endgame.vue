@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { lakeTable } from "./ux";
 import { computed, ref } from "vue";
-import { Compass, Flag, ChevronRight } from "lucide-vue-next";
+import { Compass, Flag, ChevronRight, Sparkle } from "lucide-vue-next";
 import type { Table } from "./client";
 import { show } from "./client";
 import Ornament from "./Ornament.vue";
@@ -35,6 +35,25 @@ const twins = computed(() =>
   ),
 );
 const t = computed(() => props.table);
+// Rooms settled before attempts were recorded only have Target.
+const attempts = computed(() =>
+  t.value.Attempts?.length
+    ? t.value.Attempts
+    : t.value.Target
+      ? [t.value.Target]
+      : [],
+);
+const lateHit = computed(
+  () => attempts.value.length > 1 && t.value.Config.Hunt === "continuous",
+);
+const revealLine = computed(() => {
+  if (merlin.value !== t.value.Target) return "避开刺杀 · 梅林存活";
+  if (t.value.EarlyUsed) return "提前刺杀命中";
+  if (lateHit.value)
+    return "第 " + attempts.value.length + " 刀找到 · 胜负不变";
+  if (t.value.Config.Hunt === "hunt") return "追猎完成 · 不计胜负";
+  return "首刀命中";
+});
 const sides = computed(() =>
   ["蓝", "红"].map((color) => ({
     color,
@@ -81,12 +100,13 @@ const short = (role?: string) =>
     </button>
   </div>
   <div class="endgame revealhead">
-    <Relic v-if="mode === 'duel'" kind="crown" :size="68" />
     <h2>{{ t.Winner ? t.Winner + "方获胜" : "追猎完成" }}</h2>
     <p class="sub">
       {{ t.Reason
       }}<template v-if="mode === 'duel'">
         · 任务比分 {{ t.Blue }} 比 {{ t.Red }}</template
+      ><template v-else-if="lateHit">
+        · 第 {{ attempts.length }} 刀找到 {{ merlin }} 号梅林</template
       ><template v-else-if="t.Target">
         · {{ t.EarlyUsed ? "提前" : "终局" }}刺杀 {{ t.Assailant }} →
         {{ t.Target }} 号</template
@@ -98,9 +118,23 @@ const short = (role?: string) =>
     </button>
   </div>
   <section v-if="mode === 'duel'" class="reveal duel-review">
-    <h3>{{ t.EarlyUsed ? "提前" : "终局" }}刺杀</h3>
+    <div class="merlin-reveal" v-if="merlin">
+      <span class="merlin-portrait"
+        ><Medallion role="梅林" /><Relic kind="crown" :size="32"
+      /></span>
+      <div class="merlin-names">
+        <span class="merlin-title">梅林<Sparkle :size="16" /></span>
+        <strong>{{ merlin }} 号　{{ t.Members[merlin - 1].Name }}</strong>
+        <small>{{ revealLine }}</small>
+      </div>
+    </div>
+    <h3>
+      {{
+        attempts.length > 1 ? "首刀回顾" : t.EarlyUsed ? "提前刺杀" : "终局刺杀"
+      }}
+    </h3>
     <div class="transfer-pair">
-      <template v-for="(seat, i) in [t.Assailant, t.Target]" :key="seat">
+      <template v-for="(seat, i) in [t.Assailant, attempts[0]]" :key="seat">
         <Relic v-if="i" kind="blade" :size="38" />
         <button
           :aria-label="identity(seat)"
@@ -112,11 +146,23 @@ const short = (role?: string) =>
         </button>
       </template>
     </div>
-    <p v-if="t.Attempts?.length">
-      共 {{ t.Attempts.length }} 刀 ·
-      {{ t.Attempts.map((n) => n + " 号").join(" → ") }}
-    </p>
-    <p v-if="merlin">梅林是 {{ merlin }} 号{{ t.Members[merlin - 1].Name }}</p>
+    <ol v-if="attempts.length > 1" class="strike-order" aria-label="刺杀顺序">
+      <li
+        v-for="(seat, i) in attempts"
+        :key="seat"
+        :class="{ found: seat === merlin }"
+        :aria-label="
+          '第 ' +
+          (i + 1) +
+          ' 刀，' +
+          seat +
+          ' 号' +
+          (seat === merlin ? '，找到梅林' : '，未中')
+        "
+      >
+        <ChevronRight v-if="i" :size="14" /><b>{{ seat }}</b>
+      </li>
+    </ol>
     <template v-if="twins.length">
       <h3>
         {{
@@ -159,7 +205,11 @@ const short = (role?: string) =>
     >
       <span class="token"
         ><Medallion :role="m.Role" /><b class="serial">{{ i + 1 }}</b
-        ><Relic v-if="t.Target === i + 1" class="chief" kind="blade" :size="26"
+        ><Relic
+          v-if="attempts[0] === i + 1"
+          class="chief"
+          kind="blade"
+          :size="26"
       /></span>
       <span class="who"
         >{{ m.Name }}<em v-if="i + 1 === t.Me && m.Name.length <= 2"> · 我</em

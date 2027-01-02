@@ -652,9 +652,16 @@ func (a *App) api(w http.ResponseWriter, q *http.Request) {
 						return
 					}
 				}
+				if c.Kind == "start" && me == r.Host && r.Phase == "lobby" && r.Config.RoleVariety {
+					c.runs, e = loadRoleRuns(ctx, tx, &r)
+					if e != nil {
+						dbfail(w, e)
+						return
+					}
+				}
 				e = a.manage(&r, me, c, tab, newHash)
 				if e == nil && previous != "result" && r.Phase == "result" {
-					if _, err := tx.Exec(ctx, "INSERT INTO game_completions(room,game) VALUES($1,$2) ON CONFLICT DO NOTHING", r.ID, r.Game); err != nil {
+					if err := recordCompletion(ctx, tx, &r); err != nil {
 						dbfail(w, err)
 						return
 					}

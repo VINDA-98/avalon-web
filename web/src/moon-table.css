@@ -497,13 +497,7 @@
 .world .duel-review .transfer-pair button:disabled {
   opacity: 1;
 }
-.world .revealhead > .relic {
-  margin: auto;
-}
 @media (max-height: 735px) {
-  .world .revealhead > .relic {
-    display: none;
-  }
   .world .duel-review h3 {
     margin: 6px auto;
     padding-top: 6px;
@@ -667,5 +661,126 @@
     to {
       box-shadow: 0 0 12px #d49b4f99;
     }
+  }
+}
+
+/* Keep the answer and the decisive strike together against the castle. */
+.world .duel-review .merlin-reveal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(14px, 5cqw, 26px);
+  width: 100%;
+  margin: clamp(8px, 2svh, 20px) auto 0;
+  padding: clamp(13px, 2.5svh, 23px) 0;
+  color: #ffdf9d;
+  opacity: 1;
+  text-align: left;
+  background:
+    linear-gradient(90deg, transparent, #ffd88b99, transparent) center top /
+      100% 1px no-repeat,
+    linear-gradient(
+      90deg,
+      transparent,
+      #071a35dc 24%,
+      #102b4ad9 65%,
+      transparent
+    );
+  text-shadow: 0 2px 6px #030920;
+}
+.world .merlin-portrait {
+  display: block;
+  position: relative;
+  width: clamp(58px, 11svh, 102px);
+  flex-shrink: 0;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px #ffe5aa,
+    0 0 0 5px #0b233e,
+    0 0 0 6px #ceac6d,
+    0 0 32px #74bfff80;
+}
+.world .merlin-portrait .relic {
+  position: absolute;
+  top: -16px;
+  left: 50%;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 2px 3px #112441);
+}
+.world .merlin-names {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  line-height: 1.3;
+}
+.world .merlin-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 700 clamp(16px, 4.6cqw, 20px) var(--serif);
+  letter-spacing: 0.16em;
+}
+.world .merlin-names strong {
+  color: #fff7dc;
+  font: 700 clamp(21px, 6.2cqw, 28px)/1.2 var(--serif);
+  overflow-wrap: anywhere;
+}
+.world .merlin-names small {
+  color: #cfe7ff;
+  font-size: clamp(12px, 3.4cqw, 14px);
+}
+.world .strike-order,
+.world .strike-order li {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #adc1da;
+}
+.world .strike-order {
+  margin: 8px auto;
+  padding: 0;
+  list-style: none;
+}
+.world .strike-order b {
+  width: 26px;
+  line-height: 24px;
+  font-family: Georgia, serif;
+  border: 1px solid #9bb5cb85;
+  border-radius: 50%;
+}
+.world .strike-order .found b {
+  background: #ffe1a6;
+  border-color: #ffefc7;
+  color: #12233a;
+  box-shadow: 0 0 12px #f1c37963;
+}
+@media (max-height: 815px) {
+  .world .duel-review .merlin-reveal {
+    margin-top: 3px;
+    padding-block: 14px 9px;
+  }
+  .world .duel-review .merlin-portrait {
+    width: 54px;
+  }
+  .world.game .duel-review .transfer-pair button {
+    font-size: 12px;
+  }
+  .world.game .duel-review .transfer-pair b {
+    width: 34px;
+    font-size: 18px;
+    margin-bottom: 3px;
+  }
+  .world .duel-review h3 {
+    font-size: 15px;
+    line-height: 1.3;
+    margin: 4px auto;
+    padding-top: 5px;
+  }
+  .world .duel-review {
+    line-height: 1.5;
+  }
+  .world .strike-order {
+    margin-block: 4px;
   }
 }

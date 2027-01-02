@@ -913,6 +913,9 @@ test("only the executor can open the hunt, backgrounding and a new stage discard
   await btn("继续追猎").tap();
   await expect(hunt.locator(".targets button")).toHaveCount(4);
   await expect(hunt).toContainText("第 2 刀");
+  await expect(hunt).toContainText("首刀未中，蓝方已胜");
+  await expect(hunt).toContainText("1 号未中 · 还可选 4 人");
+  await expect(page.locator(".merlin-reveal")).toHaveCount(0);
   await expect(btn("刺杀！梅林！")).toBeDisabled();
   await hunt.locator(".targets button").last().tap();
   await expect(btn("刺杀！梅林！")).toBeInViewport({ ratio: 0.98 });

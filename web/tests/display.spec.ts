@@ -350,7 +350,10 @@ test("both reveals use the final allegiance, including converted Lancelots, and 
   await page.goto("http://127.0.0.1:5197/");
   await expect(page.locator(".endgame h2")).toHaveText("蓝方获胜");
   await expect(page.locator(".finale")).toHaveCount(0);
-  await expect(page.locator(".duel-review")).toContainText("梅林是 7 号");
+  const hero = page.locator(".merlin-reveal");
+  await expect(hero.locator("strong")).toHaveText(/7 号\s*月下骑七/);
+  await expect(hero).toContainText("梅林存活");
+  await expect(hero).toBeInViewport({ ratio: 0.99 });
   await expect(page.locator(".duel-review")).toContainText(
     /初始红兰.*最终蓝方/,
   );
@@ -397,5 +400,68 @@ test("both reveals use the final allegiance, including converted Lancelots, and 
   await page.getByRole("button", { name: "关闭", exact: true }).tap();
   await page.getByRole("button", { name: "圆桌揭晓" }).tap();
   expect(await roster()).toEqual(first);
+  Object.assign(view, {
+    Config: { ...view.Config, Hunt: "continuous" },
+    Attempts: [2, 3, 4, 7],
+    Target: 7,
+    Reason: "首刀未命中梅林",
+  });
+  await page.reload();
+  await expect(hero).toContainText("第 4 刀找到 · 胜负不变");
+  await expect(
+    page.locator(".duel-review .transfer-pair button").last(),
+  ).toContainText("月下骑二");
+  await expect(page.locator(".strike-order .found b")).toHaveText("7");
+  await expect(page.locator(".endgame h2")).toHaveText("蓝方获胜");
+  for (const [width, height] of [
+    [320, 620],
+    [390, 844],
+    [430, 932],
+    [768, 1024],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(hero).toBeInViewport({ ratio: 0.99 });
+    await expect(page.locator("#screen footer")).toBeInViewport({
+      ratio: 0.99,
+    });
+    await expect(page.locator(".strike-order")).toBeInViewport({ ratio: 0.99 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width);
+    await page.screenshot({
+      path: test.info().outputPath("merlin-" + width + ".png"),
+      animations: "disabled",
+    });
+  }
+  await page.setViewportSize({ width: 320, height: 620 });
+  Object.assign(view, {
+    Config: { ...view.Config, Hunt: "hunt" },
+    Attempts: [2, 3, 4, 8, 9, 7],
+    Winner: "",
+    Reason: "第 6 刀找到梅林 · 不计阵营胜负",
+  });
+  await page.reload();
+  await expect(hero).toContainText("追猎完成 · 不计胜负");
+  await expect(page.locator(".endgame h2")).toHaveText("追猎完成");
+  await expect(page.locator(".strike-order li")).toHaveCount(6);
+  await expect(page.locator(".strike-order li").last()).toBeInViewport({
+    ratio: 0.99,
+  });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  for (const early of [false, true]) {
+    Object.assign(view, {
+      Config: { ...view.Config, Hunt: "continuous" },
+      EarlyUsed: early,
+      Attempts: [7],
+      Winner: "红",
+      Reason: early ? "刺中梅林" : "首刀命中梅林",
+    });
+    await page.reload();
+    await expect(hero).toContainText(early ? "提前刺杀命中" : "首刀命中");
+    await expect(page.locator(".strike-order")).toHaveCount(0);
+    await expect(page.locator(".endgame h2")).toHaveText("红方获胜");
+  }
   expect(actions).toEqual([]);
 });

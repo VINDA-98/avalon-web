@@ -143,6 +143,8 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
           await quickSwitch(host).click();
           await host.getByPlaceholder("单独设置").fill(roomKey);
         }
+        if (mode === "full")
+          await host.getByRole("switch", { name: "增强角色随机率" }).click();
         await host.locator(".sheet .primary").click();
         await expect(host.locator(".room-code")).toBeVisible();
         const code = (await host.locator(".room-code small").innerText())
@@ -261,6 +263,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
           views.every(
             (v) =>
               v.Config.N === 8 &&
+              !!v.Config.RoleVariety === (mode === "full") &&
               v.Config.Early &&
               v.Config.Twins &&
               v.Config.Lady,
@@ -786,6 +789,22 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
           ),
         );
         const settled = await states();
+        if (mode === "full") {
+          const seat =
+            settled[0].Members.findIndex(
+              (m: { Role: string }) => m.Role === "梅林",
+            ) + 1;
+          expect(settled[0].Winner).toBe("蓝");
+          await expect(host.locator(".merlin-reveal strong")).toContainText(
+            seat + " 号",
+          );
+          await expect(host.locator(".merlin-reveal small")).toContainText(
+            "第 3 刀找到 · 胜负不变",
+          );
+          await expect(host.locator(".strike-order .found")).toHaveText(
+            String(seat),
+          );
+        }
         expect(
           settled.every(
             (v) =>
@@ -795,7 +814,7 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
               v.Members.every((m: any) => m.Role && m.Color),
           ),
         ).toBe(true);
-        await host.waitForTimeout(750);
+        await expect(host.locator(".finale")).toHaveCount(0);
         await host.screenshot({
           path:
             (process.env.AVALON_QA_DIR || test.info().outputDir) +
@@ -841,6 +860,11 @@ for (const mode of ["abort", "early", "full", "failure", "close"] as const)
           ),
         );
         await expect(select(pages[1], "取消准备")).toBeVisible();
+        if (mode === "full") {
+          expect((await states()).every((v) => v.Config.RoleVariety)).toBe(
+            true,
+          );
+        }
         await click(host, "房间管理");
         await confirm(host, "永久解散房间");
         await expect(preview).toContainText("等待开始 · 已锁房");

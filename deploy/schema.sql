@@ -81,6 +81,13 @@ CREATE TABLE IF NOT EXISTS room_close_logs (
  room text PRIMARY KEY, code text NOT NULL, created timestamptz NOT NULL DEFAULT now(),
  kind text NOT NULL, seats int NOT NULL, watchers int NOT NULL
 );
+-- A single server-only summary per account. No seat, room or game log.
+CREATE TABLE IF NOT EXISTS role_runs (
+ account text PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+ last_role text NOT NULL,
+ same_count smallint NOT NULL CHECK (same_count BETWEEN 1 AND 3),
+ red_count smallint NOT NULL CHECK (red_count BETWEEN 0 AND 3)
+);
 CREATE TABLE IF NOT EXISTS game_completions (
  room text NOT NULL, game int NOT NULL, finished timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(room,game)

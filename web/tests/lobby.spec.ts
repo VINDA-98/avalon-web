@@ -43,6 +43,33 @@ async function closeRoom(p: Page) {
   await button(p, "确认解散").tap();
   await expect(p.locator(".hallbody")).toBeVisible();
 }
+test("role variety toggles on an existing room and survives a reload", async ({
+  page: p,
+}) => {
+  await p.goto(base);
+  await register(p, "星" + randomUUID().slice(0, 3));
+  await create(p, randomUUID());
+  for (const on of [true, false]) {
+    await button(p, "房间管理").tap();
+    await dialog(p).getByText("人数与角色", { exact: true }).tap();
+    const toggle = dialog(p).getByRole("switch", { name: "增强角色随机率" });
+    await expect(toggle).toHaveAttribute("aria-checked", String(!on));
+    await toggle.tap();
+    await expect(toggle).toHaveAttribute("aria-checked", String(on));
+    if (on)
+      await p.screenshot({
+        path: test.info().outputPath("room-variety.png"),
+        animations: "disabled",
+      });
+    await button(p, "保存并重新准备").tap();
+    await expect
+      .poll(async () => !!(await view(p)).View.Config.RoleVariety)
+      .toBe(on);
+    await p.reload();
+    await expect(p.locator(".room-code")).toBeVisible();
+  }
+  await closeRoom(p);
+});
 test("creation labels, empty title fallback, focused validation and global profile", async ({
   page: p,
 }) => {

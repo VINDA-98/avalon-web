@@ -288,7 +288,18 @@ function secret() {
           <h3>本局回顾</h3>
           <b>{{ t.Winner ? t.Winner + "方胜利" : "追猎完成" }}</b>
         </div>
-        <p>{{ t.Reason }} · 蓝 {{ t.Blue }} / 红 {{ t.Red }}</p>
+        <p
+          v-if="
+            t.Target &&
+            t.Attempts?.length &&
+            t.Attempts.length > 1 &&
+            t.Config.Hunt === 'continuous'
+          "
+        >
+          首刀未中，蓝方获胜。第 {{ t.Attempts.length }} 刀找到梅林，胜负不变。
+        </p>
+        <p v-else>{{ t.Reason }}</p>
+        <p>任务比分 · 蓝 {{ t.Blue }} / 红 {{ t.Red }}</p>
         <p class="small">
           {{ story.count }} 次任务 · {{ rows.length }} 次组队 ·
           {{ story.rejects }} 次否决
@@ -496,6 +507,9 @@ function secret() {
           }}
         </p>
         <p>{{ activeRules }}</p>
+        <p v-if="t.Config.RoleVariety">
+          增强角色随机率已开启 · 连续拿到同一角色或红方的机会降低，仍可能重复。
+        </p>
         <p v-if="t.Config.Lady && t.Holders?.length">
           女神传递　{{ t.Holders.join(" → ") }}
         </p>

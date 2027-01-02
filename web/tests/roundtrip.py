@@ -36,7 +36,7 @@ def many(players,kind,**kw):
 for mode in ['early','normal','live-close','live-abort']:
  players=[Player(f'测试{i+1}') for i in range(8)]
  host=players[0];pw=uid()
- host.act('create',Key='local-fixture-only',Pass=pw,Name=host.name,Config=dict(N=8,First=1,Early=True,Lady=True,Twins=True,Morgana=True,Assassin=mode=='normal',Percy=True))
+ host.act('create',Key='local-fixture-only',Pass=pw,Name=host.name,Config=dict(N=8,RoleVariety=mode=='normal',First=1,Early=True,Lady=True,Twins=True,Morgana=True,Assassin=mode=='normal',Percy=True))
  code=host.sync()['Code']
  for p in players[1:]:p.act('join',Name=p.name,Code=code,Pass=pw)
  host.act('swap',Seat=2,Other=4);players[1],players[3]=players[3],players[1]
@@ -144,6 +144,11 @@ for mode in ['early','normal','live-close','live-abort']:
  assert watchers[0].sync() is None
  watchers[0].act('recover',exp=409,Code=code,Pass=pw,Name=players[2].name)
  host.act('again'); assert not host.sync()['History']
+ if mode=='normal':
+  assert host.sync()['Config']['RoleVariety']
+  many(players,'ready',Value=True);host.act('start')
+  assert all(p.sync()['Phase']=='deal' for p in players)
+  assert sorted(p.peek()['Role'] for p in players)==sorted(v['Role'] for v in roles)
  host.act('close',Code=code[-2:])
  assert all(p.sync() is None for p in players+watchers)
  print(mode,q,'quests, seat recovery, private check, assassination, rematch, close OK')

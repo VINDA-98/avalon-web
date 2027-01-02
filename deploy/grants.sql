@@ -19,6 +19,7 @@ GRANT SELECT,INSERT,UPDATE ON admin_accounts TO table_app;
 GRANT SELECT,INSERT,UPDATE,DELETE ON announcements TO table_app;
 GRANT SELECT,INSERT,DELETE ON admin_sessions,admin_audit_logs,room_close_logs,online_samples TO table_app;
 GRANT SELECT,INSERT ON game_completions TO table_app;
+GRANT SELECT,INSERT,UPDATE ON role_runs TO table_app;
 GRANT SELECT,UPDATE ON system_config TO table_app;
 GRANT USAGE ON SEQUENCE admin_audit_logs_seq_seq TO table_app;
 GRANT SELECT,INSERT,UPDATE,DELETE ON close_notices TO table_app;
